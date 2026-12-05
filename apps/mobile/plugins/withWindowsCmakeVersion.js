@@ -11,6 +11,9 @@ const DEFAULT_CMAKE_VERSION = "3.31.6";
 
 const GRADLE_SNIPPET = `if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) {
   subprojects { sub ->
+    if (sub.projectDir.path.contains("node_modules")) {
+      sub.layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("nm/" + sub.name))
+    }
     def configureWindowsCmake = {
       def androidComponents = sub.extensions.findByName("androidComponents")
       if (androidComponents != null) {
@@ -18,6 +21,9 @@ const GRADLE_SNIPPET = `if (System.getProperty("os.name", "").toLowerCase(java.u
           if (sub.name == "app" || extension.externalNativeBuild?.cmake?.path != null) {
             def windowsCmakeVersion = sub.findProperty("android.windowsCmakeVersion") ?: "${DEFAULT_CMAKE_VERSION}"
             extension.externalNativeBuild.cmake.version = windowsCmakeVersion.toString()
+            if (sub.projectDir.path.contains("node_modules") && extension.externalNativeBuild?.cmake?.path != null) {
+              extension.externalNativeBuild.cmake.buildStagingDirectory = new File(rootProject.layout.buildDirectory.get().asFile, "cxx/" + sub.name)
+            }
           }
         }
       }
