@@ -47,6 +47,7 @@ pnpm dev:mobile                    # Expo dev server (interactive)
 pnpm typecheck | lint | test | build
 pnpm format | format:check
 pnpm --filter @second-home/<web|mobile|shared> <script>
+pnpm --filter @second-home/mobile prebuild:clean # regenerate ios/android after bundle ID/domain changes
 pnpm supabase migration new <name> # create a new migration file
 ```
 
