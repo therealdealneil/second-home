@@ -9,12 +9,12 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.secondhome.app",
+      "bundleIdentifier": "com.getsecondhome.app",
       "usesAppleSignIn": true,
-      "associatedDomains": ["applinks:secondhome.app", "applinks:www.secondhome.app"]
+      "associatedDomains": ["applinks:getsecondhome.com", "applinks:www.getsecondhome.com"]
     },
     "android": {
-      "package": "com.secondhome.app",
+      "package": "com.getsecondhome.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -29,12 +29,12 @@
           "data": [
             {
               "scheme": "https",
-              "host": "secondhome.app",
+              "host": "getsecondhome.com",
               "pathPrefix": "/"
             },
             {
               "scheme": "https",
-              "host": "www.secondhome.app",
+              "host": "www.getsecondhome.com",
               "pathPrefix": "/"
             }
           ],
@@ -50,7 +50,7 @@
       [
         "expo-router",
         {
-          "origin": "https://secondhome.app"
+          "origin": "https://getsecondhome.com"
         }
       ],
       [
@@ -80,6 +80,17 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": "https://getsecondhome.com",
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "3f5196ba-9081-474c-9e33-9a048b6f0fad"
+      }
     }
   }
 }
