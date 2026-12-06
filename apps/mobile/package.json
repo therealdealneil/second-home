@@ -5,8 +5,9 @@
   "private": true,
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "prebuild:clean": "expo prebuild --clean",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit"
   },

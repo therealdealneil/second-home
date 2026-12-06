@@ -88,7 +88,7 @@ Please execute the build in the following order, strictly adhering to the rules 
 1. Build a fast, SEO-friendly Next.js map page querying `web_h3_density_view`.
 2. Allow visitors to pick a Gujarat hometown/district and explore San Antonio H3 hex clusters.
 3. Render a dynamic QR code encoding `?origin_id=<location_id>` that deep-links desktop visitors into the mobile app.
-4. Serve `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` on `secondhome.app` so Universal Links and Android App Links (`autoVerify: true`) launch the native app directly.
+4. Serve `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` on `getsecondhome.com` and `www.getsecondhome.com` so Universal Links and Android App Links (`autoVerify: true`) launch the native app directly.
 
 ### Step 5: Wire Live Mobile Client, Alerts & Production Launch Readiness
 1. **Supabase Client & Real Auth (`apps/mobile`):** Install `@supabase/supabase-js` and `expo-secure-store`, replace `completeMockAuth()` / demo `"123456"` OTP with real Apple/Google Sign-In + SMS OTP (`users.phone_e164`), sync `onAuthStateChange` sessions, and add sign-out + in-app **Delete Account** flow (App Store compliance).
