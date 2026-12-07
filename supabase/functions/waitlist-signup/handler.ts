@@ -92,7 +92,7 @@ export function createWaitlistSignupHandler(deps: WaitlistSignupDeps) {
     const normalizedContact = normalizeWaitlistContact(parsed.data.contact);
 
     try {
-      const result = await deps.db.createWaitlistSignup({
+      await deps.db.createWaitlistSignup({
         metro: parsed.data.metro,
         customCity,
         resolvedCity,
@@ -103,11 +103,10 @@ export function createWaitlistSignupHandler(deps: WaitlistSignupDeps) {
 
       return jsonResponse(
         {
-          waitlistId: result.id,
+          ok: true,
           resolvedCity,
-          alreadySignedUp: result.alreadySignedUp,
         },
-        result.alreadySignedUp ? 200 : 201,
+        200,
         rateHeaders,
       );
     } catch {

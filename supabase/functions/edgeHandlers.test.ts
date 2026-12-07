@@ -465,6 +465,21 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
         isHometownVisitVerified: false,
       };
     },
+    async quarantineUser(userId) {
+      const user = users.get(userId);
+      if (user && (user.status === "active" || user.status === "paused")) {
+        user.status = "quarantined";
+      }
+    },
+    async setUserPinLock(userId, lockedUntilIso) {
+      const user = users.get(userId);
+      if (user) {
+        user.pin_locked_until = lockedUntilIso;
+      }
+    },
+    async getLatestSanAntonioHeartbeatAt() {
+      return null;
+    },
     async recordGpsHeartbeat() {
       return { isVerifiedLocal: false, isHometownVisitVerified: false };
     },
@@ -2212,6 +2227,29 @@ describe("Step 3.3 Edge Function handlers", () => {
     );
     expect(badHometownRes.status).toBe(400);
 
+    // Coordinate-only hometown selector without hometownRadiusMeters -> defaults to 24_140.16
+    const coordRes = await handler(
+      new Request("https://edge.local/blurred-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.11" },
+        body: JSON.stringify({
+          currentLat: 29.5124,
+          currentLng: -98.5742,
+          hometownLat: 22.3119,
+          hometownLng: 73.1723,
+        }),
+      }),
+    );
+    expect(coordRes.status).toBe(200);
+    expect(capturedParams).toEqual({
+      currentLng: -98.5742,
+      currentLat: 29.5124,
+      currentRadiusMeters: 16_093.44,
+      hometownLng: 73.1723,
+      hometownLat: 22.3119,
+      hometownRadiusMeters: 24_140.16,
+    });
+
     // Valid request with oversized radii -> clamped + dynamic zoom fallback + no PII
     const okRes = await handler(
       new Request("https://edge.local/blurred-preview", {
@@ -2381,7 +2419,7 @@ describe("Step 3.3 Edge Function handlers", () => {
     expect(mockRes.status).toBe(403);
     expect(((await mockRes.json()) as { error: string }).error).toBe("mock_gps_detected");
 
-    // Precision anomaly -> 403
+    // Precision anomaly -> 403 and quarantines active account
     const coarseRes = await sendHeartbeat("hb_nonce_2_123456", {
       lat: 29,
       lng: -98.5742,
@@ -2391,6 +2429,9 @@ describe("Step 3.3 Edge Function handlers", () => {
     expect(((await coarseRes.json()) as { error: string }).error).toBe(
       "coordinate_precision_anomaly",
     );
+    expect(users.get(USER_A)?.status).toBe("quarantined");
+    // Restore active status for remaining heartbeat flow assertions
+    users.get(USER_A)!.status = "active";
 
     // Valid San Antonio local heartbeat within 15 mi -> recorded: true
     const saRes = await sendHeartbeat("hb_nonce_3_123456", {
@@ -2503,7 +2544,7 @@ describe("Step 3.3 Edge Function handlers", () => {
     );
     expect(badRes.status).toBe(400);
 
-    // Anonymous email signup -> 201, normalizes email, no PII echoed
+    // Anonymous email signup -> 200, normalizes email, identical response shape (no membership disclosure)
     const createRes = await handler(
       new Request("https://edge.local/waitlist-signup", {
         method: "POST",
@@ -2515,20 +2556,18 @@ describe("Step 3.3 Edge Function handlers", () => {
         }),
       }),
     );
-    expect(createRes.status).toBe(201);
+    expect(createRes.status).toBe(200);
     const createBody = (await createRes.json()) as {
-      waitlistId: string;
+      ok: boolean;
       resolvedCity: string;
-      alreadySignedUp: boolean;
     };
     expect(createBody).toEqual({
-      waitlistId: "wl-1",
+      ok: true,
       resolvedCity: "Austin, TX",
-      alreadySignedUp: false,
     });
     expect(capturedUserIds[0]).toBeNull();
 
-    // Duplicate signup with authenticated user -> 200 alreadySignedUp: true
+    // Duplicate signup with authenticated user -> identical 200 response
     const dupRes = await handler(
       new Request("https://edge.local/waitlist-signup", {
         method: "POST",
@@ -2545,9 +2584,8 @@ describe("Step 3.3 Edge Function handlers", () => {
     );
     expect(dupRes.status).toBe(200);
     expect(await dupRes.json()).toEqual({
-      waitlistId: "wl-1",
+      ok: true,
       resolvedCity: "Austin, TX",
-      alreadySignedUp: true,
     });
     expect(capturedUserIds[1]).toBe(USER_A);
 
@@ -2559,11 +2597,11 @@ describe("Step 3.3 Edge Function handlers", () => {
           headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.5" },
           body: JSON.stringify({
             metro: "Houston, TX",
-            contact: `+1210555010${i}`,
+            contact: `+1 (210) 555-010${i}`,
           }),
         }),
       );
-      expect(r.status).toBe(201);
+      expect(r.status).toBe(200);
     }
 
     const limitedRes = await handler(

@@ -32,6 +32,7 @@ export type UserProfileRow = {
   household_id: string;
   status: "quarantined" | "active" | "paused" | "suspended";
   last_verified_at: string | null;
+  pin_locked_until?: string | null;
 };
 
 export type MatchingHouseholdMemberRow = {
@@ -169,6 +170,9 @@ export interface EdgeDbAdapter {
   triggerPhoneChangeOtp(jwt: string, phoneE164: string): Promise<TriggerPhoneOtpResult>;
   getUserHometownPoint(userId: string): Promise<LatLng | null>;
   getUserTrustFlags(userId: string): Promise<UserTrustFlags>;
+  quarantineUser(userId: string): Promise<void>;
+  setUserPinLock(userId: string, lockedUntilIso: string): Promise<void>;
+  getLatestSanAntonioHeartbeatAt(userId: string): Promise<string | null>;
   recordGpsHeartbeat(input: {
     userId: string;
     householdId: string;
@@ -246,7 +250,7 @@ export function createEdgeDbAdapter(
     async getUserProfile(userId: string): Promise<UserProfileRow | null> {
       const { data, error } = await client
         .from("users")
-        .select("id, household_id, status, last_verified_at")
+        .select("id, household_id, status, last_verified_at, pin_locked_until")
         .eq("id", userId)
         .maybeSingle();
       if (error) {
@@ -585,7 +589,10 @@ export function createEdgeDbAdapter(
         .select("hometown_geog")
         .eq("id", userId)
         .maybeSingle();
-      if (error || !data) {
+      if (error) {
+        throw new Error(`getUserHometownPoint failed: ${error.code ?? "unknown"}`);
+      }
+      if (!data) {
         return null;
       }
       return parsePostgisPoint((data as { hometown_geog?: unknown }).hometown_geog);
@@ -597,7 +604,10 @@ export function createEdgeDbAdapter(
         .select("is_hometown_visit_verified, household:households(is_verified_local)")
         .eq("id", userId)
         .maybeSingle();
-      if (error || !data) {
+      if (error) {
+        throw new Error(`getUserTrustFlags failed: ${error.code ?? "unknown"}`);
+      }
+      if (!data) {
         return { isVerifiedLocal: false, isHometownVisitVerified: false };
       }
       const row = data as {
@@ -609,6 +619,42 @@ export function createEdgeDbAdapter(
         isVerifiedLocal: Boolean(hh?.is_verified_local),
         isHometownVisitVerified: Boolean(row.is_hometown_visit_verified),
       };
+    },
+
+    async quarantineUser(userId: string): Promise<void> {
+      const { error } = await client
+        .from("users")
+        .update({ status: "quarantined" })
+        .eq("id", userId)
+        .in("status", ["active", "paused"]);
+      if (error) {
+        throw new Error(`quarantineUser failed: ${error.code ?? "unknown"}`);
+      }
+    },
+
+    async setUserPinLock(userId: string, lockedUntilIso: string): Promise<void> {
+      const { error } = await client
+        .from("users")
+        .update({ pin_locked_until: lockedUntilIso })
+        .eq("id", userId);
+      if (error) {
+        throw new Error(`setUserPinLock failed: ${error.code ?? "unknown"}`);
+      }
+    },
+
+    async getLatestSanAntonioHeartbeatAt(userId: string): Promise<string | null> {
+      const { data, error } = await client
+        .from("gps_heartbeats")
+        .select("recorded_at")
+        .eq("user_id", userId)
+        .eq("heartbeat_type", "san_antonio_local")
+        .order("recorded_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) {
+        throw new Error(`getLatestSanAntonioHeartbeatAt failed: ${error.code ?? "unknown"}`);
+      }
+      return (data as { recorded_at?: string } | null)?.recorded_at ?? null;
     },
 
     async recordGpsHeartbeat(input): Promise<UserTrustFlags> {

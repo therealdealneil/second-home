@@ -336,5 +336,7 @@ describe("anti-spoofing & rate-limit helpers", () => {
 
     expect(normalizeWaitlistContact("  User@Example.COM ")).toBe("user@example.com");
     expect(normalizeWaitlistContact(" +12105550199 ")).toBe("+12105550199");
+    expect(normalizeWaitlistContact("+1 (210) 555-0100")).toBe("+12105550100");
+    expect(normalizeWaitlistContact("(210) 555-0100")).toBe("+12105550100");
   });
 });

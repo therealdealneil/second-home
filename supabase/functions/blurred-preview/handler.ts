@@ -118,9 +118,10 @@ export function createBlurredPreviewHandler(deps: BlurredPreviewDeps) {
       }
       hometownLat = location.lat;
       hometownLng = location.lng;
-      if (hometownRadiusInput === null) {
-        hometownRadiusInput = 24_140.16;
-      }
+    }
+
+    if (hometownRadiusInput === null && hometownLat !== null && hometownLng !== null) {
+      hometownRadiusInput = 24_140.16;
     }
 
     const { currentRadiusMeters, hometownRadiusMeters } = clampMapQueryRadii({

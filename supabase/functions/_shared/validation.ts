@@ -246,7 +246,14 @@ export type WaitlistSignupRequest = z.infer<typeof WaitlistSignupRequestSchema>;
 
 export function normalizeWaitlistContact(contact: string): string {
   const trimmed = contact.trim();
-  return trimmed.includes("@") ? trimmed.toLowerCase() : trimmed;
+  if (trimmed.includes("@")) {
+    return trimmed.toLowerCase();
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (!trimmed.startsWith("+") && digits.length === 10) {
+    return `+1${digits}`;
+  }
+  return `+${digits}`;
 }
 
 export function clampMapQueryRadii(input: {

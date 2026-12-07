@@ -33,6 +33,9 @@ export type GpsHeartbeatDeps = {
     | "getHouseholdExactPoint"
     | "getUserHometownPoint"
     | "getUserTrustFlags"
+    | "quarantineUser"
+    | "setUserPinLock"
+    | "getLatestSanAntonioHeartbeatAt"
     | "recordGpsHeartbeat"
   >;
   redis: UpstashRedisClient;
@@ -154,6 +157,17 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
 
     const precisionCheck = detectCoordinatePrecisionAnomaly(gps);
     if (precisionCheck.anomalous) {
+      try {
+        await deps.db.quarantineUser(authUser.id);
+      } catch {
+        return errorResponse(
+          503,
+          "service_unavailable",
+          "Unable to update security state.",
+          {},
+          rateHeaders,
+        );
+      }
       return errorResponse(
         403,
         "coordinate_precision_anomaly",
@@ -190,63 +204,116 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
       return errorResponse(403, "account_suspended", "Account is suspended.", {}, rateHeaders);
     }
 
-    let previousGps: LastGpsRecord | null = null;
-    try {
-      const rawLastGps = await deps.redis.get(`last_gps:${authUser.id}`);
-      if (rawLastGps) {
-        const parsedLast = JSON.parse(rawLastGps) as Partial<LastGpsRecord>;
-        if (
-          typeof parsedLast.lat === "number" &&
-          typeof parsedLast.lng === "number" &&
-          typeof parsedLast.timestampMs === "number"
-        ) {
-          previousGps = {
-            lat: parsedLast.lat,
-            lng: parsedLast.lng,
-            timestampMs: parsedLast.timestampMs,
-          };
-        }
-      }
-    } catch {
-      previousGps = null;
-    }
-
-    if (!previousGps && profile.last_verified_at) {
-      const parsedTs = Date.parse(profile.last_verified_at);
-      if (Number.isFinite(parsedTs)) {
-        const exactPoint = await deps.db.getHouseholdExactPoint(profile.household_id);
-        if (exactPoint) {
-          previousGps = { lat: exactPoint.lat, lng: exactPoint.lng, timestampMs: parsedTs };
-        }
-      }
-    }
-
-    if (previousGps) {
-      const travel = evaluateImpossibleTravel(previousGps, {
-        lat: gps.lat,
-        lng: gps.lng,
-        timestampMs: nowMs,
-      });
-      if (travel.impossible) {
-        try {
-          await deps.redis.setEx(`pin_lock:${authUser.id}`, PIN_UPDATE_LOCK_SECONDS, "1");
-        } catch {
-          // Still reject the request even if lock persistence fails
-        }
+    if (profile.pin_locked_until) {
+      const lockedUntilMs = Date.parse(profile.pin_locked_until);
+      if (Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs) {
         return errorResponse(
           403,
-          "impossible_travel",
-          "Location change exceeded plausible travel speed. Pin updates locked for 24 hours.",
+          "pin_updates_locked",
+          "Location updates are temporarily locked for 24 hours.",
           {},
           rateHeaders,
         );
       }
     }
 
-    const fixPoint = { lat: gps.lat, lng: gps.lng };
-    const recordedAtIso = new Date(nowMs).toISOString();
+    const hbLockKey = `hb_lock:${authUser.id}`;
+    let hbLockAcquired = false;
+    try {
+      hbLockAcquired = await deps.redis.setNxEx(hbLockKey, 10, "1");
+    } catch {
+      return errorResponse(
+        503,
+        "service_unavailable",
+        "Unable to verify location state right now.",
+        {},
+        rateHeaders,
+      );
+    }
+    if (!hbLockAcquired) {
+      return errorResponse(
+        409,
+        "heartbeat_in_progress",
+        "A location heartbeat is already being processed.",
+        {},
+        rateHeaders,
+      );
+    }
 
     try {
+      let previousGps: LastGpsRecord | null = null;
+      let redisReadFailed = false;
+      try {
+        const rawLastGps = await deps.redis.get(`last_gps:${authUser.id}`);
+        if (rawLastGps) {
+          const parsedLast = JSON.parse(rawLastGps) as Partial<LastGpsRecord>;
+          if (
+            typeof parsedLast.lat === "number" &&
+            typeof parsedLast.lng === "number" &&
+            typeof parsedLast.timestampMs === "number"
+          ) {
+            previousGps = {
+              lat: parsedLast.lat,
+              lng: parsedLast.lng,
+              timestampMs: parsedLast.timestampMs,
+            };
+          }
+        }
+      } catch {
+        redisReadFailed = true;
+        previousGps = null;
+      }
+
+      if (!previousGps) {
+        // Pair householdExact only with a confirmed San Antonio observation
+        const lastSaAt = await deps.db.getLatestSanAntonioHeartbeatAt(profile.id);
+        const saTimestampIso = lastSaAt ?? (!redisReadFailed ? profile.last_verified_at : null);
+        if (saTimestampIso) {
+          const parsedTs = Date.parse(saTimestampIso);
+          if (Number.isFinite(parsedTs)) {
+            const exactPoint = await deps.db.getHouseholdExactPoint(profile.household_id);
+            if (exactPoint) {
+              previousGps = { lat: exactPoint.lat, lng: exactPoint.lng, timestampMs: parsedTs };
+            }
+          }
+        }
+      }
+
+      if (previousGps) {
+        const travel = evaluateImpossibleTravel(previousGps, {
+          lat: gps.lat,
+          lng: gps.lng,
+          timestampMs: nowMs,
+        });
+        if (travel.impossible) {
+          const lockedUntilIso = new Date(nowMs + PIN_UPDATE_LOCK_SECONDS * 1000).toISOString();
+          try {
+            await deps.db.setUserPinLock(authUser.id, lockedUntilIso);
+          } catch {
+            return errorResponse(
+              503,
+              "service_unavailable",
+              "Unable to persist security lock right now.",
+              {},
+              rateHeaders,
+            );
+          }
+          await deps.redis
+            .setEx(`pin_lock:${authUser.id}`, PIN_UPDATE_LOCK_SECONDS, "1")
+            .catch(() => undefined);
+          return errorResponse(
+            403,
+            "impossible_travel",
+            "Location change exceeded plausible travel speed. Pin updates locked for 24 hours.",
+            {},
+            rateHeaders,
+          );
+        }
+      }
+
+      const fixPoint = { lat: gps.lat, lng: gps.lng };
+      const recordedAtIso = new Date(nowMs).toISOString();
+
       if (isPointInGreaterSanAntonio(fixPoint)) {
         const householdExact = await deps.db.getHouseholdExactPoint(profile.household_id);
         if (householdExact) {
@@ -319,6 +386,8 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
         {},
         rateHeaders,
       );
+    } finally {
+      await deps.redis.getDel(hbLockKey).catch(() => undefined);
     }
   };
 }
