@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "h3-js": "^4.5.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
