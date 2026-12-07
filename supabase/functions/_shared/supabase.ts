@@ -33,6 +33,9 @@ export type UserProfileRow = {
   status: "quarantined" | "active" | "paused" | "suspended";
   last_verified_at: string | null;
   pin_locked_until?: string | null;
+  last_gps_lat?: number | null;
+  last_gps_lng?: number | null;
+  last_gps_at?: string | null;
 };
 
 export type MatchingHouseholdMemberRow = {
@@ -172,13 +175,14 @@ export interface EdgeDbAdapter {
   getUserTrustFlags(userId: string): Promise<UserTrustFlags>;
   quarantineUser(userId: string): Promise<void>;
   setUserPinLock(userId: string, lockedUntilIso: string): Promise<void>;
-  getLatestSanAntonioHeartbeatAt(userId: string): Promise<string | null>;
+  setUserLastGps(userId: string, fix: LatLng, recordedAtIso: string): Promise<void>;
   recordGpsHeartbeat(input: {
     userId: string;
     householdId: string;
     heartbeatType: "san_antonio_local" | "hometown_visit";
     distanceMeters: number;
     recordedAt: string;
+    fixPoint?: LatLng;
   }): Promise<UserTrustFlags>;
   getBlurredMatchPreview(params: {
     currentLng: number;
@@ -250,7 +254,9 @@ export function createEdgeDbAdapter(
     async getUserProfile(userId: string): Promise<UserProfileRow | null> {
       const { data, error } = await client
         .from("users")
-        .select("id, household_id, status, last_verified_at, pin_locked_until")
+        .select(
+          "id, household_id, status, last_verified_at, pin_locked_until, last_gps_lat, last_gps_lng, last_gps_at",
+        )
         .eq("id", userId)
         .maybeSingle();
       if (error) {
@@ -642,19 +648,19 @@ export function createEdgeDbAdapter(
       }
     },
 
-    async getLatestSanAntonioHeartbeatAt(userId: string): Promise<string | null> {
-      const { data, error } = await client
-        .from("gps_heartbeats")
-        .select("recorded_at")
-        .eq("user_id", userId)
-        .eq("heartbeat_type", "san_antonio_local")
-        .order("recorded_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+    async setUserLastGps(userId: string, fix: LatLng, recordedAtIso: string): Promise<void> {
+      const { error } = await client
+        .from("users")
+        .update({
+          last_gps_lat: fix.lat,
+          last_gps_lng: fix.lng,
+          last_gps_at: recordedAtIso,
+        })
+        .eq("id", userId)
+        .or(`last_gps_at.is.null,last_gps_at.lte.${recordedAtIso}`);
       if (error) {
-        throw new Error(`getLatestSanAntonioHeartbeatAt failed: ${error.code ?? "unknown"}`);
+        throw new Error(`setUserLastGps failed: ${error.code ?? "unknown"}`);
       }
-      return (data as { recorded_at?: string } | null)?.recorded_at ?? null;
     },
 
     async recordGpsHeartbeat(input): Promise<UserTrustFlags> {
@@ -664,6 +670,8 @@ export function createEdgeDbAdapter(
         p_heartbeat_type: input.heartbeatType,
         p_distance_meters: input.distanceMeters,
         p_recorded_at: input.recordedAt,
+        p_fix_lat: input.fixPoint?.lat ?? null,
+        p_fix_lng: input.fixPoint?.lng ?? null,
       });
       if (error) {
         throw new Error(`recordGpsHeartbeat failed: ${error.code ?? "unknown"}`);

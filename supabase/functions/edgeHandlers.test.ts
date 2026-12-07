@@ -68,6 +68,15 @@ function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
         store.delete(key);
         return existing.value;
       },
+      async releaseLockIfOwner(key: string, expectedValue: string) {
+        purgeExpired(key);
+        const existing = store.get(key);
+        if (!existing || existing.value !== expectedValue) {
+          return false;
+        }
+        store.delete(key);
+        return true;
+      },
       async zRem(key: string, member: string) {
         const hits = windows.get(key);
         if (!hits) {
@@ -477,8 +486,13 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
         user.pin_locked_until = lockedUntilIso;
       }
     },
-    async getLatestSanAntonioHeartbeatAt() {
-      return null;
+    async setUserLastGps(userId, fix, recordedAtIso) {
+      const user = users.get(userId);
+      if (user) {
+        user.last_gps_lat = fix.lat;
+        user.last_gps_lng = fix.lng;
+        user.last_gps_at = recordedAtIso;
+      }
     },
     async recordGpsHeartbeat() {
       return { isVerifiedLocal: false, isHometownVisitVerified: false };
@@ -2433,6 +2447,16 @@ describe("Step 3.3 Edge Function handlers", () => {
     // Restore active status for remaining heartbeat flow assertions
     users.get(USER_A)!.status = "active";
 
+    // Low-decimal non-integer coordinates with valid accuracyMeters -> NOT quarantined
+    const lowDecRes = await sendHeartbeat("hb_nonce_2b_12345", {
+      lat: 29.51,
+      lng: -98.57,
+      accuracyMeters: 10,
+      mocked: false,
+    });
+    expect(lowDecRes.status).toBe(200);
+    expect(users.get(USER_A)?.status).toBe("active");
+
     // Valid San Antonio local heartbeat within 15 mi -> recorded: true
     const saRes = await sendHeartbeat("hb_nonce_3_123456", {
       lat: 29.5201,
@@ -2501,7 +2525,7 @@ describe("Step 3.3 Edge Function handlers", () => {
     });
     expect(lockedRes.status).toBe(403);
     expect(((await lockedRes.json()) as { error: string }).error).toBe("pin_updates_locked");
-    expect(recordedHeartbeats).toHaveLength(2);
+    expect(recordedHeartbeats).toHaveLength(3);
   });
 
   it("waitlist-signup validates inputs, supports idempotent duplicates, attaches optional userId, and enforces IP rate limit", async () => {

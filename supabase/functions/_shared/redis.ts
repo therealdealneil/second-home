@@ -17,6 +17,7 @@ export interface UpstashRedisClient {
   setEx(key: string, ttlSeconds: number, value: string): Promise<void>;
   setNxEx(key: string, ttlSeconds: number, value: string): Promise<boolean>;
   getDel(key: string): Promise<string | null>;
+  releaseLockIfOwner(key: string, expectedValue: string): Promise<boolean>;
   zRem(key: string, member: string): Promise<void>;
   compareAndAdvanceCounter(key: string, newSignCount: number, ttlSeconds: number): Promise<boolean>;
   slidingWindowLimit(
@@ -182,6 +183,17 @@ export function createUpstashRedisClient(
     async getDel(key: string): Promise<string | null> {
       const result = await command<string | null>(["GETDEL", key]);
       return result ?? null;
+    },
+
+    async releaseLockIfOwner(key: string, expectedValue: string): Promise<boolean> {
+      const result = await command<number>([
+        "EVAL",
+        "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+        1,
+        key,
+        expectedValue,
+      ]);
+      return Number(result) === 1;
     },
 
     async zRem(key: string, member: string): Promise<void> {

@@ -35,7 +35,7 @@ export type GpsHeartbeatDeps = {
     | "getUserTrustFlags"
     | "quarantineUser"
     | "setUserPinLock"
-    | "getLatestSanAntonioHeartbeatAt"
+    | "setUserLastGps"
     | "recordGpsHeartbeat"
   >;
   redis: UpstashRedisClient;
@@ -156,7 +156,11 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
     }
 
     const precisionCheck = detectCoordinatePrecisionAnomaly(gps);
-    if (precisionCheck.anomalous) {
+    const hasExactIntegerCoord = Number.isInteger(gps.lat) || Number.isInteger(gps.lng);
+    const missingOrInvalidAccuracy =
+      precisionCheck.reasons.includes("invalid_or_missing_accuracy") ||
+      precisionCheck.reasons.includes("non_finite_coordinates");
+    if (hasExactIntegerCoord || missingOrInvalidAccuracy) {
       try {
         await deps.db.quarantineUser(authUser.id);
       } catch {
@@ -177,50 +181,11 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
       );
     }
 
-    let profile: Awaited<ReturnType<typeof deps.db.getUserProfile>>;
-    try {
-      profile = await deps.db.getUserProfile(authUser.id);
-    } catch {
-      return errorResponse(
-        503,
-        "service_unavailable",
-        "Unable to load user profile.",
-        {},
-        rateHeaders,
-      );
-    }
-
-    if (!profile) {
-      return errorResponse(
-        404,
-        "profile_not_found",
-        "Complete onboarding before submitting location heartbeats.",
-        {},
-        rateHeaders,
-      );
-    }
-
-    if (profile.status === "suspended") {
-      return errorResponse(403, "account_suspended", "Account is suspended.", {}, rateHeaders);
-    }
-
-    if (profile.pin_locked_until) {
-      const lockedUntilMs = Date.parse(profile.pin_locked_until);
-      if (Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs) {
-        return errorResponse(
-          403,
-          "pin_updates_locked",
-          "Location updates are temporarily locked for 24 hours.",
-          {},
-          rateHeaders,
-        );
-      }
-    }
-
     const hbLockKey = `hb_lock:${authUser.id}`;
+    const lockToken = crypto.randomUUID();
     let hbLockAcquired = false;
     try {
-      hbLockAcquired = await deps.redis.setNxEx(hbLockKey, 10, "1");
+      hbLockAcquired = await deps.redis.setNxEx(hbLockKey, 10, lockToken);
     } catch {
       return errorResponse(
         503,
@@ -240,7 +205,40 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
       );
     }
 
+    const verifyLeaseOwnership = async (): Promise<boolean> => {
+      const currentOwner = await deps.redis.get(hbLockKey);
+      return currentOwner === lockToken;
+    };
+
     try {
+      const profile = await deps.db.getUserProfile(authUser.id);
+      if (!profile) {
+        return errorResponse(
+          404,
+          "profile_not_found",
+          "Complete onboarding before submitting location heartbeats.",
+          {},
+          rateHeaders,
+        );
+      }
+
+      if (profile.status === "suspended") {
+        return errorResponse(403, "account_suspended", "Account is suspended.", {}, rateHeaders);
+      }
+
+      if (profile.pin_locked_until) {
+        const lockedUntilMs = Date.parse(profile.pin_locked_until);
+        if (Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs) {
+          return errorResponse(
+            403,
+            "pin_updates_locked",
+            "Location updates are temporarily locked for 24 hours.",
+            {},
+            rateHeaders,
+          );
+        }
+      }
+
       let previousGps: LastGpsRecord | null = null;
       let redisReadFailed = false;
       try {
@@ -265,17 +263,27 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
       }
 
       if (!previousGps) {
-        // Pair householdExact only with a confirmed San Antonio observation
-        const lastSaAt = await deps.db.getLatestSanAntonioHeartbeatAt(profile.id);
-        const saTimestampIso = lastSaAt ?? (!redisReadFailed ? profile.last_verified_at : null);
-        if (saTimestampIso) {
-          const parsedTs = Date.parse(saTimestampIso);
+        if (
+          typeof profile.last_gps_lat === "number" &&
+          typeof profile.last_gps_lng === "number" &&
+          profile.last_gps_at
+        ) {
+          const parsedTs = Date.parse(profile.last_gps_at);
           if (Number.isFinite(parsedTs)) {
-            const exactPoint = await deps.db.getHouseholdExactPoint(profile.household_id);
-            if (exactPoint) {
-              previousGps = { lat: exactPoint.lat, lng: exactPoint.lng, timestampMs: parsedTs };
-            }
+            previousGps = {
+              lat: profile.last_gps_lat,
+              lng: profile.last_gps_lng,
+              timestampMs: parsedTs,
+            };
           }
+        } else if (redisReadFailed) {
+          return errorResponse(
+            503,
+            "service_unavailable",
+            "Unable to verify location history right now.",
+            {},
+            rateHeaders,
+          );
         }
       }
 
@@ -286,6 +294,20 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
           timestampMs: nowMs,
         });
         if (travel.impossible) {
+          if (!(await verifyLeaseOwnership())) {
+            return errorResponse(
+              409,
+              "heartbeat_lock_expired",
+              "Location verification timed out. Please retry.",
+              {},
+              rateHeaders,
+            );
+          }
+
+          await deps.redis
+            .setEx(`pin_lock:${authUser.id}`, PIN_UPDATE_LOCK_SECONDS, "1")
+            .catch(() => undefined);
+
           const lockedUntilIso = new Date(nowMs + PIN_UPDATE_LOCK_SECONDS * 1000).toISOString();
           try {
             await deps.db.setUserPinLock(authUser.id, lockedUntilIso);
@@ -298,9 +320,7 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
               rateHeaders,
             );
           }
-          await deps.redis
-            .setEx(`pin_lock:${authUser.id}`, PIN_UPDATE_LOCK_SECONDS, "1")
-            .catch(() => undefined);
+
           return errorResponse(
             403,
             "impossible_travel",
@@ -319,12 +339,22 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
         if (householdExact) {
           const distanceMeters = haversineDistanceMeters(fixPoint, householdExact);
           if (distanceMeters <= VERIFIED_LOCAL_MAX_DISTANCE_METERS) {
+            if (!(await verifyLeaseOwnership())) {
+              return errorResponse(
+                409,
+                "heartbeat_lock_expired",
+                "Location verification timed out. Please retry.",
+                {},
+                rateHeaders,
+              );
+            }
             const flags = await deps.db.recordGpsHeartbeat({
               userId: profile.id,
               householdId: profile.household_id,
               heartbeatType: "san_antonio_local",
               distanceMeters,
               recordedAt: recordedAtIso,
+              fixPoint,
             });
             await recordLastGpsFix(deps.redis, profile.id, fixPoint, nowMs).catch(() => undefined);
             return jsonResponse(
@@ -344,12 +374,22 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
         if (hometownPoint) {
           const distanceMeters = haversineDistanceMeters(fixPoint, hometownPoint);
           if (distanceMeters <= HOMETOWN_VISIT_MAX_DISTANCE_METERS) {
+            if (!(await verifyLeaseOwnership())) {
+              return errorResponse(
+                409,
+                "heartbeat_lock_expired",
+                "Location verification timed out. Please retry.",
+                {},
+                rateHeaders,
+              );
+            }
             const flags = await deps.db.recordGpsHeartbeat({
               userId: profile.id,
               householdId: profile.household_id,
               heartbeatType: "hometown_visit",
               distanceMeters,
               recordedAt: recordedAtIso,
+              fixPoint,
             });
             await recordLastGpsFix(deps.redis, profile.id, fixPoint, nowMs).catch(() => undefined);
             return jsonResponse(
@@ -366,7 +406,17 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
         }
       }
 
+      if (!(await verifyLeaseOwnership())) {
+        return errorResponse(
+          409,
+          "heartbeat_lock_expired",
+          "Location verification timed out. Please retry.",
+          {},
+          rateHeaders,
+        );
+      }
       const flags = await deps.db.getUserTrustFlags(profile.id);
+      await deps.db.setUserLastGps(profile.id, fixPoint, recordedAtIso);
       await recordLastGpsFix(deps.redis, profile.id, fixPoint, nowMs).catch(() => undefined);
       return jsonResponse(
         {
@@ -387,7 +437,7 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
         rateHeaders,
       );
     } finally {
-      await deps.redis.getDel(hbLockKey).catch(() => undefined);
+      await deps.redis.releaseLockIfOwner(hbLockKey, lockToken).catch(() => undefined);
     }
   };
 }
