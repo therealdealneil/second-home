@@ -415,6 +415,18 @@ deno_version = 2
 # Asymmetric ES256 user JWTs are verified inside the function via supabase.auth.getUser().
 verify_jwt = false
 
+[functions.map-query]
+# Asymmetric ES256 user JWTs are verified inside the function via supabase.auth.getUser().
+verify_jwt = false
+
+[functions.web-h3-density]
+# Public read-only k-anonymous H3 density endpoint rate-limited by client IP.
+verify_jwt = false
+
+[functions.send-sms-otp]
+# Asymmetric ES256 user JWTs are verified inside the function via supabase.auth.getUser().
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

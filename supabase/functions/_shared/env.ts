@@ -17,13 +17,18 @@ function requireEnv(name: string): string {
   return val;
 }
 
-export function loadEdgeRuntimeEnv(options: { needAttestation?: boolean } = {}): EdgeRuntimeEnv {
+export function loadEdgeRuntimeEnv(
+  options: { needAttestation?: boolean; needAnonKey?: boolean } = {},
+): EdgeRuntimeEnv {
   const supabaseUrl = requireEnv("SUPABASE_URL");
   const serviceRoleKey = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
+  const supabaseAnonKey = options.needAnonKey
+    ? requireEnv("SUPABASE_ANON_KEY")
+    : Deno.env.get("SUPABASE_ANON_KEY")?.trim();
   const redisUrl = requireEnv("UPSTASH_REDIS_REST_URL");
   const redisToken = requireEnv("UPSTASH_REDIS_REST_TOKEN");
 
-  const db = createEdgeDbAdapter(supabaseUrl, serviceRoleKey);
+  const db = createEdgeDbAdapter(supabaseUrl, serviceRoleKey, supabaseAnonKey);
   const redis = createUpstashRedisClient(redisUrl, redisToken);
 
   const rawMode = Deno.env.get("ATTESTATION_MODE")?.trim();

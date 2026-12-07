@@ -2,6 +2,7 @@ export type SlidingWindowResult = {
   allowed: boolean;
   remaining: number;
   resetAtMs: number;
+  member?: string;
 };
 
 export interface UpstashRedisClient {
@@ -9,6 +10,7 @@ export interface UpstashRedisClient {
   setEx(key: string, ttlSeconds: number, value: string): Promise<void>;
   setNxEx(key: string, ttlSeconds: number, value: string): Promise<boolean>;
   getDel(key: string): Promise<string | null>;
+  zRem(key: string, member: string): Promise<void>;
   compareAndAdvanceCounter(key: string, newSignCount: number, ttlSeconds: number): Promise<boolean>;
   slidingWindowLimit(
     key: string,
@@ -124,6 +126,10 @@ export function createUpstashRedisClient(
       return result ?? null;
     },
 
+    async zRem(key: string, member: string): Promise<void> {
+      await command<number>(["ZREM", key, member]);
+    },
+
     async compareAndAdvanceCounter(
       key: string,
       newSignCount: number,
@@ -163,10 +169,12 @@ export function createUpstashRedisClient(
         member,
       ]);
 
+      const allowed = Number(raw[0]) === 1;
       return {
-        allowed: Number(raw[0]) === 1,
+        allowed,
         remaining: Math.max(0, Number(raw[1] ?? 0)),
         resetAtMs: Number(raw[2] ?? nowMs + windowMs),
+        member: allowed ? member : undefined,
       };
     },
   };
