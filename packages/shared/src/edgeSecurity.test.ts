@@ -6,14 +6,25 @@ import {
   CreateHouseholdRequestSchema,
   HOUSEHOLD_JOIN_MAX_DISTANCE_METERS,
   JoinHouseholdRequestSchema,
+  MAP_QUERY_AUTH_RATE_LIMIT,
+  MAP_QUERY_RATE_LIMIT_WINDOW_SECONDS,
+  MAP_QUERY_WEB_ANON_RATE_LIMIT,
+  MapQueryRequestSchema,
+  SMS_OTP_RATE_LIMIT_PER_DEVICE,
+  SMS_OTP_RATE_LIMIT_PER_PHONE,
+  SMS_OTP_RATE_LIMIT_WINDOW_SECONDS,
   SendConnectionRequestSchema,
+  SendSmsOtpRequestSchema,
+  WebH3DensityQuerySchema,
   canonicalizeAttestationPayload,
+  clampMapQueryRadii,
   countDecimalPlaces,
   detectCoordinatePrecisionAnomaly,
   evaluateImpossibleTravel,
   getOutboundConnectionLimit,
   isWithinHouseholdJoinProximity,
 } from "./edgeSecurity";
+import { MAX_CURRENT_RADIUS_METERS, MAX_HOMETOWN_RADIUS_METERS } from "./enums";
 
 const VALID_ATTESTATION = {
   platform: "ios" as const,
@@ -164,5 +175,76 @@ describe("anti-spoofing & rate-limit helpers", () => {
     });
     expect(a).toBe(b);
     expect(a).toBe('{"a":{"c":3,"d":4},"arr":[{"x":2,"y":1}],"b":2}');
+  });
+
+  it("validates MapQueryRequestSchema, WebH3DensityQuerySchema, and SendSmsOtpRequestSchema", () => {
+    expect(MAP_QUERY_RATE_LIMIT_WINDOW_SECONDS).toBe(60);
+    expect(MAP_QUERY_AUTH_RATE_LIMIT).toBe(30);
+    expect(MAP_QUERY_WEB_ANON_RATE_LIMIT).toBe(10);
+    expect(SMS_OTP_RATE_LIMIT_WINDOW_SECONDS).toBe(3_600);
+    expect(SMS_OTP_RATE_LIMIT_PER_PHONE).toBe(3);
+    expect(SMS_OTP_RATE_LIMIT_PER_DEVICE).toBe(3);
+
+    expect(
+      MapQueryRequestSchema.safeParse({
+        currentLng: -98.5742,
+        currentLat: 29.5124,
+        currentRadiusMeters: 16_093,
+        hometownLng: 72.5714,
+        hometownLat: 23.0225,
+        hometownRadiusMeters: 24_140,
+      }).success,
+    ).toBe(true);
+
+    // All-Gujarat mode allows null hometownRadiusMeters without hometown coords
+    expect(
+      MapQueryRequestSchema.safeParse({
+        currentLng: -98.5742,
+        currentLat: 29.5124,
+        currentRadiusMeters: 16_093,
+        hometownRadiusMeters: null,
+      }).success,
+    ).toBe(true);
+
+    // Rejects hometownRadiusMeters when hometown coords are missing
+    expect(
+      MapQueryRequestSchema.safeParse({
+        currentLng: -98.5742,
+        currentLat: 29.5124,
+        currentRadiusMeters: 16_093,
+        hometownRadiusMeters: 24_140,
+      }).success,
+    ).toBe(false);
+
+    expect(WebH3DensityQuerySchema.safeParse({ district: "Ahmedabad" }).success).toBe(true);
+    expect(WebH3DensityQuerySchema.safeParse({ district: "   " }).success).toBe(false);
+
+    expect(
+      SendSmsOtpRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        phone: "+12105550199",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      SendSmsOtpRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        phone: "2105550199",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("clamps map query radii to 25 mi current and 50 mi hometown ceilings", () => {
+    expect(
+      clampMapQueryRadii({ currentRadiusMeters: 100_000, hometownRadiusMeters: 200_000 }),
+    ).toEqual({
+      currentRadiusMeters: MAX_CURRENT_RADIUS_METERS,
+      hometownRadiusMeters: MAX_HOMETOWN_RADIUS_METERS,
+    });
+
+    expect(clampMapQueryRadii({ currentRadiusMeters: -50, hometownRadiusMeters: null })).toEqual({
+      currentRadiusMeters: 0,
+      hometownRadiusMeters: null,
+    });
   });
 });

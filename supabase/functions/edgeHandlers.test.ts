@@ -13,7 +13,10 @@ import { canonicalizeAttestationPayload } from "./_shared/validation.ts";
 import { createAuthChallengeHandler } from "./auth-challenge/handler.ts";
 import { createCreateHouseholdHandler } from "./create-household/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
+import { createMapQueryHandler } from "./map-query/handler.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
+import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
+import { createWebH3DensityHandler } from "./web-h3-density/handler.ts";
 
 function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
   client: UpstashRedisClient;
@@ -22,7 +25,8 @@ function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
 } {
   let nowMs = initialNowMs;
   const store = new Map<string, { value: string; expiresAtMs: number }>();
-  const windows = new Map<string, number[]>();
+  const windows = new Map<string, Array<{ ts: number; member: string }>>();
+  let memberSeq = 0;
 
   const purgeExpired = (key: string) => {
     const entry = store.get(key);
@@ -61,6 +65,16 @@ function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
         store.delete(key);
         return existing.value;
       },
+      async zRem(key: string, member: string) {
+        const hits = windows.get(key);
+        if (!hits) {
+          return;
+        }
+        windows.set(
+          key,
+          hits.filter((h) => h.member !== member),
+        );
+      },
       async compareAndAdvanceCounter(key: string, newSignCount: number, ttlSeconds: number) {
         purgeExpired(key);
         const existing = store.get(key);
@@ -83,15 +97,61 @@ function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
       async slidingWindowLimit(key: string, limit: number, windowSeconds: number, ts = nowMs) {
         const windowMs = windowSeconds * 1000;
         const cutoff = ts - windowMs;
-        const hits = (windows.get(key) ?? []).filter((t) => t > cutoff);
+        const hits = (windows.get(key) ?? []).filter((h) => h.ts > cutoff);
         if (hits.length >= limit) {
-          const oldest = hits[0] ?? ts;
+          const oldest = hits[0]?.ts ?? ts;
           windows.set(key, hits);
           return { allowed: false, remaining: 0, resetAtMs: oldest + windowMs };
         }
-        hits.push(ts);
+        const member = `${ts}:${++memberSeq}`;
+        hits.push({ ts, member });
         windows.set(key, hits);
-        return { allowed: true, remaining: limit - hits.length, resetAtMs: ts + windowMs };
+        return { allowed: true, remaining: limit - hits.length, resetAtMs: ts + windowMs, member };
+      },
+      async dualSlidingWindowLimit(
+        primaryKey: string,
+        secondaryKey: string,
+        primaryLimit: number,
+        secondaryLimit: number,
+        windowSeconds: number,
+        ts = nowMs,
+      ) {
+        const windowMs = windowSeconds * 1000;
+        const cutoff = ts - windowMs;
+        const hits1 = (windows.get(primaryKey) ?? []).filter((h) => h.ts > cutoff);
+        windows.set(primaryKey, hits1);
+        if (hits1.length >= primaryLimit) {
+          const oldest = hits1[0]?.ts ?? ts;
+          return {
+            allowed: false,
+            blockedBy: 1 as const,
+            remaining: 0,
+            resetAtMs: oldest + windowMs,
+          };
+        }
+
+        const hits2 = (windows.get(secondaryKey) ?? []).filter((h) => h.ts > cutoff);
+        windows.set(secondaryKey, hits2);
+        if (hits2.length >= secondaryLimit) {
+          const oldest = hits2[0]?.ts ?? ts;
+          return {
+            allowed: false,
+            blockedBy: 2 as const,
+            remaining: 0,
+            resetAtMs: oldest + windowMs,
+          };
+        }
+
+        const member = `${ts}:${++memberSeq}`;
+        hits1.push({ ts, member });
+        hits2.push({ ts, member });
+        windows.set(primaryKey, hits1);
+        windows.set(secondaryKey, hits2);
+        return {
+          allowed: true,
+          remaining: Math.min(primaryLimit - hits1.length, secondaryLimit - hits2.length),
+          resetAtMs: ts + windowMs,
+        };
       },
     },
   };
@@ -381,6 +441,15 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
         created_at: createdAt,
       });
       return { id, createdAt };
+    },
+    async findMatchingHouseholds() {
+      return [];
+    },
+    async getWebH3Density() {
+      return [];
+    },
+    async triggerPhoneChangeOtp() {
+      return { ok: true };
     },
   };
 
@@ -1552,5 +1621,501 @@ describe("Edge Function handlers", () => {
       }),
     );
     expect(dbErrRes.status).toBe(503);
+  });
+});
+
+describe("map-query handler (Step 3.2)", () => {
+  const TEST_USER_ID = "11111111-1111-4111-8111-111111111111";
+  it("enforces auth, 30 req/min sliding-window rate limit, radius clamping, and fail-closed Redis", async () => {
+    const redis = createInMemoryRedis(1_700_000_000_000);
+    let nowMs = 1_700_000_000_000;
+    const { db } = createInMemoryDb({ "jwt-a": { id: TEST_USER_ID, phone: "+12105550101" } });
+    let lastQueryParams: Parameters<EdgeDbAdapter["findMatchingHouseholds"]>[1] | null = null;
+    const spyDb: EdgeDbAdapter = {
+      ...db,
+      async findMatchingHouseholds(_jwt, params) {
+        lastQueryParams = params;
+        return [
+          {
+            household_id: "hh-1",
+            display_label: "Patel Family",
+            life_stage: "family_young_kids",
+            neighborhood_name: "Stone Oak",
+            is_verified_local: true,
+            public_lng: -98.5,
+            public_lat: 29.6,
+            distance_meters: 1200,
+            members: [],
+          },
+        ];
+      },
+    };
+
+    const handler = createMapQueryHandler({
+      db: spyDb,
+      redis: redis.client,
+      nowMs: () => nowMs,
+    });
+
+    // Method check
+    const getRes = await handler(new Request("https://edge.local/map-query", { method: "GET" }));
+    expect(getRes.status).toBe(405);
+
+    // Missing JWT
+    const noAuthRes = await handler(
+      new Request("https://edge.local/map-query", { method: "POST" }),
+    );
+    expect(noAuthRes.status).toBe(401);
+
+    // Invalid payload: hometownRadiusMeters without hometown coords
+    const badRes = await handler(
+      new Request("https://edge.local/map-query", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentLng: -98.5742,
+          currentLat: 29.5124,
+          currentRadiusMeters: 16_093,
+          hometownRadiusMeters: 24_140,
+        }),
+      }),
+    );
+    expect(badRes.status).toBe(400);
+
+    // Valid request with oversized radii -> clamped to 40,233 m and 80,467 m
+    const okRes = await handler(
+      new Request("https://edge.local/map-query", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentLng: -98.5742,
+          currentLat: 29.5124,
+          currentRadiusMeters: 99_999,
+          hometownLng: 72.5714,
+          hometownLat: 23.0225,
+          hometownRadiusMeters: 250_000,
+        }),
+      }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("X-RateLimit-Limit")).toBe("30");
+    expect(lastQueryParams).toMatchObject({
+      currentRadiusMeters: 40_233,
+      hometownRadiusMeters: 80_467,
+    });
+
+    // 28 more requests succeed (1 invalid + 1 valid + 28 = 30 within 60s), 31st returns 429
+    for (let i = 0; i < 28; i++) {
+      const r = await handler(
+        new Request("https://edge.local/map-query", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentLng: -98.5742,
+            currentLat: 29.5124,
+            currentRadiusMeters: 16_093,
+            hometownRadiusMeters: null,
+          }),
+        }),
+      );
+      expect(r.status).toBe(200);
+    }
+
+    const limitedRes = await handler(
+      new Request("https://edge.local/map-query", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentLng: -98.5742,
+          currentLat: 29.5124,
+          currentRadiusMeters: 16_093,
+          hometownRadiusMeters: null,
+        }),
+      }),
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(Number(limitedRes.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    expect(await limitedRes.json()).toMatchObject({ error: "rate_limit_exceeded" });
+
+    // Advance clock past 60s -> allowed again
+    nowMs += 61_000;
+    const afterWindowRes = await handler(
+      new Request("https://edge.local/map-query", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentLng: -98.5742,
+          currentLat: 29.5124,
+          currentRadiusMeters: 16_093,
+          hometownRadiusMeters: null,
+        }),
+      }),
+    );
+    expect(afterWindowRes.status).toBe(200);
+
+    // Redis outage -> 503 fail-closed
+    const failingRedisHandler = createMapQueryHandler({
+      db: spyDb,
+      redis: {
+        async slidingWindowLimit() {
+          throw new Error("Redis down");
+        },
+      },
+    });
+    const outRes = await failingRedisHandler(
+      new Request("https://edge.local/map-query", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentLng: -98.5742,
+          currentLat: 29.5124,
+          currentRadiusMeters: 16_093,
+        }),
+      }),
+    );
+    expect(outRes.status).toBe(503);
+  });
+});
+
+describe("web-h3-density handler (Step 3.2)", () => {
+  const TEST_USER_ID = "11111111-1111-4111-8111-111111111111";
+  it("enforces 10 req/min per-IP rate limit, hashes IPs in Redis, filters districts, and keeps k >= 2", async () => {
+    const redis = createInMemoryRedis(1_700_000_000_000);
+    const seenKeys: string[] = [];
+    const trackedRedis = {
+      async slidingWindowLimit(key: string, limit: number, windowSeconds: number, ts?: number) {
+        seenKeys.push(key);
+        return redis.client.slidingWindowLimit(key, limit, windowSeconds, ts);
+      },
+    };
+    const { db } = createInMemoryDb({ "jwt-a": { id: TEST_USER_ID, phone: "+12105550101" } });
+    const mockDb: EdgeDbAdapter = {
+      ...db,
+      async getWebH3Density(options) {
+        const rows = [
+          { h3_index_res7: "874880102ffffff", hometown_district: "Ahmedabad", household_count: 5 },
+          { h3_index_res7: "874880103ffffff", hometown_district: "Vadodara", household_count: 1 }, // defensive strip
+          { h3_index_res7: "874880104ffffff", hometown_district: "Surat", household_count: 3 },
+        ];
+        return options?.district
+          ? rows.filter((r) => r.hometown_district === options.district)
+          : rows;
+      },
+    };
+
+    const handler = createWebH3DensityHandler({ db: mockDb, redis: trackedRedis });
+
+    // Method check
+    expect(
+      (await handler(new Request("https://edge.local/web-h3-density", { method: "POST" }))).status,
+    ).toBe(405);
+
+    // 10 requests from IP 1 succeed; row with household_count < 2 is stripped
+    for (let i = 0; i < 10; i++) {
+      const res = await handler(
+        new Request("https://edge.local/web-h3-density?district=Ahmedabad", {
+          method: "GET",
+          headers: { "cf-connecting-ip": "203.0.113.42" },
+        }),
+      );
+      expect(res.status).toBe(200);
+      if (i === 0) {
+        const body = (await res.json()) as {
+          count: number;
+          cells: Array<{ household_count: number }>;
+        };
+        expect(body.count).toBe(1);
+        expect(body.cells[0]?.household_count).toBeGreaterThanOrEqual(2);
+      }
+    }
+
+    // 11th request from same IP (including IPv4-mapped IPv6) -> 429
+    const blockedRes = await handler(
+      new Request("https://edge.local/web-h3-density", {
+        method: "GET",
+        headers: { "x-forwarded-for": "[::ffff:203.0.113.42]:54321, 10.0.0.1" },
+      }),
+    );
+    expect(blockedRes.status).toBe(429);
+    expect(Number(blockedRes.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+
+    // Different IP has an independent bucket
+    const otherIpRes = await handler(
+      new Request("https://edge.local/web-h3-density", {
+        method: "GET",
+        headers: { "x-real-ip": "198.51.100.7" },
+      }),
+    );
+    expect(otherIpRes.status).toBe(200);
+    const otherBody = (await otherIpRes.json()) as {
+      count: number;
+      cells: Array<{ household_count: number }>;
+    };
+    expect(otherBody.count).toBe(2);
+    expect(otherBody.cells.every((c) => c.household_count >= 2)).toBe(true);
+
+    // Raw IP never stored in Redis keys
+    expect(seenKeys.every((k) => !k.includes("203.0.113.42") && !k.includes("198.51.100.7"))).toBe(
+      true,
+    );
+
+    // Redis outage -> 503 fail-closed
+    const failingHandler = createWebH3DensityHandler({
+      db: mockDb,
+      redis: {
+        async slidingWindowLimit() {
+          throw new Error("Redis down");
+        },
+      },
+    });
+    expect(
+      (await failingHandler(new Request("https://edge.local/web-h3-density", { method: "GET" })))
+        .status,
+    ).toBe(503);
+  });
+});
+
+describe("send-sms-otp handler (Step 3.2)", () => {
+  const TEST_USER_ID = "11111111-1111-4111-8111-111111111111";
+  it("enforces attestation + 3/hr per-phone & per-device limits with rollback on secondary denial", async () => {
+    const redis = createInMemoryRedis(1_700_000_000_000);
+    let nowMs = 1_700_000_000_000;
+    const { db } = createInMemoryDb({ "jwt-a": { id: TEST_USER_ID, phone: "+12105550101" } });
+    let otpCalls = 0;
+    const spyDb: EdgeDbAdapter = {
+      ...db,
+      async triggerPhoneChangeOtp() {
+        otpCalls++;
+        return { ok: true };
+      },
+    };
+
+    const trackedDualKeys: string[] = [];
+    const trackedRedis = {
+      async dualSlidingWindowLimit(
+        primaryKey: string,
+        secondaryKey: string,
+        primaryLimit: number,
+        secondaryLimit: number,
+        windowSeconds: number,
+        ts?: number,
+      ) {
+        trackedDualKeys.push(primaryKey, secondaryKey);
+        return redis.client.dualSlidingWindowLimit(
+          primaryKey,
+          secondaryKey,
+          primaryLimit,
+          secondaryLimit,
+          windowSeconds,
+          ts,
+        );
+      },
+    };
+
+    const handler = createSendSmsOtpHandler({
+      db: spyDb,
+      redis: trackedRedis,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      nowMs: () => nowMs,
+    });
+
+    const sendOtp = async (
+      phone: string,
+      keyId: string,
+      nonce: string,
+      platform: "ios" | "android" = "ios",
+    ) => {
+      await redis.client.setEx(`auth_nonce:${TEST_USER_ID}:${nonce}`, 60, "1");
+      const bodyWithoutAttestation = { phone };
+      const payloadHash = await sha256Hex(canonicalizeAttestationPayload(bodyWithoutAttestation));
+      return handler(
+        new Request("https://edge.local/send-sms-otp", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attestation: {
+              platform,
+              nonce,
+              token: "t",
+              keyId,
+              payloadHash,
+            },
+            phone,
+          }),
+        }),
+      );
+    };
+
+    // Missing auth -> 401
+    expect(
+      (await handler(new Request("https://edge.local/send-sms-otp", { method: "POST" }))).status,
+    ).toBe(401);
+
+    // Bad phone -> 400
+    expect(
+      (
+        await handler(
+          new Request("https://edge.local/send-sms-otp", {
+            method: "POST",
+            headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+            body: JSON.stringify({
+              attestation: {
+                platform: "ios",
+                nonce: "bad_phone_nonce_1234",
+                token: "t",
+                keyId: "dev-1",
+                payloadHash: "a".repeat(64),
+              },
+              phone: "2105550101",
+            }),
+          }),
+        )
+      ).status,
+    ).toBe(400);
+
+    // Missing nonce -> 403
+    const missingNonceHash = await sha256Hex(
+      canonicalizeAttestationPayload({ phone: "+12105550101" }),
+    );
+    const missingNonceRes = await handler(
+      new Request("https://edge.local/send-sms-otp", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attestation: {
+            platform: "ios",
+            nonce: "missing_nonce_123456",
+            token: "t",
+            keyId: "dev-1",
+            payloadHash: missingNonceHash,
+          },
+          phone: "+12105550101",
+        }),
+      }),
+    );
+    expect(missingNonceRes.status).toBe(403);
+
+    // 3 sends for phone1 across 3 devices -> all succeed
+    expect((await sendOtp("+12105550101", "dev-1", "otp_nonce_1_123456")).status).toBe(200);
+    expect((await sendOtp("+12105550101", "dev-2", "otp_nonce_2_123456")).status).toBe(200);
+    expect((await sendOtp("+12105550101", "dev-3", "otp_nonce_3_123456")).status).toBe(200);
+    expect(otpCalls).toBe(3);
+
+    // 4th send for phone1 from a 4th device -> 429 (per-phone limit)
+    const phoneLimitRes = await sendOtp("+12105550101", "dev-4", "otp_nonce_4_123456");
+    expect(phoneLimitRes.status).toBe(429);
+    expect(Number(phoneLimitRes.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+
+    // Exhaust dev-5 with 3 different phones, then verify a 4th phone on dev-5 is blocked
+    // AND does NOT burn that 4th phone's quota (rollback via zRem).
+    expect((await sendOtp("+12105550201", "dev-5", "otp_nonce_5_123456")).status).toBe(200);
+    expect((await sendOtp("+12105550202", "dev-5", "otp_nonce_6_123456")).status).toBe(200);
+    expect((await sendOtp("+12105550203", "dev-5", "otp_nonce_7_123456")).status).toBe(200);
+    expect((await sendOtp("+12105550204", "dev-5", "otp_nonce_8_123456")).status).toBe(429);
+
+    // Now +12105550204 from a fresh device dev-6 should still have all 3 attempts left
+    expect((await sendOtp("+12105550204", "dev-6", "otp_nonce_9_123456")).status).toBe(200);
+    expect((await sendOtp("+12105550204", "dev-7", "otp_nonce_10_12345")).status).toBe(200);
+    expect((await sendOtp("+12105550204", "dev-8", "otp_nonce_11_12345")).status).toBe(200);
+    expect((await sendOtp("+12105550204", "dev-9", "otp_nonce_12_12345")).status).toBe(429);
+
+    // Advance clock past 1 hour -> phone1 allowed again
+    nowMs += 3_601_000;
+    expect((await sendOtp("+12105550101", "dev-1", "otp_nonce_13_12345")).status).toBe(200);
+
+    // Raw phone number never appears in rate-limit Redis keys
+    expect(trackedDualKeys.length).toBeGreaterThan(0);
+    for (const key of trackedDualKeys) {
+      expect(key).not.toContain("2105550101");
+      expect(key).not.toContain("2105550204");
+    }
+
+    // iOS base64 vs base64url keyId spellings share the same canonical device bucket
+    expect((await sendOtp("+12105550301", "ab+cd/ef", "otp_nonce_b64_1_123")).status).toBe(200);
+    expect((await sendOtp("+12105550302", "ab-cd_ef", "otp_nonce_b64_2_123")).status).toBe(200);
+    expect((await sendOtp("+12105550303", "ab+cd/ef", "otp_nonce_b64_3_123")).status).toBe(200);
+    expect((await sendOtp("+12105550304", "ab-cd_ef", "otp_nonce_b64_4_123")).status).toBe(429);
+
+    // Android ignores client-supplied keyId rotation (keyed by authenticated user)
+    expect((await sendOtp("+12105550401", "rot-1", "otp_nonce_and_1_123", "android")).status).toBe(
+      200,
+    );
+    expect((await sendOtp("+12105550402", "rot-2", "otp_nonce_and_2_123", "android")).status).toBe(
+      200,
+    );
+    expect((await sendOtp("+12105550403", "rot-3", "otp_nonce_and_3_123", "android")).status).toBe(
+      200,
+    );
+    expect((await sendOtp("+12105550404", "rot-4", "otp_nonce_and_4_123", "android")).status).toBe(
+      429,
+    );
+
+    // Upstream triggerPhoneChangeOtp error preserves status + rate-limit headers
+    const upstreamErrHandler = createSendSmsOtpHandler({
+      db: {
+        ...db,
+        async triggerPhoneChangeOtp() {
+          return {
+            ok: false,
+            status: 422,
+            error: "invalid_phone_request",
+            message: "Unable to send verification code to this phone number.",
+          };
+        },
+      },
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      nowMs: () => nowMs,
+    });
+    await redis.client.setEx(`auth_nonce:${TEST_USER_ID}:otp_nonce_14_12345`, 60, "1");
+    const errHash = await sha256Hex(canonicalizeAttestationPayload({ phone: "+12105550999" }));
+    const upstreamErrRes = await upstreamErrHandler(
+      new Request("https://edge.local/send-sms-otp", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attestation: {
+            platform: "ios",
+            nonce: "otp_nonce_14_12345",
+            token: "t",
+            keyId: "dev-9",
+            payloadHash: errHash,
+          },
+          phone: "+12105550999",
+        }),
+      }),
+    );
+    expect(upstreamErrRes.status).toBe(422);
+    expect(upstreamErrRes.headers.get("X-RateLimit-Limit")).toBe("3");
+
+    // Redis outage -> 503 fail-closed
+    const redisErrHandler = createSendSmsOtpHandler({
+      db: spyDb,
+      redis: {
+        async dualSlidingWindowLimit() {
+          throw new Error("Redis down");
+        },
+      },
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      nowMs: () => nowMs,
+    });
+    await redis.client.setEx(`auth_nonce:${TEST_USER_ID}:otp_nonce_15_12345`, 60, "1");
+    const redisErrRes = await redisErrHandler(
+      new Request("https://edge.local/send-sms-otp", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attestation: {
+            platform: "ios",
+            nonce: "otp_nonce_15_12345",
+            token: "t",
+            keyId: "dev-9",
+            payloadHash: errHash,
+          },
+          phone: "+12105550999",
+        }),
+      }),
+    );
+    expect(redisErrRes.status).toBe(503);
   });
 });

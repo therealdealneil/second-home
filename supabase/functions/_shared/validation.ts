@@ -5,6 +5,14 @@ export const PIN_UPDATE_LOCK_SECONDS = 86_400;
 export const CONNECTION_RATE_LIMIT_WINDOW_SECONDS = 86_400;
 export const CONNECTION_RATE_LIMIT_NEW_ACCOUNT = 10;
 export const CONNECTION_RATE_LIMIT_VERIFIED_LOCAL = 25;
+export const MAP_QUERY_RATE_LIMIT_WINDOW_SECONDS = 60;
+export const MAP_QUERY_AUTH_RATE_LIMIT = 30;
+export const MAP_QUERY_WEB_ANON_RATE_LIMIT = 10;
+export const SMS_OTP_RATE_LIMIT_WINDOW_SECONDS = 3_600;
+export const SMS_OTP_RATE_LIMIT_PER_PHONE = 3;
+export const SMS_OTP_RATE_LIMIT_PER_DEVICE = 3;
+export const MAX_CURRENT_RADIUS_METERS = 40_233;
+export const MAX_HOMETOWN_RADIUS_METERS = 80_467;
 
 export const AGE_BRACKETS = ["20s", "30s", "40s", "50s", "60_plus"] as const;
 export const LIFE_STAGES = [
@@ -119,6 +127,64 @@ export const SendConnectionRequestSchema = z.object({
   icebreakerText: IcebreakerSchema,
 });
 export type SendConnectionRequest = z.infer<typeof SendConnectionRequestSchema>;
+
+export const MapQueryRequestSchema = z
+  .object({
+    currentLng: z.number().finite().min(-180).max(180),
+    currentLat: z.number().finite().min(-90).max(90),
+    currentRadiusMeters: z.number().finite().min(0),
+    hometownLng: z.number().finite().min(-180).max(180).nullable().optional(),
+    hometownLat: z.number().finite().min(-90).max(90).nullable().optional(),
+    hometownRadiusMeters: z.number().finite().min(0).nullable().optional(),
+    ageBrackets: z.array(AgeBracketSchema).max(5).nullable().optional(),
+    lifeStages: z.array(LifeStageSchema).max(5).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.hometownRadiusMeters === null ||
+      data.hometownRadiusMeters === undefined ||
+      (data.hometownLng !== null &&
+        data.hometownLng !== undefined &&
+        data.hometownLat !== null &&
+        data.hometownLat !== undefined),
+    {
+      message: "hometownLng and hometownLat are required when hometownRadiusMeters is set.",
+    },
+  );
+export type MapQueryRequest = z.infer<typeof MapQueryRequestSchema>;
+
+export const WebH3DensityQuerySchema = z.object({
+  district: z.string().trim().min(1).max(80).optional(),
+});
+export type WebH3DensityQuery = z.infer<typeof WebH3DensityQuerySchema>;
+
+export const SendSmsOtpRequestSchema = z.object({
+  attestation: AttestationPayloadSchema,
+  phone: PhoneE164Schema,
+});
+export type SendSmsOtpRequest = z.infer<typeof SendSmsOtpRequestSchema>;
+
+export function clampMapQueryRadii(input: {
+  currentRadiusMeters: number;
+  hometownRadiusMeters?: number | null;
+}): {
+  currentRadiusMeters: number;
+  hometownRadiusMeters: number | null;
+} {
+  const currentRadiusMeters = Math.min(
+    Math.max(Number.isFinite(input.currentRadiusMeters) ? input.currentRadiusMeters : 0, 0),
+    MAX_CURRENT_RADIUS_METERS,
+  );
+  const hometownRadiusMeters =
+    input.hometownRadiusMeters === null || input.hometownRadiusMeters === undefined
+      ? null
+      : Math.min(
+          Math.max(Number.isFinite(input.hometownRadiusMeters) ? input.hometownRadiusMeters : 0, 0),
+          MAX_HOMETOWN_RADIUS_METERS,
+        );
+
+  return { currentRadiusMeters, hometownRadiusMeters };
+}
 
 function canonicalizeValue(value: unknown): unknown {
   if (value === null || typeof value !== "object") {

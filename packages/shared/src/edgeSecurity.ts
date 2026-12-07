@@ -1,6 +1,11 @@
 import { z } from "zod";
-import { IcebreakerSchema } from "./discovery";
-import { AgeBracketSchema, LifeStageSchema, MAX_CURRENT_RADIUS_METERS } from "./enums";
+import { IcebreakerSchema, PhoneE164Schema } from "./discovery";
+import {
+  AgeBracketSchema,
+  LifeStageSchema,
+  MAX_CURRENT_RADIUS_METERS,
+  MAX_HOMETOWN_RADIUS_METERS,
+} from "./enums";
 import { InviteCodeSchema } from "./navigation";
 import { haversineDistanceMeters, METERS_PER_MILE, type LatLng } from "./spatial";
 
@@ -11,6 +16,12 @@ export const HOUSEHOLD_JOIN_MAX_DISTANCE_METERS = MAX_CURRENT_RADIUS_METERS; // 
 export const CONNECTION_RATE_LIMIT_WINDOW_SECONDS = 86_400; // 24 hours
 export const CONNECTION_RATE_LIMIT_NEW_ACCOUNT = 10;
 export const CONNECTION_RATE_LIMIT_VERIFIED_LOCAL = 25;
+export const MAP_QUERY_RATE_LIMIT_WINDOW_SECONDS = 60; // 1 minute
+export const MAP_QUERY_AUTH_RATE_LIMIT = 30;
+export const MAP_QUERY_WEB_ANON_RATE_LIMIT = 10;
+export const SMS_OTP_RATE_LIMIT_WINDOW_SECONDS = 3_600; // 1 hour
+export const SMS_OTP_RATE_LIMIT_PER_PHONE = 3;
+export const SMS_OTP_RATE_LIMIT_PER_DEVICE = 3;
 export const GPS_MIN_DECIMAL_PLACES = 4;
 export const GPS_MAX_ACCURACY_METERS = 5_000;
 
@@ -79,6 +90,42 @@ export const SendConnectionRequestSchema = z.object({
   icebreakerText: IcebreakerSchema,
 });
 export type SendConnectionRequest = z.infer<typeof SendConnectionRequestSchema>;
+
+export const MapQueryRequestSchema = z
+  .object({
+    currentLng: z.number().finite().min(-180).max(180),
+    currentLat: z.number().finite().min(-90).max(90),
+    currentRadiusMeters: z.number().finite().min(0),
+    hometownLng: z.number().finite().min(-180).max(180).nullable().optional(),
+    hometownLat: z.number().finite().min(-90).max(90).nullable().optional(),
+    hometownRadiusMeters: z.number().finite().min(0).nullable().optional(),
+    ageBrackets: z.array(AgeBracketSchema).max(5).nullable().optional(),
+    lifeStages: z.array(LifeStageSchema).max(5).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.hometownRadiusMeters === null ||
+      data.hometownRadiusMeters === undefined ||
+      (data.hometownLng !== null &&
+        data.hometownLng !== undefined &&
+        data.hometownLat !== null &&
+        data.hometownLat !== undefined),
+    {
+      message: "hometownLng and hometownLat are required when hometownRadiusMeters is set.",
+    },
+  );
+export type MapQueryRequest = z.infer<typeof MapQueryRequestSchema>;
+
+export const WebH3DensityQuerySchema = z.object({
+  district: z.string().trim().min(1).max(80).optional(),
+});
+export type WebH3DensityQuery = z.infer<typeof WebH3DensityQuerySchema>;
+
+export const SendSmsOtpRequestSchema = z.object({
+  attestation: AttestationPayloadSchema,
+  phone: PhoneE164Schema,
+});
+export type SendSmsOtpRequest = z.infer<typeof SendSmsOtpRequestSchema>;
 
 /**
  * Counts significant decimal places in a finite number (handles scientific notation).
@@ -212,6 +259,32 @@ function canonicalizeValue(value: unknown): unknown {
     }
   }
   return sorted;
+}
+
+/**
+ * Clamps spatial query radii to the anti-scraping ceilings in docs/04 Layer 3:
+ * 25 miles (40,233 m) current location and 50 miles (80,467 m) hometown.
+ */
+export function clampMapQueryRadii(input: {
+  currentRadiusMeters: number;
+  hometownRadiusMeters?: number | null;
+}): {
+  currentRadiusMeters: number;
+  hometownRadiusMeters: number | null;
+} {
+  const currentRadiusMeters = Math.min(
+    Math.max(Number.isFinite(input.currentRadiusMeters) ? input.currentRadiusMeters : 0, 0),
+    MAX_CURRENT_RADIUS_METERS,
+  );
+  const hometownRadiusMeters =
+    input.hometownRadiusMeters === null || input.hometownRadiusMeters === undefined
+      ? null
+      : Math.min(
+          Math.max(Number.isFinite(input.hometownRadiusMeters) ? input.hometownRadiusMeters : 0, 0),
+          MAX_HOMETOWN_RADIUS_METERS,
+        );
+
+  return { currentRadiusMeters, hometownRadiusMeters };
 }
 
 /**

@@ -34,6 +34,46 @@ export type UserProfileRow = {
   last_verified_at: string | null;
 };
 
+export type MatchingHouseholdMemberRow = {
+  user_id: string;
+  first_name: string;
+  avatar_url: string | null;
+  age_bracket: string | null;
+  hometown_name: string;
+  hometown_district: string;
+  hometown_lat: number;
+  hometown_lng: number;
+  vouch_count: number;
+  interests: string[];
+};
+
+export type MatchingHouseholdRow = {
+  household_id: string;
+  display_label: string | null;
+  life_stage: string | null;
+  neighborhood_name: string | null;
+  is_verified_local: boolean;
+  public_lng: number;
+  public_lat: number;
+  distance_meters: number;
+  members: MatchingHouseholdMemberRow[];
+};
+
+export type WebH3DensityRow = {
+  h3_index_res7: string;
+  hometown_district: string;
+  household_count: number;
+};
+
+export type TriggerPhoneOtpResult =
+  | { ok: true }
+  | {
+      ok: false;
+      status: 400 | 401 | 422 | 429 | 503;
+      error: string;
+      message: string;
+    };
+
 export interface EdgeDbAdapter {
   getAuthUser(jwt: string): Promise<AuthUser | null>;
   getUserProfile(userId: string): Promise<UserProfileRow | null>;
@@ -92,6 +132,21 @@ export interface EdgeDbAdapter {
     recipientId: string;
     icebreakerText: string;
   }): Promise<{ id: string; createdAt: string }>;
+  findMatchingHouseholds(
+    jwt: string,
+    params: {
+      currentLng: number;
+      currentLat: number;
+      currentRadiusMeters: number;
+      hometownLng: number | null;
+      hometownLat: number | null;
+      hometownRadiusMeters: number | null;
+      ageBrackets: string[] | null;
+      lifeStages: string[] | null;
+    },
+  ): Promise<MatchingHouseholdRow[]>;
+  getWebH3Density(options?: { district?: string }): Promise<WebH3DensityRow[]>;
+  triggerPhoneChangeOtp(jwt: string, phoneE164: string): Promise<TriggerPhoneOtpResult>;
 }
 
 export function normalizeE164Phone(raw: string | undefined | null): string | null {
@@ -104,13 +159,19 @@ export function normalizeE164Phone(raw: string | undefined | null): string | nul
   return parsed.success ? parsed.data : null;
 }
 
-export function createEdgeDbAdapter(supabaseUrl: string, serviceRoleKey: string): EdgeDbAdapter {
+export function createEdgeDbAdapter(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  supabaseAnonKey?: string,
+  fetchImpl: typeof fetch = fetch,
+): EdgeDbAdapter {
   const client = createClient(supabaseUrl, serviceRoleKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
     },
   });
+  const baseUrl = supabaseUrl.replace(/\/+$/, "");
 
   return {
     async getAuthUser(jwt: string): Promise<AuthUser | null> {
@@ -350,6 +411,127 @@ export function createEdgeDbAdapter(supabaseUrl: string, serviceRoleKey: string)
       }
       const row = data as { id: string; created_at: string };
       return { id: row.id, createdAt: row.created_at };
+    },
+
+    async findMatchingHouseholds(jwt, params): Promise<MatchingHouseholdRow[]> {
+      if (!supabaseAnonKey) {
+        throw new Error("SUPABASE_ANON_KEY is required for findMatchingHouseholds");
+      }
+      const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+        global: {
+          headers: {
+            Authorization: `Bearer ${jwt}`,
+          },
+        },
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      });
+
+      const { data, error } = await userClient.rpc("find_matching_households", {
+        p_current_lng: params.currentLng,
+        p_current_lat: params.currentLat,
+        p_current_radius_meters: params.currentRadiusMeters,
+        p_hometown_lng: params.hometownLng,
+        p_hometown_lat: params.hometownLat,
+        p_hometown_radius_meters: params.hometownRadiusMeters,
+        p_age_brackets: params.ageBrackets,
+        p_life_stages: params.lifeStages,
+      });
+
+      if (error) {
+        throw new Error(`findMatchingHouseholds failed: ${error.code ?? "unknown"}`);
+      }
+
+      return Array.isArray(data) ? (data as MatchingHouseholdRow[]) : [];
+    },
+
+    async getWebH3Density(options): Promise<WebH3DensityRow[]> {
+      let query = client
+        .from("web_h3_density_view")
+        .select("h3_index_res7, hometown_district, household_count")
+        .gte("household_count", 2)
+        .order("household_count", { ascending: false })
+        .limit(1000);
+
+      if (options?.district) {
+        query = query.eq("hometown_district", options.district);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        throw new Error(`getWebH3Density failed: ${error.code ?? "unknown"}`);
+      }
+
+      return Array.isArray(data)
+        ? (data as WebH3DensityRow[]).filter((row) => Number(row.household_count) >= 2)
+        : [];
+    },
+
+    async triggerPhoneChangeOtp(jwt: string, phoneE164: string): Promise<TriggerPhoneOtpResult> {
+      if (!supabaseAnonKey) {
+        throw new Error("SUPABASE_ANON_KEY is required for triggerPhoneChangeOtp");
+      }
+
+      let res: Response;
+      try {
+        res = await fetchImpl(`${baseUrl}/auth/v1/user`, {
+          method: "PUT",
+          redirect: "error",
+          headers: {
+            Authorization: `Bearer ${jwt}`,
+            apikey: supabaseAnonKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ phone: phoneE164 }),
+        });
+      } catch {
+        return {
+          ok: false,
+          status: 503,
+          error: "otp_service_unavailable",
+          message: "Unable to send verification code right now.",
+        };
+      }
+
+      if (res.ok) {
+        return { ok: true };
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          status: 401,
+          error: "unauthorized",
+          message: "Invalid or expired session.",
+        };
+      }
+
+      if (res.status === 429) {
+        return {
+          ok: false,
+          status: 429,
+          error: "otp_provider_rate_limited",
+          message: "Too many verification code requests. Please try again later.",
+        };
+      }
+
+      if (res.status === 400 || res.status === 422) {
+        return {
+          ok: false,
+          status: 422,
+          error: "invalid_phone_request",
+          message: "Unable to send verification code to this phone number.",
+        };
+      }
+
+      return {
+        ok: false,
+        status: 503,
+        error: "otp_service_unavailable",
+        message: "Unable to send verification code right now.",
+      };
     },
   };
 }
