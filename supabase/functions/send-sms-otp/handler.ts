@@ -27,7 +27,7 @@ import {
 
 export type SendSmsOtpDeps = {
   db: Pick<EdgeDbAdapter, "getAuthUser" | "triggerPhoneChangeOtp">;
-  redis: Pick<UpstashRedisClient, "slidingWindowLimit" | "zRem">;
+  redis: Pick<UpstashRedisClient, "dualSlidingWindowLimit">;
   attestation: AttestationDeps;
   nowMs?: () => number;
 };
@@ -87,10 +87,9 @@ export function createSendSmsOtpHandler(deps: SendSmsOtpDeps) {
       );
     }
 
-    const deviceAttestationId = `${parsed.data.attestation.platform}:${parsed.data.attestation.keyId ?? authUser.id}`;
     const [phoneHash, deviceHash] = await Promise.all([
       sha256Hex(parsed.data.phone),
-      sha256Hex(deviceAttestationId),
+      sha256Hex(attestationResult.deviceAttestationId),
     ]);
 
     const nowMs = (deps.nowMs ?? Date.now)();

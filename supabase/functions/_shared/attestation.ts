@@ -27,7 +27,7 @@ export type AttestationDeps = {
 };
 
 export type AttestationResult =
-  | { ok: true; mode: AttestationMode }
+  | { ok: true; mode: AttestationMode; deviceAttestationId: string }
   | { ok: false; status: 403 | 503; error: string; message: string };
 
 export async function sha256Bytes(input: Uint8Array | string): Promise<Uint8Array> {
@@ -392,7 +392,7 @@ async function verifyAppleAppAttest(
         message: "Device attestation counter is stale.",
       };
     }
-    return { ok: true, mode: "enforce" };
+    return { ok: true, mode: "enforce", deviceAttestationId: `ios:${canonicalKeyId}` };
   } catch {
     return {
       ok: false,
@@ -988,6 +988,7 @@ async function mintGoogleAccessToken(
 }
 
 async function verifyGooglePlayIntegrity(
+  userId: string,
   attestation: AttestationPayload,
   deps: AttestationDeps,
 ): Promise<AttestationResult> {
@@ -1110,7 +1111,7 @@ async function verifyGooglePlayIntegrity(
       };
     }
 
-    return { ok: true, mode: "enforce" };
+    return { ok: true, mode: "enforce", deviceAttestationId: `android:user:${userId}` };
   } catch {
     return {
       ok: false,
@@ -1168,11 +1169,25 @@ export async function verifyRequestAttestation(params: {
   }
 
   if (deps.mode === "dev_bypass") {
-    return { ok: true, mode: "dev_bypass" };
+    let deviceAttestationId: string;
+    if (attestation.platform === "ios" && attestation.keyId) {
+      try {
+        deviceAttestationId = `ios:${bytesToBase64(base64ToBytes(attestation.keyId))}`;
+      } catch {
+        deviceAttestationId = `ios:${attestation.keyId}`;
+      }
+    } else if (attestation.platform === "ios") {
+      deviceAttestationId = `ios:user:${userId}`;
+    } else {
+      // Android Play Integrity does not authenticate a client-supplied keyId;
+      // bind the quota identity to the authenticated user.
+      deviceAttestationId = `android:user:${userId}`;
+    }
+    return { ok: true, mode: "dev_bypass", deviceAttestationId };
   }
 
   if (attestation.platform === "ios") {
     return verifyAppleAppAttest(userId, attestation, deps);
   }
-  return verifyGooglePlayIntegrity(attestation, deps);
+  return verifyGooglePlayIntegrity(userId, attestation, deps);
 }

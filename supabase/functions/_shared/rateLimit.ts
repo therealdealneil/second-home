@@ -124,12 +124,12 @@ export type DualRateLimitResult = {
 };
 
 /**
- * Enforces two independent sliding-window buckets (e.g. phone + device).
- * If the secondary bucket denies or errors after the primary bucket recorded a hit,
- * the primary hit is rolled back via ZREM so rejected requests do not burn quota.
+ * Enforces two independent sliding-window buckets (e.g. phone + device) in a single
+ * atomic Redis Lua operation so a denial or error on either bucket never leaves a
+ * reservation behind in the other.
  */
 export async function enforceDualSlidingWindowLimit(params: {
-  redis: Pick<UpstashRedisClient, "slidingWindowLimit" | "zRem">;
+  redis: Pick<UpstashRedisClient, "dualSlidingWindowLimit">;
   primaryKey: string;
   secondaryKey: string;
   primaryLimit: number;
@@ -140,42 +140,28 @@ export async function enforceDualSlidingWindowLimit(params: {
   const { redis, primaryKey, secondaryKey, primaryLimit, secondaryLimit, windowSeconds, nowMs } =
     params;
 
-  const primary = await redis.slidingWindowLimit(primaryKey, primaryLimit, windowSeconds, nowMs);
-  if (!primary.allowed) {
+  const result = await redis.dualSlidingWindowLimit(
+    primaryKey,
+    secondaryKey,
+    primaryLimit,
+    secondaryLimit,
+    windowSeconds,
+    nowMs,
+  );
+
+  if (!result.allowed) {
     return {
       allowed: false,
       remaining: 0,
-      resetAtMs: primary.resetAtMs,
-      limit: primaryLimit,
-    };
-  }
-
-  let secondary: SlidingWindowResult;
-  try {
-    secondary = await redis.slidingWindowLimit(secondaryKey, secondaryLimit, windowSeconds, nowMs);
-  } catch (err) {
-    if (primary.member) {
-      await redis.zRem(primaryKey, primary.member).catch(() => undefined);
-    }
-    throw err;
-  }
-
-  if (!secondary.allowed) {
-    if (primary.member) {
-      await redis.zRem(primaryKey, primary.member).catch(() => undefined);
-    }
-    return {
-      allowed: false,
-      remaining: 0,
-      resetAtMs: secondary.resetAtMs,
-      limit: secondaryLimit,
+      resetAtMs: result.resetAtMs,
+      limit: result.blockedBy === 2 ? secondaryLimit : primaryLimit,
     };
   }
 
   return {
     allowed: true,
-    remaining: Math.min(primary.remaining, secondary.remaining),
-    resetAtMs: Math.max(primary.resetAtMs, secondary.resetAtMs),
+    remaining: result.remaining,
+    resetAtMs: result.resetAtMs,
     limit: Math.min(primaryLimit, secondaryLimit),
   };
 }

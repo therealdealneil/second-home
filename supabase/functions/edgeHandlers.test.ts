@@ -108,6 +108,51 @@ function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
         windows.set(key, hits);
         return { allowed: true, remaining: limit - hits.length, resetAtMs: ts + windowMs, member };
       },
+      async dualSlidingWindowLimit(
+        primaryKey: string,
+        secondaryKey: string,
+        primaryLimit: number,
+        secondaryLimit: number,
+        windowSeconds: number,
+        ts = nowMs,
+      ) {
+        const windowMs = windowSeconds * 1000;
+        const cutoff = ts - windowMs;
+        const hits1 = (windows.get(primaryKey) ?? []).filter((h) => h.ts > cutoff);
+        windows.set(primaryKey, hits1);
+        if (hits1.length >= primaryLimit) {
+          const oldest = hits1[0]?.ts ?? ts;
+          return {
+            allowed: false,
+            blockedBy: 1 as const,
+            remaining: 0,
+            resetAtMs: oldest + windowMs,
+          };
+        }
+
+        const hits2 = (windows.get(secondaryKey) ?? []).filter((h) => h.ts > cutoff);
+        windows.set(secondaryKey, hits2);
+        if (hits2.length >= secondaryLimit) {
+          const oldest = hits2[0]?.ts ?? ts;
+          return {
+            allowed: false,
+            blockedBy: 2 as const,
+            remaining: 0,
+            resetAtMs: oldest + windowMs,
+          };
+        }
+
+        const member = `${ts}:${++memberSeq}`;
+        hits1.push({ ts, member });
+        hits2.push({ ts, member });
+        windows.set(primaryKey, hits1);
+        windows.set(secondaryKey, hits2);
+        return {
+          allowed: true,
+          remaining: Math.min(primaryLimit - hits1.length, secondaryLimit - hits2.length),
+          resetAtMs: ts + windowMs,
+        };
+      },
     },
   };
 }
@@ -1845,14 +1890,41 @@ describe("send-sms-otp handler (Step 3.2)", () => {
       },
     };
 
+    const trackedDualKeys: string[] = [];
+    const trackedRedis = {
+      async dualSlidingWindowLimit(
+        primaryKey: string,
+        secondaryKey: string,
+        primaryLimit: number,
+        secondaryLimit: number,
+        windowSeconds: number,
+        ts?: number,
+      ) {
+        trackedDualKeys.push(primaryKey, secondaryKey);
+        return redis.client.dualSlidingWindowLimit(
+          primaryKey,
+          secondaryKey,
+          primaryLimit,
+          secondaryLimit,
+          windowSeconds,
+          ts,
+        );
+      },
+    };
+
     const handler = createSendSmsOtpHandler({
       db: spyDb,
-      redis: redis.client,
+      redis: trackedRedis,
       attestation: { redis: redis.client, mode: "dev_bypass" },
       nowMs: () => nowMs,
     });
 
-    const sendOtp = async (phone: string, keyId: string, nonce: string) => {
+    const sendOtp = async (
+      phone: string,
+      keyId: string,
+      nonce: string,
+      platform: "ios" | "android" = "ios",
+    ) => {
       await redis.client.setEx(`auth_nonce:${TEST_USER_ID}:${nonce}`, 60, "1");
       const bodyWithoutAttestation = { phone };
       const payloadHash = await sha256Hex(canonicalizeAttestationPayload(bodyWithoutAttestation));
@@ -1862,7 +1934,7 @@ describe("send-sms-otp handler (Step 3.2)", () => {
           headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
           body: JSON.stringify({
             attestation: {
-              platform: "ios",
+              platform,
               nonce,
               token: "t",
               keyId,
@@ -1951,10 +2023,32 @@ describe("send-sms-otp handler (Step 3.2)", () => {
     nowMs += 3_601_000;
     expect((await sendOtp("+12105550101", "dev-1", "otp_nonce_13_12345")).status).toBe(200);
 
-    // Raw phone number never appears in Redis keys
-    for (const key of redis.store.keys()) {
+    // Raw phone number never appears in rate-limit Redis keys
+    expect(trackedDualKeys.length).toBeGreaterThan(0);
+    for (const key of trackedDualKeys) {
       expect(key).not.toContain("2105550101");
+      expect(key).not.toContain("2105550204");
     }
+
+    // iOS base64 vs base64url keyId spellings share the same canonical device bucket
+    expect((await sendOtp("+12105550301", "ab+cd/ef", "otp_nonce_b64_1_123")).status).toBe(200);
+    expect((await sendOtp("+12105550302", "ab-cd_ef", "otp_nonce_b64_2_123")).status).toBe(200);
+    expect((await sendOtp("+12105550303", "ab+cd/ef", "otp_nonce_b64_3_123")).status).toBe(200);
+    expect((await sendOtp("+12105550304", "ab-cd_ef", "otp_nonce_b64_4_123")).status).toBe(429);
+
+    // Android ignores client-supplied keyId rotation (keyed by authenticated user)
+    expect((await sendOtp("+12105550401", "rot-1", "otp_nonce_and_1_123", "android")).status).toBe(
+      200,
+    );
+    expect((await sendOtp("+12105550402", "rot-2", "otp_nonce_and_2_123", "android")).status).toBe(
+      200,
+    );
+    expect((await sendOtp("+12105550403", "rot-3", "otp_nonce_and_3_123", "android")).status).toBe(
+      200,
+    );
+    expect((await sendOtp("+12105550404", "rot-4", "otp_nonce_and_4_123", "android")).status).toBe(
+      429,
+    );
 
     // Upstream triggerPhoneChangeOtp error preserves status + rate-limit headers
     const upstreamErrHandler = createSendSmsOtpHandler({
@@ -1998,10 +2092,9 @@ describe("send-sms-otp handler (Step 3.2)", () => {
     const redisErrHandler = createSendSmsOtpHandler({
       db: spyDb,
       redis: {
-        async slidingWindowLimit() {
+        async dualSlidingWindowLimit() {
           throw new Error("Redis down");
         },
-        async zRem() {},
       },
       attestation: { redis: redis.client, mode: "dev_bypass" },
       nowMs: () => nowMs,
