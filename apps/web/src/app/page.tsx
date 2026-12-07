@@ -1,15 +1,15 @@
 import { MIN_HOUSEHOLDS_PER_HEX } from "@second-home/shared";
 import { Suspense } from "react";
-import { InitialHexMapPreview } from "@/components/InitialHexMapPreview";
+import { WebPreviewExplorer } from "@/components/WebPreviewExplorer";
 import { fetchWebH3Density } from "@/lib/h3Density";
 
 async function MapWorkspaceSection() {
   const density = await fetchWebH3Density();
   return (
-    <InitialHexMapPreview
+    <WebPreviewExplorer
       initialCells={density.cells}
-      source={density.source}
-      error={density.error}
+      initialSource={density.source}
+      initialError={density.error}
     />
   );
 }
