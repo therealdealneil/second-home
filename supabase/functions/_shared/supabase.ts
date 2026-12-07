@@ -145,6 +145,7 @@ export interface EdgeDbAdapter {
     status: "quarantined" | "active";
     whatsappAlertsOptIn: boolean;
     lastVerifiedAt: string;
+    lastGpsPoint?: LatLng;
   }): Promise<void>;
   getHouseholdByInviteCode(inviteCode: string): Promise<HouseholdRow | null>;
   getHouseholdExactPoint(householdId: string): Promise<LatLng | null>;
@@ -347,6 +348,13 @@ export function createEdgeDbAdapter(
         status: input.status,
         whatsapp_alerts_opt_in: input.whatsappAlertsOptIn,
         last_verified_at: input.lastVerifiedAt,
+        ...(input.lastGpsPoint
+          ? {
+              last_gps_lat: input.lastGpsPoint.lat,
+              last_gps_lng: input.lastGpsPoint.lng,
+              last_gps_at: input.lastVerifiedAt,
+            }
+          : {}),
       });
       if (error) {
         const err = new Error(`createUserProfile failed: ${error.code ?? "unknown"}`) as Error & {
@@ -664,7 +672,7 @@ export function createEdgeDbAdapter(
     },
 
     async recordGpsHeartbeat(input): Promise<UserTrustFlags> {
-      const { data, error } = await client.rpc("record_gps_heartbeat", {
+      const { data, error } = await client.rpc("record_gps_heartbeat_v2", {
         p_user_id: input.userId,
         p_household_id: input.householdId,
         p_heartbeat_type: input.heartbeatType,
