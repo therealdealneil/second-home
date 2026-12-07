@@ -1,20 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTH_NONCE_TTL_SECONDS,
+  BlurredPreviewRequestSchema,
   CONNECTION_RATE_LIMIT_NEW_ACCOUNT,
   CONNECTION_RATE_LIMIT_VERIFIED_LOCAL,
   CreateHouseholdRequestSchema,
+  GpsHeartbeatRequestSchema,
   HOUSEHOLD_JOIN_MAX_DISTANCE_METERS,
   JoinHouseholdRequestSchema,
   MAP_QUERY_AUTH_RATE_LIMIT,
   MAP_QUERY_RATE_LIMIT_WINDOW_SECONDS,
   MAP_QUERY_WEB_ANON_RATE_LIMIT,
   MapQueryRequestSchema,
+  ReportUserRequestSchema,
+  RespondConnectionRequestSchema,
   SMS_OTP_RATE_LIMIT_PER_DEVICE,
   SMS_OTP_RATE_LIMIT_PER_PHONE,
   SMS_OTP_RATE_LIMIT_WINDOW_SECONDS,
   SendConnectionRequestSchema,
   SendSmsOtpRequestSchema,
+  VOUCH_UNLOCK_HOURS,
+  WaitlistSignupRequestSchema,
   WebH3DensityQuerySchema,
   canonicalizeAttestationPayload,
   clampMapQueryRadii,
@@ -22,7 +28,11 @@ import {
   detectCoordinatePrecisionAnomaly,
   evaluateImpossibleTravel,
   getOutboundConnectionLimit,
+  isEligibleForVouch,
   isWithinHouseholdJoinProximity,
+  isWithinHometownVisitRadius,
+  isWithinVerifiedLocalRadius,
+  normalizeWaitlistContact,
 } from "./edgeSecurity";
 import { MAX_CURRENT_RADIUS_METERS, MAX_HOMETOWN_RADIUS_METERS } from "./enums";
 
@@ -246,5 +256,85 @@ describe("anti-spoofing & rate-limit helpers", () => {
       currentRadiusMeters: 0,
       hometownRadiusMeters: null,
     });
+  });
+
+  it("validates Step 3.3 blurred-preview, heartbeat, waitlist, respond, and report schemas", () => {
+    const preview = BlurredPreviewRequestSchema.parse({
+      currentLat: 29.5124,
+      currentLng: -98.5742,
+      hometownLocationId: "vadodara-alkapuri",
+    });
+    expect(preview.currentRadiusMeters).toBe(16_093.44);
+
+    expect(
+      BlurredPreviewRequestSchema.safeParse({
+        currentLat: 29.5124,
+        currentLng: -98.5742,
+        hometownRadiusMeters: 24_140,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      GpsHeartbeatRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 10 },
+      }).success,
+    ).toBe(true);
+
+    const waitlist = WaitlistSignupRequestSchema.parse({
+      metro: "Austin, TX",
+      contact: "User@Example.COM",
+    });
+    expect(waitlist.source).toBe("mobile");
+
+    expect(
+      WaitlistSignupRequestSchema.safeParse({
+        metro: "Other",
+        contact: "user@example.com",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      RespondConnectionRequestSchema.safeParse({
+        connectionId: "550e8400-e29b-41d4-a716-446655440000",
+        action: "accept",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      ReportUserRequestSchema.safeParse({
+        reportedUserId: "550e8400-e29b-41d4-a716-446655440000",
+        reasonCode: "fake_location",
+        details: "GPS jumped across continents",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("evaluates 48h vouch eligibility, trust radii, and waitlist contact normalization", () => {
+    const acceptedAt = 1_700_000_000_000;
+    const fortyEightHoursMs = VOUCH_UNLOCK_HOURS * 3_600 * 1000;
+    expect(isEligibleForVouch(acceptedAt, acceptedAt + fortyEightHoursMs - 1)).toBe(false);
+    expect(isEligibleForVouch(acceptedAt, acceptedAt + fortyEightHoursMs)).toBe(true);
+
+    expect(
+      isWithinVerifiedLocalRadius({ lat: 29.5124, lng: -98.5742 }, { lat: 29.53, lng: -98.58 })
+        .withinRadius,
+    ).toBe(true);
+    expect(
+      isWithinVerifiedLocalRadius({ lat: 29.5124, lng: -98.5742 }, { lat: 29.85, lng: -98.5742 })
+        .withinRadius,
+    ).toBe(false);
+
+    expect(
+      isWithinHometownVisitRadius({ lat: 22.3072, lng: 73.1812 }, { lat: 22.31, lng: 73.17 })
+        .withinRadius,
+    ).toBe(true);
+    expect(
+      isWithinHometownVisitRadius({ lat: 29.5124, lng: -98.5742 }, { lat: 22.3072, lng: 73.1812 })
+        .withinRadius,
+    ).toBe(false);
+
+    expect(normalizeWaitlistContact("  User@Example.COM ")).toBe("user@example.com");
+    expect(normalizeWaitlistContact(" +12105550199 ")).toBe("+12105550199");
   });
 });

@@ -65,6 +65,26 @@ export type WebH3DensityRow = {
   household_count: number;
 };
 
+export type BlurredPreviewPin = {
+  public_lat: number;
+  public_lng: number;
+  member_count: number;
+};
+
+export type BlurredPreviewResult = {
+  exactMatchCount: number;
+  nearby2MiCount: number;
+  totalCount: number;
+  usedAllGujaratFallback: boolean;
+  effectiveRadiusMeters: number;
+  blurredPins: BlurredPreviewPin[];
+};
+
+export type UserTrustFlags = {
+  isVerifiedLocal: boolean;
+  isHometownVisitVerified: boolean;
+};
+
 export type TriggerPhoneOtpResult =
   | { ok: true }
   | {
@@ -147,6 +167,31 @@ export interface EdgeDbAdapter {
   ): Promise<MatchingHouseholdRow[]>;
   getWebH3Density(options?: { district?: string }): Promise<WebH3DensityRow[]>;
   triggerPhoneChangeOtp(jwt: string, phoneE164: string): Promise<TriggerPhoneOtpResult>;
+  getUserHometownPoint(userId: string): Promise<LatLng | null>;
+  getUserTrustFlags(userId: string): Promise<UserTrustFlags>;
+  recordGpsHeartbeat(input: {
+    userId: string;
+    householdId: string;
+    heartbeatType: "san_antonio_local" | "hometown_visit";
+    distanceMeters: number;
+    recordedAt: string;
+  }): Promise<UserTrustFlags>;
+  getBlurredMatchPreview(params: {
+    currentLng: number;
+    currentLat: number;
+    currentRadiusMeters: number;
+    hometownLng: number | null;
+    hometownLat: number | null;
+    hometownRadiusMeters: number | null;
+  }): Promise<BlurredPreviewResult>;
+  createWaitlistSignup(input: {
+    metro: string;
+    customCity: string | null;
+    resolvedCity: string;
+    contact: string;
+    source: "mobile" | "web";
+    userId: string | null;
+  }): Promise<{ id: string; alreadySignedUp: boolean }>;
 }
 
 export function normalizeE164Phone(raw: string | undefined | null): string | null {
@@ -532,6 +577,124 @@ export function createEdgeDbAdapter(
         error: "otp_service_unavailable",
         message: "Unable to send verification code right now.",
       };
+    },
+
+    async getUserHometownPoint(userId: string): Promise<LatLng | null> {
+      const { data, error } = await client
+        .from("users")
+        .select("hometown_geog")
+        .eq("id", userId)
+        .maybeSingle();
+      if (error || !data) {
+        return null;
+      }
+      return parsePostgisPoint((data as { hometown_geog?: unknown }).hometown_geog);
+    },
+
+    async getUserTrustFlags(userId: string): Promise<UserTrustFlags> {
+      const { data, error } = await client
+        .from("users")
+        .select("is_hometown_visit_verified, household:households(is_verified_local)")
+        .eq("id", userId)
+        .maybeSingle();
+      if (error || !data) {
+        return { isVerifiedLocal: false, isHometownVisitVerified: false };
+      }
+      const row = data as {
+        is_hometown_visit_verified?: boolean;
+        household?: { is_verified_local?: boolean } | Array<{ is_verified_local?: boolean }> | null;
+      };
+      const hh = Array.isArray(row.household) ? row.household[0] : row.household;
+      return {
+        isVerifiedLocal: Boolean(hh?.is_verified_local),
+        isHometownVisitVerified: Boolean(row.is_hometown_visit_verified),
+      };
+    },
+
+    async recordGpsHeartbeat(input): Promise<UserTrustFlags> {
+      const { data, error } = await client.rpc("record_gps_heartbeat", {
+        p_user_id: input.userId,
+        p_household_id: input.householdId,
+        p_heartbeat_type: input.heartbeatType,
+        p_distance_meters: input.distanceMeters,
+        p_recorded_at: input.recordedAt,
+      });
+      if (error) {
+        throw new Error(`recordGpsHeartbeat failed: ${error.code ?? "unknown"}`);
+      }
+      const row = (Array.isArray(data) ? data[0] : data) as {
+        is_verified_local?: boolean;
+        is_hometown_visit_verified?: boolean;
+      } | null;
+      return {
+        isVerifiedLocal: Boolean(row?.is_verified_local),
+        isHometownVisitVerified: Boolean(row?.is_hometown_visit_verified),
+      };
+    },
+
+    async getBlurredMatchPreview(params): Promise<BlurredPreviewResult> {
+      const { data, error } = await client.rpc("get_blurred_match_preview", {
+        p_current_lng: params.currentLng,
+        p_current_lat: params.currentLat,
+        p_current_radius_meters: params.currentRadiusMeters,
+        p_hometown_lng: params.hometownLng,
+        p_hometown_lat: params.hometownLat,
+        p_hometown_radius_meters: params.hometownRadiusMeters,
+      });
+      if (error) {
+        throw new Error(`getBlurredMatchPreview failed: ${error.code ?? "unknown"}`);
+      }
+      const row = (Array.isArray(data) ? data[0] : data) as {
+        exact_match_count?: number;
+        nearby_2mi_count?: number;
+        total_count?: number;
+        used_all_gujarat_fallback?: boolean;
+        effective_radius_meters?: number;
+        blurred_pins?: BlurredPreviewPin[];
+      } | null;
+
+      return {
+        exactMatchCount: Number(row?.exact_match_count ?? 0),
+        nearby2MiCount: Number(row?.nearby_2mi_count ?? 0),
+        totalCount: Number(row?.total_count ?? 0),
+        usedAllGujaratFallback: Boolean(row?.used_all_gujarat_fallback),
+        effectiveRadiusMeters: Number(row?.effective_radius_meters ?? params.currentRadiusMeters),
+        blurredPins: Array.isArray(row?.blurred_pins) ? row.blurred_pins : [],
+      };
+    },
+
+    async createWaitlistSignup(input): Promise<{ id: string; alreadySignedUp: boolean }> {
+      const { data, error } = await client
+        .from("waitlist_signups")
+        .insert({
+          metro: input.metro,
+          custom_city: input.customCity,
+          resolved_city: input.resolvedCity,
+          contact: input.contact,
+          source: input.source,
+          user_id: input.userId,
+        })
+        .select("id")
+        .single();
+
+      if (!error && data) {
+        return { id: (data as { id: string }).id, alreadySignedUp: false };
+      }
+
+      if (error?.code === "23505") {
+        const { data: existing, error: fetchError } = await client
+          .from("waitlist_signups")
+          .select("id")
+          .eq("contact", input.contact)
+          .eq("resolved_city", input.resolvedCity)
+          .single();
+        if (fetchError || !existing) {
+          throw new Error(`createWaitlistSignup lookup failed: ${fetchError?.code ?? "unknown"}`);
+        }
+        return { id: (existing as { id: string }).id, alreadySignedUp: true };
+      }
+
+      throw new Error(`createWaitlistSignup failed: ${error?.code ?? "unknown"}`);
     },
   };
 }

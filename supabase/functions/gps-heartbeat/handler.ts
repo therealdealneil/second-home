@@ -1,0 +1,324 @@
+import { type AttestationDeps, verifyRequestAttestation } from "../_shared/attestation.ts";
+import {
+  detectCoordinatePrecisionAnomaly,
+  evaluateImpossibleTravel,
+  haversineDistanceMeters,
+  HOMETOWN_VISIT_MAX_DISTANCE_METERS,
+  isPointInGreaterSanAntonio,
+  VERIFIED_LOCAL_MAX_DISTANCE_METERS,
+} from "../_shared/geo.ts";
+import { recordLastGpsFix, type LastGpsRecord } from "../_shared/gpsGate.ts";
+import {
+  errorResponse,
+  extractBearerToken,
+  handleCorsPreflight,
+  jsonResponse,
+  parseJsonBody,
+} from "../_shared/http.ts";
+import { buildRateLimitHeaders, rateLimitExceededResponse } from "../_shared/rateLimit.ts";
+import type { SlidingWindowResult, UpstashRedisClient } from "../_shared/redis.ts";
+import type { EdgeDbAdapter } from "../_shared/supabase.ts";
+import {
+  GPS_HEARTBEAT_RATE_LIMIT_PER_HOUR,
+  GPS_HEARTBEAT_RATE_LIMIT_WINDOW_SECONDS,
+  GpsHeartbeatRequestSchema,
+  PIN_UPDATE_LOCK_SECONDS,
+} from "../_shared/validation.ts";
+
+export type GpsHeartbeatDeps = {
+  db: Pick<
+    EdgeDbAdapter,
+    | "getAuthUser"
+    | "getUserProfile"
+    | "getHouseholdExactPoint"
+    | "getUserHometownPoint"
+    | "getUserTrustFlags"
+    | "recordGpsHeartbeat"
+  >;
+  redis: UpstashRedisClient;
+  attestation: AttestationDeps;
+  nowMs?: () => number;
+};
+
+export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
+  return async function handleGpsHeartbeat(req: Request): Promise<Response> {
+    const preflight = handleCorsPreflight(req);
+    if (preflight) {
+      return preflight;
+    }
+
+    if (req.method !== "POST") {
+      return errorResponse(405, "method_not_allowed", "Method not allowed.");
+    }
+
+    const token = extractBearerToken(req);
+    if (!token) {
+      return errorResponse(401, "unauthorized", "Authentication required.");
+    }
+
+    let authUser: Awaited<ReturnType<typeof deps.db.getAuthUser>>;
+    try {
+      authUser = await deps.db.getAuthUser(token);
+    } catch {
+      return errorResponse(503, "service_unavailable", "Unable to verify session.");
+    }
+    if (!authUser) {
+      return errorResponse(401, "unauthorized", "Invalid or expired session.");
+    }
+
+    const bodyResult = await parseJsonBody(req);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+
+    const parsed = GpsHeartbeatRequestSchema.safeParse(bodyResult.data);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message ?? "Invalid GPS heartbeat payload.";
+      return errorResponse(400, "invalid_request", firstIssue);
+    }
+
+    const rawBody = bodyResult.data as Record<string, unknown>;
+    const { attestation: _att, ...payloadWithoutAttestation } = rawBody;
+    void _att;
+
+    const attestationResult = await verifyRequestAttestation({
+      userId: authUser.id,
+      attestation: parsed.data.attestation,
+      requestPayloadWithoutAttestation: payloadWithoutAttestation,
+      deps: deps.attestation,
+    });
+    if (!attestationResult.ok) {
+      return errorResponse(
+        attestationResult.status,
+        attestationResult.error,
+        attestationResult.message,
+      );
+    }
+
+    const nowMs = (deps.nowMs ?? Date.now)();
+    let rateResult: SlidingWindowResult;
+    try {
+      rateResult = await deps.redis.slidingWindowLimit(
+        `rl:gps_heartbeat:user:${authUser.id}`,
+        GPS_HEARTBEAT_RATE_LIMIT_PER_HOUR,
+        GPS_HEARTBEAT_RATE_LIMIT_WINDOW_SECONDS,
+        nowMs,
+      );
+    } catch {
+      return errorResponse(503, "rate_limit_unavailable", "Unable to process request right now.");
+    }
+
+    if (!rateResult.allowed) {
+      return rateLimitExceededResponse(
+        GPS_HEARTBEAT_RATE_LIMIT_PER_HOUR,
+        rateResult,
+        nowMs,
+        "Too many location heartbeats. Please try again later.",
+      );
+    }
+
+    const rateHeaders = buildRateLimitHeaders(GPS_HEARTBEAT_RATE_LIMIT_PER_HOUR, rateResult);
+
+    let lockActive: string | null;
+    try {
+      lockActive = await deps.redis.get(`pin_lock:${authUser.id}`);
+    } catch {
+      return errorResponse(
+        503,
+        "service_unavailable",
+        "Unable to verify security state.",
+        {},
+        rateHeaders,
+      );
+    }
+    if (lockActive) {
+      return errorResponse(
+        403,
+        "pin_updates_locked",
+        "Location updates are temporarily locked for 24 hours.",
+        {},
+        rateHeaders,
+      );
+    }
+
+    const { gps } = parsed.data;
+    if (gps.mocked === true) {
+      return errorResponse(
+        403,
+        "mock_gps_detected",
+        "Disable mock location apps to verify your location.",
+        {},
+        rateHeaders,
+      );
+    }
+
+    const precisionCheck = detectCoordinatePrecisionAnomaly(gps);
+    if (precisionCheck.anomalous) {
+      return errorResponse(
+        403,
+        "coordinate_precision_anomaly",
+        "Unable to verify hardware GPS precision.",
+        {},
+        rateHeaders,
+      );
+    }
+
+    let profile: Awaited<ReturnType<typeof deps.db.getUserProfile>>;
+    try {
+      profile = await deps.db.getUserProfile(authUser.id);
+    } catch {
+      return errorResponse(
+        503,
+        "service_unavailable",
+        "Unable to load user profile.",
+        {},
+        rateHeaders,
+      );
+    }
+
+    if (!profile) {
+      return errorResponse(
+        404,
+        "profile_not_found",
+        "Complete onboarding before submitting location heartbeats.",
+        {},
+        rateHeaders,
+      );
+    }
+
+    if (profile.status === "suspended") {
+      return errorResponse(403, "account_suspended", "Account is suspended.", {}, rateHeaders);
+    }
+
+    let previousGps: LastGpsRecord | null = null;
+    try {
+      const rawLastGps = await deps.redis.get(`last_gps:${authUser.id}`);
+      if (rawLastGps) {
+        const parsedLast = JSON.parse(rawLastGps) as Partial<LastGpsRecord>;
+        if (
+          typeof parsedLast.lat === "number" &&
+          typeof parsedLast.lng === "number" &&
+          typeof parsedLast.timestampMs === "number"
+        ) {
+          previousGps = {
+            lat: parsedLast.lat,
+            lng: parsedLast.lng,
+            timestampMs: parsedLast.timestampMs,
+          };
+        }
+      }
+    } catch {
+      previousGps = null;
+    }
+
+    if (!previousGps && profile.last_verified_at) {
+      const parsedTs = Date.parse(profile.last_verified_at);
+      if (Number.isFinite(parsedTs)) {
+        const exactPoint = await deps.db.getHouseholdExactPoint(profile.household_id);
+        if (exactPoint) {
+          previousGps = { lat: exactPoint.lat, lng: exactPoint.lng, timestampMs: parsedTs };
+        }
+      }
+    }
+
+    if (previousGps) {
+      const travel = evaluateImpossibleTravel(previousGps, {
+        lat: gps.lat,
+        lng: gps.lng,
+        timestampMs: nowMs,
+      });
+      if (travel.impossible) {
+        try {
+          await deps.redis.setEx(`pin_lock:${authUser.id}`, PIN_UPDATE_LOCK_SECONDS, "1");
+        } catch {
+          // Still reject the request even if lock persistence fails
+        }
+        return errorResponse(
+          403,
+          "impossible_travel",
+          "Location change exceeded plausible travel speed. Pin updates locked for 24 hours.",
+          {},
+          rateHeaders,
+        );
+      }
+    }
+
+    const fixPoint = { lat: gps.lat, lng: gps.lng };
+    const recordedAtIso = new Date(nowMs).toISOString();
+
+    try {
+      if (isPointInGreaterSanAntonio(fixPoint)) {
+        const householdExact = await deps.db.getHouseholdExactPoint(profile.household_id);
+        if (householdExact) {
+          const distanceMeters = haversineDistanceMeters(fixPoint, householdExact);
+          if (distanceMeters <= VERIFIED_LOCAL_MAX_DISTANCE_METERS) {
+            const flags = await deps.db.recordGpsHeartbeat({
+              userId: profile.id,
+              householdId: profile.household_id,
+              heartbeatType: "san_antonio_local",
+              distanceMeters,
+              recordedAt: recordedAtIso,
+            });
+            await recordLastGpsFix(deps.redis, profile.id, fixPoint, nowMs).catch(() => undefined);
+            return jsonResponse(
+              {
+                recorded: true,
+                heartbeatType: "san_antonio_local",
+                isVerifiedLocal: flags.isVerifiedLocal,
+                isHometownVisitVerified: flags.isHometownVisitVerified,
+              },
+              200,
+              rateHeaders,
+            );
+          }
+        }
+      } else {
+        const hometownPoint = await deps.db.getUserHometownPoint(profile.id);
+        if (hometownPoint) {
+          const distanceMeters = haversineDistanceMeters(fixPoint, hometownPoint);
+          if (distanceMeters <= HOMETOWN_VISIT_MAX_DISTANCE_METERS) {
+            const flags = await deps.db.recordGpsHeartbeat({
+              userId: profile.id,
+              householdId: profile.household_id,
+              heartbeatType: "hometown_visit",
+              distanceMeters,
+              recordedAt: recordedAtIso,
+            });
+            await recordLastGpsFix(deps.redis, profile.id, fixPoint, nowMs).catch(() => undefined);
+            return jsonResponse(
+              {
+                recorded: true,
+                heartbeatType: "hometown_visit",
+                isVerifiedLocal: flags.isVerifiedLocal,
+                isHometownVisitVerified: flags.isHometownVisitVerified,
+              },
+              200,
+              rateHeaders,
+            );
+          }
+        }
+      }
+
+      const flags = await deps.db.getUserTrustFlags(profile.id);
+      await recordLastGpsFix(deps.redis, profile.id, fixPoint, nowMs).catch(() => undefined);
+      return jsonResponse(
+        {
+          recorded: false,
+          heartbeatType: "none",
+          isVerifiedLocal: flags.isVerifiedLocal,
+          isHometownVisitVerified: flags.isHometownVisitVerified,
+        },
+        200,
+        rateHeaders,
+      );
+    } catch {
+      return errorResponse(
+        503,
+        "service_unavailable",
+        "Unable to record location heartbeat right now.",
+        {},
+        rateHeaders,
+      );
+    }
+  };
+}

@@ -11,6 +11,11 @@ export const MAP_QUERY_WEB_ANON_RATE_LIMIT = 10;
 export const SMS_OTP_RATE_LIMIT_WINDOW_SECONDS = 3_600;
 export const SMS_OTP_RATE_LIMIT_PER_PHONE = 3;
 export const SMS_OTP_RATE_LIMIT_PER_DEVICE = 3;
+export const BLURRED_PREVIEW_RATE_LIMIT = 10;
+export const GPS_HEARTBEAT_RATE_LIMIT_PER_HOUR = 12;
+export const GPS_HEARTBEAT_RATE_LIMIT_WINDOW_SECONDS = 3_600;
+export const WAITLIST_RATE_LIMIT_PER_HOUR = 5;
+export const WAITLIST_RATE_LIMIT_WINDOW_SECONDS = 3_600;
 export const MAX_CURRENT_RADIUS_METERS = 40_233;
 export const MAX_HOMETOWN_RADIUS_METERS = 80_467;
 
@@ -163,6 +168,86 @@ export const SendSmsOtpRequestSchema = z.object({
   phone: PhoneE164Schema,
 });
 export type SendSmsOtpRequest = z.infer<typeof SendSmsOtpRequestSchema>;
+
+export const BlurredPreviewRequestSchema = z
+  .object({
+    currentLng: z.number().finite().min(-180).max(180),
+    currentLat: z.number().finite().min(-90).max(90),
+    currentRadiusMeters: z.number().finite().min(0).default(16_093.44),
+    hometownLocationId: z.string().trim().min(1).max(128).optional(),
+    hometownLng: z.number().finite().min(-180).max(180).nullable().optional(),
+    hometownLat: z.number().finite().min(-90).max(90).nullable().optional(),
+    hometownRadiusMeters: z.number().finite().min(0).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.hometownRadiusMeters === null ||
+      data.hometownRadiusMeters === undefined ||
+      Boolean(data.hometownLocationId) ||
+      (data.hometownLng !== null &&
+        data.hometownLng !== undefined &&
+        data.hometownLat !== null &&
+        data.hometownLat !== undefined),
+    {
+      message:
+        "hometownLocationId or hometownLng/hometownLat are required when hometownRadiusMeters is set.",
+    },
+  );
+export type BlurredPreviewRequest = z.infer<typeof BlurredPreviewRequestSchema>;
+
+export const GpsHeartbeatRequestSchema = z.object({
+  attestation: AttestationPayloadSchema,
+  gps: GpsFixInputSchema,
+});
+export type GpsHeartbeatRequest = z.infer<typeof GpsHeartbeatRequestSchema>;
+
+export const WAITLIST_TARGET_METROS = [
+  "Austin, TX",
+  "Dallas-Fort Worth, TX",
+  "Houston, TX",
+  "Other",
+] as const;
+export const WaitlistMetroSchema = z.enum(WAITLIST_TARGET_METROS);
+
+const WaitlistEmailSchema = z.string().email();
+
+function isValidWaitlistContactInput(value: string): boolean {
+  if (WaitlistEmailSchema.safeParse(value).success) {
+    return true;
+  }
+  const digits = value.replace(/\D/g, "");
+  return /^[0-9+\-().\s]+$/.test(value) && digits.length >= 10 && digits.length <= 15;
+}
+
+export const WaitlistSignupRequestSchema = z
+  .object({
+    metro: WaitlistMetroSchema,
+    customCity: z.string().trim().max(80).optional(),
+    contact: z
+      .string()
+      .trim()
+      .min(1, "Enter an email address or 10-15 digit phone number.")
+      .max(120, "Contact info is too long.")
+      .refine(isValidWaitlistContactInput, {
+        message: "Enter a valid email address or 10-15 digit phone number.",
+      }),
+    source: z.enum(["mobile", "web"]).default("mobile"),
+  })
+  .superRefine((data, ctx) => {
+    if (data.metro === "Other" && (!data.customCity || data.customCity.length < 2)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["customCity"],
+        message: "Enter your city name.",
+      });
+    }
+  });
+export type WaitlistSignupRequest = z.infer<typeof WaitlistSignupRequestSchema>;
+
+export function normalizeWaitlistContact(contact: string): string {
+  const trimmed = contact.trim();
+  return trimmed.includes("@") ? trimmed.toLowerCase() : trimmed;
+}
 
 export function clampMapQueryRadii(input: {
   currentRadiusMeters: number;
