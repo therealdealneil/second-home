@@ -9,7 +9,7 @@ import {
 } from "./enums";
 import { getGujaratLocationById, type GujaratLocation } from "./locations";
 
-export const DEFAULT_APP_ORIGIN = "https://secondhome.app";
+export const DEFAULT_APP_ORIGIN = "https://getsecondhome.com";
 export const APP_URL_SCHEME = "secondhome";
 
 export const SAN_ANTONIO_DEFAULT_CENTER = {

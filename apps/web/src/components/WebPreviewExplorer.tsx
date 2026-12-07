@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GujaratOriginPicker } from "./GujaratOriginPicker";
 import { HexClusterDetailCard } from "./HexClusterDetailCard";
+import { MobileHandoffModal } from "./MobileHandoffModal";
 import { NeighborhoodQuickJump } from "./NeighborhoodQuickJump";
 import { SanAntonioHexMap, type MapFlyToTarget } from "./SanAntonioHexMap";
 
@@ -46,6 +47,7 @@ export function WebPreviewExplorer({
   );
   const [activeNeighborhood, setActiveNeighborhood] = useState<string | null>(null);
   const [flyToTarget, setFlyToTarget] = useState<MapFlyToTarget | null>(null);
+  const [isHandoffOpen, setIsHandoffOpen] = useState(false);
   const flyNonceRef = useRef(0);
   const skipInitialAllFetchRef = useRef(initialOrigin === null && !initialError);
   const selectedOriginRef = useRef(selectedOrigin);
@@ -152,10 +154,19 @@ export function WebPreviewExplorer({
     <section className="flex flex-1 flex-col gap-4">
       <GujaratOriginPicker selectedOrigin={selectedOrigin} onSelectOrigin={handleSelectOrigin} />
 
-      <NeighborhoodQuickJump
-        activeNeighborhood={activeNeighborhood}
-        onJump={handleJumpNeighborhood}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <NeighborhoodQuickJump
+          activeNeighborhood={activeNeighborhood}
+          onJump={handleJumpNeighborhood}
+        />
+        <button
+          type="button"
+          onClick={() => setIsHandoffOpen(true)}
+          className="shrink-0 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800"
+        >
+          Add My Pin
+        </button>
+      </div>
 
       <div className="grid flex-1 gap-4 lg:grid-cols-[1fr_360px]">
         <div className="min-h-[440px] lg:min-h-[560px]">
@@ -178,8 +189,15 @@ export function WebPreviewExplorer({
           isLoading={isLoading}
           error={error}
           onResetToAllGujarat={() => handleSelectOrigin(null)}
+          onOpenHandoff={() => setIsHandoffOpen(true)}
         />
       </div>
+
+      <MobileHandoffModal
+        isOpen={isHandoffOpen}
+        onClose={() => setIsHandoffOpen(false)}
+        selectedOrigin={selectedOrigin}
+      />
     </section>
   );
 }

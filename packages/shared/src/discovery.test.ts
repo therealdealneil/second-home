@@ -136,7 +136,7 @@ describe("WhatsApp handoff and spouse invite builders", () => {
     const url = buildHouseholdInviteWhatsappUrl("mockinv0001");
     expect(url.startsWith("https://wa.me/?text=")).toBe(true);
     expect(decodeURIComponent(url)).toContain(
-      "https://secondhome.app/join-household?code=mockinv0001",
+      "https://getsecondhome.com/join-household?code=mockinv0001",
     );
   });
 });
