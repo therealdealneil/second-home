@@ -92,4 +92,35 @@ describe("web H3 density loader & API route", () => {
     const body = (await res.json()) as { error?: string };
     expect(body.error).toBe("invalid_district");
   });
+
+  it("uses cell_totals on unfiltered fetches and forwards trusted visitor IP headers", async () => {
+    let capturedHeaders: Record<string, string> = {};
+    const mockFetch: typeof fetch = async (_input, init) => {
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      return new Response(
+        JSON.stringify({
+          cells: [
+            { h3_index_res7: STONE_OAK_HEX, hometown_district: "Vadodara", household_count: 2 },
+            { h3_index_res7: STONE_OAK_HEX, hometown_district: "Ahmedabad", household_count: 2 },
+          ],
+          count: 2,
+          cell_totals: [{ h3_index_res7: STONE_OAK_HEX, household_count: 3 }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const result = await fetchWebH3Density({
+      clientIp: "203.0.113.55",
+      proxySecret: "shared-web-secret",
+      supabaseUrl: "https://example.supabase.co",
+      supabasePublishableKey: "sb_publishable_test",
+      fetchImpl: mockFetch,
+    });
+
+    expect(capturedHeaders["x-secondhome-proxy-secret"]).toBe("shared-web-secret");
+    expect(capturedHeaders["x-secondhome-client-ip"]).toBe("203.0.113.55");
+    expect(result.cells).toHaveLength(1);
+    expect(result.cells[0]?.householdCount).toBe(3);
+  });
 });

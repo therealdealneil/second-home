@@ -11,9 +11,16 @@ export const WebH3DensityRowSchema = z.object({
 });
 export type WebH3DensityRow = z.infer<typeof WebH3DensityRowSchema>;
 
+export const WebH3CellTotalRowSchema = z.object({
+  h3_index_res7: z.string().trim().min(1),
+  household_count: z.coerce.number().int().min(MIN_HOUSEHOLDS_PER_HEX),
+});
+export type WebH3CellTotalRow = z.infer<typeof WebH3CellTotalRowSchema>;
+
 export const WebH3DensityResponseSchema = z.object({
   cells: z.array(WebH3DensityRowSchema),
   count: z.coerce.number().int().min(0),
+  cell_totals: z.array(WebH3CellTotalRowSchema).optional(),
 });
 export type WebH3DensityResponse = z.infer<typeof WebH3DensityResponseSchema>;
 
@@ -89,6 +96,7 @@ export function latLngToRes7Cell(lat: number, lng: number): string {
 export function aggregateWebH3DensityCells(
   rows: readonly WebH3DensityRow[],
   districtFilter?: GujaratDistrict,
+  cellTotals?: readonly WebH3CellTotalRow[],
 ): AggregatedH3Cell[] {
   const buckets = new Map<
     string,
@@ -120,6 +128,31 @@ export function aggregateWebH3DensityCells(
         householdCount: count,
         districts: new Set([row.hometown_district]),
       });
+    }
+  }
+
+  // When unfiltered and distinct per-cell totals are supplied by the backend,
+  // use those authoritative distinct household counts instead of summing
+  // potentially overlapping cross-district rows.
+  if (!districtFilter && cellTotals) {
+    for (const totalRow of cellTotals) {
+      const h3Index = totalRow.h3_index_res7.trim();
+      const count = Number(totalRow.household_count);
+      if (!Number.isInteger(count) || count < MIN_HOUSEHOLDS_PER_HEX) {
+        continue;
+      }
+      if (!isValidRes7H3Cell(h3Index)) {
+        continue;
+      }
+      const existing = buckets.get(h3Index);
+      if (existing) {
+        existing.householdCount = count;
+      } else {
+        buckets.set(h3Index, {
+          householdCount: count,
+          districts: new Set(),
+        });
+      }
     }
   }
 

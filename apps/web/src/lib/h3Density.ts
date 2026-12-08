@@ -15,6 +15,8 @@ export type H3DensityFetchResult = {
 
 export type FetchWebH3DensityOptions = {
   district?: GujaratDistrict;
+  clientIp?: string;
+  proxySecret?: string;
   supabaseUrl?: string;
   supabasePublishableKey?: string;
   fetchImpl?: typeof fetch;
@@ -45,6 +47,12 @@ export async function fetchWebH3Density(
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
+  const proxySecret = (
+    options.proxySecret ??
+    (typeof window === "undefined" ? process.env.WEB_PROXY_RATE_LIMIT_SECRET : undefined) ??
+    ""
+  ).trim();
+  const clientIp = (options.clientIp ?? "").trim();
 
   try {
     const endpoint = new URL(`${supabaseUrl}/functions/v1/web-h3-density`);
@@ -52,12 +60,18 @@ export async function fetchWebH3Density(
       endpoint.searchParams.set("district", options.district);
     }
 
+    const headers: Record<string, string> = {
+      apikey: supabaseKey,
+      Authorization: `Bearer ${supabaseKey}`,
+    };
+    if (typeof window === "undefined" && proxySecret && clientIp) {
+      headers["x-secondhome-proxy-secret"] = proxySecret;
+      headers["x-secondhome-client-ip"] = clientIp;
+    }
+
     const response = await fetchImpl(endpoint.toString(), {
       method: "GET",
-      headers: {
-        apikey: supabaseKey,
-        Authorization: `Bearer ${supabaseKey}`,
-      },
+      headers,
       next: { revalidate: 60 },
     });
 
@@ -89,7 +103,11 @@ export async function fetchWebH3Density(
     }
 
     return {
-      cells: aggregateWebH3DensityCells(parsed.data.cells, options.district),
+      cells: aggregateWebH3DensityCells(
+        parsed.data.cells,
+        options.district,
+        parsed.data.cell_totals,
+      ),
       source: "live",
     };
   } catch {

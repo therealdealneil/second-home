@@ -116,6 +116,38 @@ export function extractClientIp(req: Request): string {
   return "unknown";
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Extracts the visitor IP for `web-h3-density`. When a request arrives from the
+ * trusted Next.js web server with a matching `x-secondhome-proxy-secret` header,
+ * uses the normalized `x-secondhome-client-ip` header; otherwise falls back to
+ * `extractClientIp(req)` so arbitrary callers cannot spoof IPs.
+ */
+export function extractTrustedWebClientIp(req: Request, trustedProxySecret?: string): string {
+  const secret = trustedProxySecret?.trim();
+  if (secret) {
+    const providedSecret = req.headers.get("x-secondhome-proxy-secret")?.trim() ?? "";
+    const forwardedVisitorIp = req.headers.get("x-secondhome-client-ip");
+    if (providedSecret && forwardedVisitorIp && constantTimeEqual(providedSecret, secret)) {
+      const normalized = normalizeCandidateIp(forwardedVisitorIp);
+      if (normalized) {
+        return normalized;
+      }
+    }
+  }
+  return extractClientIp(req);
+}
+
 export type DualRateLimitResult = {
   allowed: boolean;
   remaining: number;

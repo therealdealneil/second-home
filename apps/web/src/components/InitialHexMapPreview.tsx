@@ -48,7 +48,10 @@ export function InitialHexMapPreview({ initialCells, source, error }: InitialHex
                 {selectedCell.householdCount} households near {selectedCell.neighborhoodName}
               </p>
               <p className="text-sm text-slate-600">
-                Origins represented: {selectedCell.districts.join(", ")}
+                Origins represented:{" "}
+                {selectedCell.districts.length > 0
+                  ? selectedCell.districts.join(", ")
+                  : "Multiple Gujarat districts"}
               </p>
             </div>
           ) : (

@@ -62,6 +62,24 @@ describe("H3 web density helpers", () => {
     expect(vadodaraOnly[0]?.districts).toEqual(["Vadodara"]);
   });
 
+  it("uses distinct cell_totals on unfiltered aggregation to avoid double-counting multi-origin households", () => {
+    const rows: WebH3DensityRow[] = [
+      { h3_index_res7: STONE_OAK_HEX, hometown_district: "Vadodara", household_count: 2 },
+      { h3_index_res7: STONE_OAK_HEX, hometown_district: "Ahmedabad", household_count: 2 },
+    ];
+    const cellTotals = [{ h3_index_res7: STONE_OAK_HEX, household_count: 3 }];
+
+    const unfiltered = aggregateWebH3DensityCells(rows, undefined, cellTotals);
+    expect(unfiltered).toHaveLength(1);
+    expect(unfiltered[0]?.householdCount).toBe(3);
+    expect(unfiltered[0]?.districts).toEqual(["Ahmedabad", "Vadodara"]);
+
+    // Filtered district requests keep exact district-specific counts
+    const filtered = aggregateWebH3DensityCells(rows, "Vadodara", cellTotals);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.householdCount).toBe(2);
+  });
+
   it("emits closed [lng, lat] GeoJSON polygon rings and centroid label points", () => {
     const cells = aggregateWebH3DensityCells([
       { h3_index_res7: STONE_OAK_HEX, hometown_district: "Vadodara", household_count: 3 },

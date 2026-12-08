@@ -2,6 +2,18 @@ import { GujaratDistrictSchema } from "@second-home/shared";
 import { NextResponse } from "next/server";
 import { fetchWebH3Density } from "@/lib/h3Density";
 
+function extractVisitorIp(request: Request): string | undefined {
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  const firstHop = forwarded?.split(",")[0]?.trim();
+  return firstHop || undefined;
+}
+
 export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);
   const rawDistrict = url.searchParams.get("district");
@@ -21,7 +33,8 @@ export async function GET(request: Request): Promise<NextResponse> {
     district = parsedDistrict.data;
   }
 
-  const result = await fetchWebH3Density({ district });
+  const clientIp = extractVisitorIp(request);
+  const result = await fetchWebH3Density({ district, clientIp });
 
   if (result.rateLimited) {
     return NextResponse.json(
