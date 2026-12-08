@@ -3,9 +3,7 @@ import { NextResponse } from "next/server";
 import { fetchWebH3Density } from "@/lib/h3Density";
 
 function extractVisitorIp(request: Request): string | undefined {
-  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp;
-
+  // Prefer Vercel-managed client IP headers; ignore client-supplied cf-connecting-ip.
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
 

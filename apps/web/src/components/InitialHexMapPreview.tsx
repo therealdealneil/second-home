@@ -51,7 +51,7 @@ export function InitialHexMapPreview({ initialCells, source, error }: InitialHex
                 Origins represented:{" "}
                 {selectedCell.districts.length > 0
                   ? selectedCell.districts.join(", ")
-                  : "Multiple Gujarat districts"}
+                  : "District breakdown unavailable or suppressed"}
               </p>
             </div>
           ) : (

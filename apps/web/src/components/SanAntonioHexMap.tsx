@@ -398,7 +398,7 @@ export function SanAntonioHexMap({
         <div
           role="group"
           aria-label="Select neighborhood cluster"
-          className="pointer-events-none absolute bottom-3 left-3 right-14 flex flex-wrap gap-1.5"
+          className="pointer-events-auto absolute bottom-3 left-3 flex max-h-24 max-w-[calc(100%-4.5rem)] flex-wrap gap-1.5 overflow-y-auto"
         >
           {cells.map((cell) => {
             const isSelected = cell.h3Index === selectedHexId;
