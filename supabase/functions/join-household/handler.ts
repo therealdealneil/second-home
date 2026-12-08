@@ -142,6 +142,7 @@ export function createJoinHouseholdHandler(deps: JoinHouseholdDeps) {
         status: gate.accountStatus,
         whatsappAlertsOptIn: parsed.data.whatsappAlertsOptIn,
         lastVerifiedAt: new Date(gate.nowMs).toISOString(),
+        lastGpsPoint: joinerPoint,
       });
     } catch (err) {
       const pgErr = err as { code?: string; details?: string; messageDetail?: string };

@@ -11,11 +11,14 @@ import { createUpstashRedisClient, type UpstashRedisClient } from "./_shared/red
 import type { AuthUser, EdgeDbAdapter, HouseholdRow, UserProfileRow } from "./_shared/supabase.ts";
 import { canonicalizeAttestationPayload } from "./_shared/validation.ts";
 import { createAuthChallengeHandler } from "./auth-challenge/handler.ts";
+import { createBlurredPreviewHandler } from "./blurred-preview/handler.ts";
 import { createCreateHouseholdHandler } from "./create-household/handler.ts";
+import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
+import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
 import { createWebH3DensityHandler } from "./web-h3-density/handler.ts";
 
 function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
@@ -64,6 +67,15 @@ function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
         }
         store.delete(key);
         return existing.value;
+      },
+      async releaseLockIfOwner(key: string, expectedValue: string) {
+        purgeExpired(key);
+        const existing = store.get(key);
+        if (!existing || existing.value !== expectedValue) {
+          return false;
+        }
+        store.delete(key);
+        return true;
       },
       async zRem(key: string, member: string) {
         const hits = windows.get(key);
@@ -450,6 +462,53 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
     },
     async triggerPhoneChangeOtp() {
       return { ok: true };
+    },
+    async getUserHometownPoint() {
+      return { lat: 22.3072, lng: 73.1812 };
+    },
+    async getUserTrustFlags(userId) {
+      const user = users.get(userId);
+      const hh = user ? households.get(user.household_id) : undefined;
+      return {
+        isVerifiedLocal: Boolean(hh?.is_verified_local),
+        isHometownVisitVerified: false,
+      };
+    },
+    async quarantineUser(userId) {
+      const user = users.get(userId);
+      if (user && (user.status === "active" || user.status === "paused")) {
+        user.status = "quarantined";
+      }
+    },
+    async setUserPinLock(userId, lockedUntilIso) {
+      const user = users.get(userId);
+      if (user) {
+        user.pin_locked_until = lockedUntilIso;
+      }
+    },
+    async setUserLastGps(userId, fix, recordedAtIso) {
+      const user = users.get(userId);
+      if (user) {
+        user.last_gps_lat = fix.lat;
+        user.last_gps_lng = fix.lng;
+        user.last_gps_at = recordedAtIso;
+      }
+    },
+    async recordGpsHeartbeat() {
+      return { isVerifiedLocal: false, isHometownVisitVerified: false };
+    },
+    async getBlurredMatchPreview(params) {
+      return {
+        exactMatchCount: 1,
+        nearby2MiCount: 1,
+        totalCount: 4,
+        usedAllGujaratFallback: true,
+        effectiveRadiusMeters: Math.max(params.currentRadiusMeters, 24_140.16),
+        blurredPins: [{ public_lat: 29.512, public_lng: -98.574, member_count: 2 }],
+      };
+    },
+    async createWaitlistSignup() {
+      return { id: "wl-1", alreadySignedUp: false };
     },
   };
 
@@ -2117,5 +2176,468 @@ describe("send-sms-otp handler (Step 3.2)", () => {
       }),
     );
     expect(redisErrRes.status).toBe(503);
+  });
+});
+
+describe("Step 3.3 Edge Function handlers", () => {
+  const USER_A = "11111111-1111-4111-8111-111111111111";
+  const authUsers: Record<string, AuthUser> = {
+    "jwt-a": { id: USER_A, phone: "+12105550101" },
+  };
+
+  it("blurred-preview enforces IP rate limit, San Antonio geofence, hometown lookup, radius clamps, and zero PII leakage", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb(authUsers);
+    let capturedParams: Parameters<EdgeDbAdapter["getBlurredMatchPreview"]>[0] | null = null;
+    const spyDb = {
+      ...db,
+      async getBlurredMatchPreview(params: Parameters<EdgeDbAdapter["getBlurredMatchPreview"]>[0]) {
+        capturedParams = params;
+        return {
+          exactMatchCount: 2,
+          nearby2MiCount: 1,
+          totalCount: 5,
+          usedAllGujaratFallback: true,
+          effectiveRadiusMeters: 24_140.16,
+          blurredPins: [{ public_lat: 29.512, public_lng: -98.574, member_count: 2 }],
+        };
+      },
+    };
+
+    const handler = createBlurredPreviewHandler({
+      db: spyDb,
+      redis: redis.client,
+      nowMs: () => 1_700_000_000_000,
+    });
+
+    // Outside San Antonio -> 422 waitlistEligible
+    const outsideRes = await handler(
+      new Request("https://edge.local/blurred-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
+        body: JSON.stringify({
+          currentLat: 30.2672,
+          currentLng: -97.7431,
+          hometownLocationId: "vadodara-alkapuri",
+        }),
+      }),
+    );
+    expect(outsideRes.status).toBe(422);
+    const outsideBody = (await outsideRes.json()) as { error: string; waitlistEligible?: boolean };
+    expect(outsideBody.error).toBe("outside_san_antonio");
+    expect(outsideBody.waitlistEligible).toBe(true);
+
+    // Unknown hometownLocationId -> 400
+    const badHometownRes = await handler(
+      new Request("https://edge.local/blurred-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
+        body: JSON.stringify({
+          currentLat: 29.5124,
+          currentLng: -98.5742,
+          hometownLocationId: "unknown-town",
+        }),
+      }),
+    );
+    expect(badHometownRes.status).toBe(400);
+
+    // Coordinate-only hometown selector without hometownRadiusMeters -> defaults to 24_140.16
+    const coordRes = await handler(
+      new Request("https://edge.local/blurred-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.11" },
+        body: JSON.stringify({
+          currentLat: 29.5124,
+          currentLng: -98.5742,
+          hometownLat: 22.3119,
+          hometownLng: 73.1723,
+        }),
+      }),
+    );
+    expect(coordRes.status).toBe(200);
+    expect(capturedParams).toEqual({
+      currentLng: -98.5742,
+      currentLat: 29.5124,
+      currentRadiusMeters: 16_093.44,
+      hometownLng: 73.1723,
+      hometownLat: 22.3119,
+      hometownRadiusMeters: 24_140.16,
+    });
+
+    // Valid request with oversized radii -> clamped + dynamic zoom fallback + no PII
+    const okRes = await handler(
+      new Request("https://edge.local/blurred-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
+        body: JSON.stringify({
+          currentLat: 29.5124,
+          currentLng: -98.5742,
+          currentRadiusMeters: 200_000,
+          hometownLocationId: "vadodara-alkapuri",
+          hometownRadiusMeters: 500_000,
+        }),
+      }),
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("X-RateLimit-Limit")).toBe("10");
+    expect(capturedParams).toEqual({
+      currentLng: -98.5742,
+      currentLat: 29.5124,
+      currentRadiusMeters: 40_233,
+      hometownLng: 73.1723,
+      hometownLat: 22.3119,
+      hometownRadiusMeters: 80_467,
+    });
+    const okText = await okRes.text();
+    expect(okText).not.toContain("household_id");
+    expect(okText).not.toContain("user_id");
+    expect(okText).not.toContain("phone_e164");
+    expect(okText).not.toContain("exact_current_geog");
+    const okBody = JSON.parse(okText) as {
+      usedAllGujaratFallback: boolean;
+      blurredPins: Array<{ public_lat: number; public_lng: number; member_count: number }>;
+    };
+    expect(okBody.usedAllGujaratFallback).toBe(true);
+    expect(okBody.blurredPins).toHaveLength(1);
+
+    // Exhaust 10 req/min limit for this IP
+    for (let i = 0; i < 7; i++) {
+      const r = await handler(
+        new Request("https://edge.local/blurred-preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
+          body: JSON.stringify({ currentLat: 29.5124, currentLng: -98.5742 }),
+        }),
+      );
+      expect(r.status).toBe(200);
+    }
+    const limitedRes = await handler(
+      new Request("https://edge.local/blurred-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
+        body: JSON.stringify({ currentLat: 29.5124, currentLng: -98.5742 }),
+      }),
+    );
+    expect(limitedRes.status).toBe(429);
+  });
+
+  it("gps-heartbeat enforces attestation, anti-spoofing, impossible travel lock, and records Verified Local & Hometown Visit heartbeats", async () => {
+    const redis = createInMemoryRedis();
+    let nowMs = 1_700_000_000_000;
+    const { db, households, users } = createInMemoryDb(authUsers);
+
+    const householdId = "hh-hb-1";
+    households.set(householdId, {
+      id: householdId,
+      display_label: "Patel Family",
+      life_stage: "family_young_kids",
+      exact_current_geog: encodeEwkbPoint(-98.5742, 29.5124),
+      public_current_geog: encodeEwkbPoint(-98.58, 29.52),
+      h3_index_res7: "874880102ffffff",
+      neighborhood_name: "Medical Center",
+      invite_code: "invitehb1234",
+      is_verified_local: false,
+    });
+    users.set(USER_A, {
+      id: USER_A,
+      household_id: householdId,
+      status: "active",
+      last_verified_at: new Date(nowMs - 8 * 86_400_000).toISOString(),
+    });
+
+    const recordedHeartbeats: Array<{
+      heartbeatType: string;
+      distanceMeters: number;
+      recordedAt: string;
+    }> = [];
+    let isVerifiedLocalState = false;
+    let isHometownVisitState = false;
+
+    const spyDb: EdgeDbAdapter = {
+      ...db,
+      async getUserHometownPoint() {
+        return { lat: 22.3072, lng: 73.1812 };
+      },
+      async getUserTrustFlags() {
+        return {
+          isVerifiedLocal: isVerifiedLocalState,
+          isHometownVisitVerified: isHometownVisitState,
+        };
+      },
+      async recordGpsHeartbeat(input) {
+        recordedHeartbeats.push({
+          heartbeatType: input.heartbeatType,
+          distanceMeters: input.distanceMeters,
+          recordedAt: input.recordedAt,
+        });
+        if (input.heartbeatType === "san_antonio_local") {
+          isVerifiedLocalState = true;
+        }
+        if (input.heartbeatType === "hometown_visit") {
+          isHometownVisitState = true;
+        }
+        return {
+          isVerifiedLocal: isVerifiedLocalState,
+          isHometownVisitVerified: isHometownVisitState,
+        };
+      },
+    };
+
+    const handler = createGpsHeartbeatHandler({
+      db: spyDb,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      nowMs: () => nowMs,
+    });
+
+    const sendHeartbeat = async (
+      nonce: string,
+      gps: { lat: number; lng: number; accuracyMeters?: number; mocked?: boolean },
+    ) => {
+      await redis.client.setEx(`auth_nonce:${USER_A}:${nonce}`, 60, "1");
+      const payloadWithoutAttestation = { gps };
+      const payloadHash = await sha256Hex(
+        canonicalizeAttestationPayload(payloadWithoutAttestation),
+      );
+      return handler(
+        new Request("https://edge.local/gps-heartbeat", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attestation: {
+              platform: "ios",
+              nonce,
+              token: "t",
+              keyId: "k1",
+              payloadHash,
+            },
+            gps,
+          }),
+        }),
+      );
+    };
+
+    // Unauthenticated -> 401
+    const unauth = await handler(
+      new Request("https://edge.local/gps-heartbeat", { method: "POST" }),
+    );
+    expect(unauth.status).toBe(401);
+
+    // Mock GPS -> 403
+    const mockRes = await sendHeartbeat("hb_nonce_1_123456", {
+      lat: 29.5124,
+      lng: -98.5742,
+      accuracyMeters: 10,
+      mocked: true,
+    });
+    expect(mockRes.status).toBe(403);
+    expect(((await mockRes.json()) as { error: string }).error).toBe("mock_gps_detected");
+
+    // Precision anomaly -> 403 and quarantines active account
+    const coarseRes = await sendHeartbeat("hb_nonce_2_123456", {
+      lat: 29,
+      lng: -98.5742,
+      accuracyMeters: 10,
+    });
+    expect(coarseRes.status).toBe(403);
+    expect(((await coarseRes.json()) as { error: string }).error).toBe(
+      "coordinate_precision_anomaly",
+    );
+    expect(users.get(USER_A)?.status).toBe("quarantined");
+    // Restore active status for remaining heartbeat flow assertions
+    users.get(USER_A)!.status = "active";
+
+    // Low-decimal non-integer coordinates with valid accuracyMeters -> NOT quarantined
+    const lowDecRes = await sendHeartbeat("hb_nonce_2b_12345", {
+      lat: 29.51,
+      lng: -98.57,
+      accuracyMeters: 10,
+      mocked: false,
+    });
+    expect(lowDecRes.status).toBe(200);
+    expect(users.get(USER_A)?.status).toBe("active");
+
+    // Valid San Antonio local heartbeat within 15 mi -> recorded: true
+    const saRes = await sendHeartbeat("hb_nonce_3_123456", {
+      lat: 29.5201,
+      lng: -98.5799,
+      accuracyMeters: 12,
+      mocked: false,
+    });
+    expect(saRes.status).toBe(200);
+    expect(await saRes.json()).toEqual({
+      recorded: true,
+      heartbeatType: "san_antonio_local",
+      isVerifiedLocal: true,
+      isHometownVisitVerified: false,
+    });
+
+    // Advance 20 hours (> 600 mph not triggered for Gujarat flight) -> Hometown Visit within 25 mi
+    nowMs += 20 * 3_600 * 1000;
+    const gujaratRes = await sendHeartbeat("hb_nonce_4_123456", {
+      lat: 22.3105,
+      lng: 73.1795,
+      accuracyMeters: 15,
+      mocked: false,
+    });
+    expect(gujaratRes.status).toBe(200);
+    expect(await gujaratRes.json()).toEqual({
+      recorded: true,
+      heartbeatType: "hometown_visit",
+      isVerifiedLocal: true,
+      isHometownVisitVerified: true,
+    });
+
+    // Neither near SA household nor near Gujarat hometown (e.g. Austin, TX 5 min later? 5 min from India is impossible travel, so advance 24h)
+    nowMs += 24 * 3_600 * 1000;
+    const austinRes = await sendHeartbeat("hb_nonce_5_123456", {
+      lat: 30.2672,
+      lng: -97.7431,
+      accuracyMeters: 15,
+      mocked: false,
+    });
+    expect(austinRes.status).toBe(200);
+    expect(await austinRes.json()).toEqual({
+      recorded: false,
+      heartbeatType: "none",
+      isVerifiedLocal: true,
+      isHometownVisitVerified: true,
+    });
+
+    // Impossible travel (back to San Antonio 1 minute later? Austin->SA is ~75 mi in 1 min = 4500 mph > 600 mph)
+    nowMs += 60 * 1000;
+    const teleportRes = await sendHeartbeat("hb_nonce_6_123456", {
+      lat: 29.5124,
+      lng: -98.5742,
+      accuracyMeters: 12,
+      mocked: false,
+    });
+    expect(teleportRes.status).toBe(403);
+    expect(((await teleportRes.json()) as { error: string }).error).toBe("impossible_travel");
+    expect(await redis.client.get(`pin_lock:${USER_A}`)).toBe("1");
+
+    // Subsequent request during 24h lock -> 403 pin_updates_locked
+    const lockedRes = await sendHeartbeat("hb_nonce_7_123456", {
+      lat: 29.5124,
+      lng: -98.5742,
+      accuracyMeters: 12,
+      mocked: false,
+    });
+    expect(lockedRes.status).toBe(403);
+    expect(((await lockedRes.json()) as { error: string }).error).toBe("pin_updates_locked");
+    expect(recordedHeartbeats).toHaveLength(3);
+  });
+
+  it("waitlist-signup validates inputs, supports idempotent duplicates, attaches optional userId, and enforces IP rate limit", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb(authUsers);
+    const seenContacts = new Map<string, string>();
+    const capturedUserIds: Array<string | null> = [];
+
+    const spyDb: EdgeDbAdapter = {
+      ...db,
+      async createWaitlistSignup(input) {
+        capturedUserIds.push(input.userId);
+        const key = `${input.contact}::${input.resolvedCity}`;
+        const existing = seenContacts.get(key);
+        if (existing) {
+          return { id: existing, alreadySignedUp: true };
+        }
+        const id = `wl-${seenContacts.size + 1}`;
+        seenContacts.set(key, id);
+        return { id, alreadySignedUp: false };
+      },
+    };
+
+    const handler = createWaitlistSignupHandler({
+      db: spyDb,
+      redis: redis.client,
+      nowMs: () => 1_700_000_000_000,
+    });
+
+    // Missing customCity for "Other" -> 400
+    const badRes = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.5" },
+        body: JSON.stringify({
+          metro: "Other",
+          contact: "user@example.com",
+        }),
+      }),
+    );
+    expect(badRes.status).toBe(400);
+
+    // Anonymous email signup -> 200, normalizes email, identical response shape (no membership disclosure)
+    const createRes = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.5" },
+        body: JSON.stringify({
+          metro: "Austin, TX",
+          contact: "  User@Example.COM ",
+          source: "web",
+        }),
+      }),
+    );
+    expect(createRes.status).toBe(200);
+    const createBody = (await createRes.json()) as {
+      ok: boolean;
+      resolvedCity: string;
+    };
+    expect(createBody).toEqual({
+      ok: true,
+      resolvedCity: "Austin, TX",
+    });
+    expect(capturedUserIds[0]).toBeNull();
+
+    // Duplicate signup with authenticated user -> identical 200 response
+    const dupRes = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-a",
+          "Content-Type": "application/json",
+          "x-forwarded-for": "198.51.100.5",
+        },
+        body: JSON.stringify({
+          metro: "Austin, TX",
+          contact: "user@example.com",
+        }),
+      }),
+    );
+    expect(dupRes.status).toBe(200);
+    expect(await dupRes.json()).toEqual({
+      ok: true,
+      resolvedCity: "Austin, TX",
+    });
+    expect(capturedUserIds[1]).toBe(USER_A);
+
+    // Exhaust 5/hr rate limit (3 requests already made above + 2 more = 5)
+    for (let i = 0; i < 2; i++) {
+      const r = await handler(
+        new Request("https://edge.local/waitlist-signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.5" },
+          body: JSON.stringify({
+            metro: "Houston, TX",
+            contact: `+1 (210) 555-010${i}`,
+          }),
+        }),
+      );
+      expect(r.status).toBe(200);
+    }
+
+    const limitedRes = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.5" },
+        body: JSON.stringify({
+          metro: "Dallas-Fort Worth, TX",
+          contact: "+12105550199",
+        }),
+      }),
+    );
+    expect(limitedRes.status).toBe(429);
   });
 });

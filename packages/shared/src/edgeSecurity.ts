@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { IcebreakerSchema, PhoneE164Schema } from "./discovery";
+import {
+  IcebreakerSchema,
+  PhoneE164Schema,
+  ReportReasonCodeSchema,
+  WaitlistMetroSchema,
+} from "./discovery";
 import {
   AgeBracketSchema,
   LifeStageSchema,
@@ -24,6 +29,18 @@ export const SMS_OTP_RATE_LIMIT_PER_PHONE = 3;
 export const SMS_OTP_RATE_LIMIT_PER_DEVICE = 3;
 export const GPS_MIN_DECIMAL_PLACES = 4;
 export const GPS_MAX_ACCURACY_METERS = 5_000;
+export const VERIFIED_LOCAL_MAX_DISTANCE_METERS = 24_140.16; // 15 miles
+export const VERIFIED_LOCAL_MIN_SPAN_DAYS = 7;
+export const VERIFIED_LOCAL_MIN_HEARTBEATS = 2;
+export const HOMETOWN_VISIT_MAX_DISTANCE_METERS = 40_233.6; // 25 miles
+export const VOUCH_UNLOCK_HOURS = 48;
+export const AUTO_QUARANTINE_REPORT_THRESHOLD = 3;
+export const AUTO_QUARANTINE_REPORT_WINDOW_DAYS = 30;
+export const BLURRED_PREVIEW_RATE_LIMIT = 10; // per minute per IP
+export const GPS_HEARTBEAT_RATE_LIMIT_PER_HOUR = 12;
+export const GPS_HEARTBEAT_RATE_LIMIT_WINDOW_SECONDS = 3_600;
+export const WAITLIST_RATE_LIMIT_PER_HOUR = 5;
+export const WAITLIST_RATE_LIMIT_WINDOW_SECONDS = 3_600;
 
 export const AttestationPlatformSchema = z.enum(["ios", "android"]);
 export type AttestationPlatform = z.infer<typeof AttestationPlatformSchema>;
@@ -126,6 +143,86 @@ export const SendSmsOtpRequestSchema = z.object({
   phone: PhoneE164Schema,
 });
 export type SendSmsOtpRequest = z.infer<typeof SendSmsOtpRequestSchema>;
+
+export const BlurredPreviewRequestSchema = z
+  .object({
+    currentLng: z.number().finite().min(-180).max(180),
+    currentLat: z.number().finite().min(-90).max(90),
+    currentRadiusMeters: z.number().finite().min(0).default(16_093.44),
+    hometownLocationId: z.string().trim().min(1).max(128).optional(),
+    hometownLng: z.number().finite().min(-180).max(180).nullable().optional(),
+    hometownLat: z.number().finite().min(-90).max(90).nullable().optional(),
+    hometownRadiusMeters: z.number().finite().min(0).nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.hometownRadiusMeters === null ||
+      data.hometownRadiusMeters === undefined ||
+      Boolean(data.hometownLocationId) ||
+      (data.hometownLng !== null &&
+        data.hometownLng !== undefined &&
+        data.hometownLat !== null &&
+        data.hometownLat !== undefined),
+    {
+      message:
+        "hometownLocationId or hometownLng/hometownLat are required when hometownRadiusMeters is set.",
+    },
+  );
+export type BlurredPreviewRequest = z.infer<typeof BlurredPreviewRequestSchema>;
+
+export const GpsHeartbeatRequestSchema = z.object({
+  attestation: AttestationPayloadSchema,
+  gps: GpsFixInputSchema,
+});
+export type GpsHeartbeatRequest = z.infer<typeof GpsHeartbeatRequestSchema>;
+
+const WaitlistEmailSchema = z.string().email();
+
+function isValidWaitlistContactInput(value: string): boolean {
+  if (WaitlistEmailSchema.safeParse(value).success) {
+    return true;
+  }
+  const digits = value.replace(/\D/g, "");
+  return /^[0-9+\-().\s]+$/.test(value) && digits.length >= 10 && digits.length <= 15;
+}
+
+export const WaitlistSignupRequestSchema = z
+  .object({
+    metro: WaitlistMetroSchema,
+    customCity: z.string().trim().max(80).optional(),
+    contact: z
+      .string()
+      .trim()
+      .min(1, "Enter an email address or 10-15 digit phone number.")
+      .max(120, "Contact info is too long.")
+      .refine(isValidWaitlistContactInput, {
+        message: "Enter a valid email address or 10-15 digit phone number.",
+      }),
+    source: z.enum(["mobile", "web"]).default("mobile"),
+  })
+  .superRefine((data, ctx) => {
+    if (data.metro === "Other" && (!data.customCity || data.customCity.length < 2)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["customCity"],
+        message: "Enter your city name.",
+      });
+    }
+  });
+export type WaitlistSignupRequest = z.infer<typeof WaitlistSignupRequestSchema>;
+
+export const RespondConnectionRequestSchema = z.object({
+  connectionId: z.string().uuid(),
+  action: z.enum(["accept", "decline"]),
+});
+export type RespondConnectionRequest = z.infer<typeof RespondConnectionRequestSchema>;
+
+export const ReportUserRequestSchema = z.object({
+  reportedUserId: z.string().uuid(),
+  reasonCode: ReportReasonCodeSchema,
+  details: z.string().trim().max(500).nullable().optional(),
+});
+export type ReportUserRequest = z.infer<typeof ReportUserRequestSchema>;
 
 /**
  * Counts significant decimal places in a finite number (handles scientific notation).
@@ -293,4 +390,57 @@ export function clampMapQueryRadii(input: {
  */
 export function canonicalizeAttestationPayload(payload: unknown): string {
   return JSON.stringify(canonicalizeValue(payload));
+}
+
+/**
+ * Vouching unlocks 48 hours after mutual connection acceptance (docs/04 Layer 4).
+ */
+export function isEligibleForVouch(acceptedAtMs: number, nowMs: number): boolean {
+  if (!Number.isFinite(acceptedAtMs) || !Number.isFinite(nowMs)) {
+    return false;
+  }
+  return nowMs - acceptedAtMs >= VOUCH_UNLOCK_HOURS * 3_600 * 1000;
+}
+
+/**
+ * Checks whether a San Antonio GPS heartbeat is within 15 miles of the household's exact location.
+ */
+export function isWithinVerifiedLocalRadius(
+  point: LatLng,
+  householdExact: LatLng,
+): { withinRadius: boolean; distanceMeters: number } {
+  const distanceMeters = haversineDistanceMeters(point, householdExact);
+  return {
+    withinRadius: distanceMeters <= VERIFIED_LOCAL_MAX_DISTANCE_METERS,
+    distanceMeters,
+  };
+}
+
+/**
+ * Checks whether a GPS heartbeat is within 25 miles of the user's claimed Gujarat hometown.
+ */
+export function isWithinHometownVisitRadius(
+  point: LatLng,
+  hometown: LatLng,
+): { withinRadius: boolean; distanceMeters: number } {
+  const distanceMeters = haversineDistanceMeters(point, hometown);
+  return {
+    withinRadius: distanceMeters <= HOMETOWN_VISIT_MAX_DISTANCE_METERS,
+    distanceMeters,
+  };
+}
+
+/**
+ * Normalizes a waitlist contact (lowercases emails, trims phone strings).
+ */
+export function normalizeWaitlistContact(contact: string): string {
+  const trimmed = contact.trim();
+  if (trimmed.includes("@")) {
+    return trimmed.toLowerCase();
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (!trimmed.startsWith("+") && digits.length === 10) {
+    return `+1${digits}`;
+  }
+  return `+${digits}`;
 }
