@@ -153,7 +153,7 @@ function SvgFallbackHexMap({
               tabIndex={0}
               role="button"
               aria-label={`${cell.householdCount} households near ${cell.neighborhoodName}`}
-              className="cursor-pointer focus:outline-none"
+              className="cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
             >
               <polygon
                 points={points}
@@ -179,9 +179,7 @@ function SvgFallbackHexMap({
       </svg>
 
       <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-slate-950/80 px-2.5 py-1 text-xs text-slate-300 backdrop-blur">
-        {mapboxConfigured
-          ? "Interactive vector fallback (WebGL unavailable)"
-          : "San Antonio H3 Preview Map"}
+        {mapboxConfigured ? "Interactive vector fallback" : "San Antonio H3 Preview Map"}
       </div>
     </div>
   );
@@ -216,6 +214,7 @@ export function SanAntonioHexMap({
     }
 
     let map: mapboxgl.Map;
+    let loaded = false;
     try {
       mapboxgl.accessToken = mapboxToken;
       map = new mapboxgl.Map({
@@ -234,10 +233,17 @@ export function SanAntonioHexMap({
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
 
     map.on("error", () => {
-      // Keep map interactive if a tile hiccups; only WebGL init failure falls back to SVG.
+      if (loaded) {
+        // Keep map interactive if a secondary tile hiccups after initial style load.
+        return;
+      }
+      map.remove();
+      mapRef.current = null;
+      queueMicrotask(() => setWebglUnavailable(true));
     });
 
     map.on("load", () => {
+      loaded = true;
       map.addSource(HEX_SOURCE_ID, {
         type: "geojson",
         data: h3CellsToGeoJson(cellsRef.current),
@@ -382,10 +388,38 @@ export function SanAntonioHexMap({
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="h-full w-full overflow-hidden rounded-2xl bg-slate-100"
-      aria-label="Interactive Mapbox H3 neighborhood map of Greater San Antonio"
-    />
+    <div className="relative h-full w-full overflow-hidden rounded-2xl bg-slate-100">
+      <div
+        ref={containerRef}
+        className="h-full w-full"
+        aria-label="Interactive Mapbox H3 neighborhood map of Greater San Antonio"
+      />
+      {cells.length > 0 ? (
+        <div
+          role="group"
+          aria-label="Select neighborhood cluster"
+          className="pointer-events-none absolute bottom-3 left-3 right-14 flex flex-wrap gap-1.5"
+        >
+          {cells.map((cell) => {
+            const isSelected = cell.h3Index === selectedHexId;
+            return (
+              <button
+                key={cell.h3Index}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectHex(cell)}
+                className={`pointer-events-auto rounded-lg px-2.5 py-1 text-xs font-medium shadow-sm backdrop-blur transition focus-visible:outline-2 focus-visible:outline-orange-500 ${
+                  isSelected
+                    ? "bg-slate-900 text-white"
+                    : "bg-white/90 text-slate-800 hover:bg-white"
+                }`}
+              >
+                {cell.neighborhoodName} ({cell.householdCount})
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }
