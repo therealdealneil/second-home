@@ -55,6 +55,11 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
   return (
     <div
       ref={containerRef}
+      onBlur={(event) => {
+        if (!containerRef.current?.contains(event.relatedTarget)) {
+          setIsOpen(false);
+        }
+      }}
       className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -90,11 +95,6 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
             setActiveIndex(0);
           }}
           onFocus={() => setIsOpen(true)}
-          onBlur={(event) => {
-            if (!containerRef.current?.contains(event.relatedTarget)) {
-              setIsOpen(false);
-            }
-          }}
           onKeyDown={handleKeyDown}
           placeholder={
             selectedOrigin

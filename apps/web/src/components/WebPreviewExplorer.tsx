@@ -36,6 +36,7 @@ export function WebPreviewExplorer({
   );
 
   const [selectedOrigin, setSelectedOrigin] = useState<GujaratLocation | null>(initialOrigin);
+  const [loadedOrigin, setLoadedOrigin] = useState<GujaratLocation | null>(null);
   const [cells, setCells] = useState<readonly AggregatedH3Cell[]>(initialCells);
   const [source, setSource] = useState<"live" | "preview">(initialSource);
   const [error, setError] = useState<string | undefined>(initialError);
@@ -47,6 +48,11 @@ export function WebPreviewExplorer({
   const [flyToTarget, setFlyToTarget] = useState<MapFlyToTarget | null>(null);
   const flyNonceRef = useRef(0);
   const skipInitialAllFetchRef = useRef(initialOrigin === null && !initialError);
+  const selectedOriginRef = useRef(selectedOrigin);
+
+  useEffect(() => {
+    selectedOriginRef.current = selectedOrigin;
+  }, [selectedOrigin]);
 
   const activeDistrict = selectedOrigin?.district ?? null;
 
@@ -73,6 +79,7 @@ export function WebPreviewExplorer({
         }
         const nextCells = Array.isArray(body.cells) ? body.cells : [];
         setCells(nextCells);
+        setLoadedOrigin(selectedOriginRef.current);
         setSource(body.source === "live" ? "live" : "preview");
         setSelectedHexId((prev) =>
           prev && nextCells.some((cell) => cell.h3Index === prev)
@@ -88,6 +95,7 @@ export function WebPreviewExplorer({
           err instanceof Error ? err.message : "Unable to load neighborhood clusters right now.",
         );
         setCells([]);
+        setLoadedOrigin(selectedOriginRef.current);
         setSelectedHexId(null);
       })
       .finally(() => {
@@ -132,6 +140,14 @@ export function WebPreviewExplorer({
     [cells, selectedHexId],
   );
 
+  const displayOrigin = useMemo(() => {
+    const loadedDistrict = loadedOrigin?.district ?? null;
+    if (loadedDistrict === activeDistrict) {
+      return selectedOrigin;
+    }
+    return loadedOrigin;
+  }, [activeDistrict, loadedOrigin, selectedOrigin]);
+
   return (
     <section className="flex flex-1 flex-col gap-4">
       <GujaratOriginPicker selectedOrigin={selectedOrigin} onSelectOrigin={handleSelectOrigin} />
@@ -157,7 +173,7 @@ export function WebPreviewExplorer({
         <HexClusterDetailCard
           cells={cells}
           selectedCell={selectedCell}
-          selectedOrigin={selectedOrigin}
+          selectedOrigin={displayOrigin}
           source={source}
           isLoading={isLoading}
           error={error}
