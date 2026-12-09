@@ -271,6 +271,13 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
       selectedOrigin: AHMEDABAD,
       isAuthenticated: true,
       hasCompletedPersonalization: true,
+      connectionsByUserId: {
+        "10000000-0000-4000-8000-000000000003": {
+          status: "accepted",
+          icebreakerText: "Kem cho! Would love to connect.",
+          updatedAt: "2026-11-20T12:00:00.000Z",
+        },
+      },
     };
 
     // Invalid icebreaker with URL is ignored
@@ -297,11 +304,18 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
       appFlowReducer(state, { type: "VOUCH_MEMBER", userId: "u-rohan" }).vouchedUserIds,
     ).toEqual([]);
 
-    state = appFlowReducer(state, {
-      type: "ACCEPT_MOCK_CONNECTION",
-      userId: "u-rohan",
-      timestamp: "2026-11-22T20:05:00.000Z",
-    });
+    // Simulate mutual acceptance via state before vouching
+    state = {
+      ...state,
+      connectionsByUserId: {
+        ...state.connectionsByUserId,
+        "u-rohan": {
+          status: "accepted",
+          icebreakerText: "Kem cho! Would love to connect.",
+          updatedAt: "2026-11-22T20:05:00.000Z",
+        },
+      },
+    };
     expect(state.connectionsByUserId["u-rohan"]?.status).toBe("accepted");
 
     state = appFlowReducer(state, { type: "VOUCH_MEMBER", userId: "u-rohan" });
@@ -397,6 +411,13 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
       selectedOrigin: AHMEDABAD,
       isAuthenticated: true,
       hasCompletedPersonalization: true,
+      connectionsByUserId: {
+        "10000000-0000-4000-8000-000000000003": {
+          status: "accepted",
+          icebreakerText: "Kem cho! Would love to connect.",
+          updatedAt: "2026-11-20T12:00:00.000Z",
+        },
+      },
     };
     state = appFlowReducer(state, { type: "TOGGLE_GHOST_MODE", enabled: true });
     state = appFlowReducer(state, {
@@ -429,7 +450,7 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
     expect(rehydrated.connectionsByUserId["u-rohan"]?.status).toBe("pending");
     expect(rehydrated.connectionsByUserId["u-blocked"]?.status).toBe("blocked");
 
-    // Pre-Step-2.2 snapshot missing Flow C keys should retain INITIAL_APP_FLOW_STATE seeded connection
+    // Pre-Step-2.2 snapshot missing Flow C keys should default connectionsByUserId to empty
     const legacySnapshot = JSON.stringify({
       phase: "discovery",
       confirmedNeighborhood: MEDICAL_CENTER,
@@ -446,9 +467,7 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
       type: "HYDRATE_STATE",
       payload: parsedLegacy!,
     });
-    expect(hydratedLegacy.connectionsByUserId["10000000-0000-4000-8000-000000000003"]?.status).toBe(
-      "accepted",
-    );
+    expect(hydratedLegacy.connectionsByUserId).toEqual({});
 
     // RESET_FLOW restores INITIAL_APP_FLOW_STATE cleanly
     const resetState = appFlowReducer(rehydrated, { type: "RESET_FLOW" });
