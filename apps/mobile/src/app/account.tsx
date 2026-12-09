@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { buildHouseholdInviteWhatsappUrl } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
@@ -13,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { dismissOrReturnHome } from "@/lib/navigation";
+import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 function confirmDialog(
@@ -40,8 +42,10 @@ function confirmDialog(
 
 export default function AccountSheet() {
   const router = useRouter();
-  const { state, isHydrated, authSession, accountStatus, signOut, deleteAccount } = useAppFlow();
+  const { state, isHydrated, authSession, accountStatus, myHousehold, signOut, deleteAccount } =
+    useAppFlow();
   const [busyAction, setBusyAction] = useState<"sign_out" | "delete" | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!isHydrated) {
@@ -155,6 +159,34 @@ export default function AccountSheet() {
           <Text style={styles.rowValue}>{state.selectedOrigin?.displayName ?? "Not selected"}</Text>
         </View>
       </View>
+
+      {myHousehold?.inviteCode ? (
+        <View style={styles.inviteCard}>
+          <Text style={styles.inviteTitle}>Add Spouse / Family in Your Home</Text>
+          <Text style={styles.inviteBody}>
+            Share your household invite code ({myHousehold.inviteCode}) so family at your address
+            join your shared pin.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.inviteBtn}
+            onPress={() => {
+              const code = myHousehold.inviteCode;
+              if (!code) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
+                setInviteNotice(
+                  opened ? "WhatsApp invite opened." : `WhatsApp unavailable — share code: ${code}`,
+                );
+              });
+            }}
+          >
+            <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
+            <Text style={styles.inviteBtnText}>Invite via WhatsApp</Text>
+          </Pressable>
+          {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
+        </View>
+      ) : null}
 
       {errorMessage ? (
         <View style={styles.errorBanner}>
@@ -286,6 +318,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: "#115E59",
+  },
+  inviteCard: {
+    backgroundColor: "#F0FDF4",
+    borderRadius: 16,
+    padding: 16,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+  },
+  inviteTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#14532D",
+  },
+  inviteBody: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#166534",
+  },
+  inviteBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#DCFCE7",
+    borderRadius: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+  },
+  inviteBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#15803D",
+  },
+  inviteNotice: {
+    fontSize: 11,
+    color: "#166534",
   },
   errorBanner: {
     flexDirection: "row",

@@ -1,0 +1,442 @@
+import {
+  BlurredPreviewResponseSchema,
+  CounterpartUserRowsSchema,
+  CreateHouseholdResponseSchema,
+  EXACT_HOMETOWN_RADIUS_METERS,
+  JoinHouseholdResponseSchema,
+  MapQueryResponseSchema,
+  RawConnectionRowsSchema,
+  RespondConnectionRowsSchema,
+  SafeHouseholdRowSchema,
+  SafeUserProfileRowSchema,
+  SendConnectionResponseSchema,
+  WaitlistSignupResponseSchema,
+  mapBlurredPreviewResponseToResult,
+  mapRpcHouseholdToPin,
+  type AgeBracket,
+  type BlurredPreviewResult,
+  type CreateHouseholdResponse,
+  type DiscoveryFilters,
+  type GujaratLocation,
+  type JoinHouseholdResponse,
+  type LifeStage,
+  type LiveConnectionRecord,
+  type MatchedHouseholdPin,
+  type ReportReasonCode,
+  type SafeHouseholdRow,
+  type SafeUserProfileRow,
+  type SchemaParser,
+  type SendConnectionResponse,
+  type WaitlistMetro,
+} from "@second-home/shared";
+import { buildSignedAttestation } from "./attestation";
+import { extractFunctionErrorMessage, requireSupabase } from "./auth";
+import { getSupabaseClient } from "./supabase";
+
+const METERS_PER_MILE = 1609.344;
+
+export type MyProfileAndHousehold = {
+  profile: SafeUserProfileRow;
+  household: SafeHouseholdRow;
+  inviteCode: string | null;
+};
+
+async function invokeEdgeFunction<T>(
+  name: string,
+  body: Record<string, unknown>,
+  schema: SchemaParser<T>,
+  fallbackError: string,
+): Promise<T> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.functions.invoke(name, {
+    method: "POST",
+    body,
+  });
+
+  if (error) {
+    const message = await extractFunctionErrorMessage(error, fallbackError);
+    throw new Error(message);
+  }
+
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error(`Unexpected response from ${name}.`);
+  }
+  return parsed.data;
+}
+
+export async function fetchLiveBlurredPreview(params: {
+  center: { lat: number; lng: number };
+  selectedOrigin: GujaratLocation;
+}): Promise<BlurredPreviewResult> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error("Supabase is not configured.");
+  }
+
+  const data = await invokeEdgeFunction(
+    "blurred-preview",
+    {
+      currentLng: params.center.lng,
+      currentLat: params.center.lat,
+      currentRadiusMeters: 10 * METERS_PER_MILE,
+      hometownLocationId: params.selectedOrigin.id,
+      hometownRadiusMeters: EXACT_HOMETOWN_RADIUS_METERS,
+    },
+    BlurredPreviewResponseSchema,
+    "Unable to load nearby match preview.",
+  );
+
+  return mapBlurredPreviewResponseToResult(data);
+}
+
+export async function createLiveHousehold(params: {
+  gps: { lat: number; lng: number; accuracyMeters: number | null; mocked?: boolean };
+  hometownLocationId: string;
+  firstName: string;
+  ageBracket: AgeBracket | null;
+  lifeStage: LifeStage | null;
+  interests: readonly string[];
+  whatsappAlertsOptIn?: boolean;
+}): Promise<CreateHouseholdResponse> {
+  const payload = {
+    gps: {
+      lat: params.gps.lat,
+      lng: params.gps.lng,
+      ...(params.gps.accuracyMeters !== null ? { accuracyMeters: params.gps.accuracyMeters } : {}),
+      ...(params.gps.mocked !== undefined ? { mocked: params.gps.mocked } : {}),
+    },
+    hometownLocationId: params.hometownLocationId,
+    firstName: params.firstName,
+    ageBracket: params.ageBracket,
+    lifeStage: params.lifeStage,
+    interests: [...params.interests],
+    whatsappAlertsOptIn: params.whatsappAlertsOptIn ?? false,
+  };
+
+  const attestation = await buildSignedAttestation(payload);
+  return invokeEdgeFunction(
+    "create-household",
+    { ...payload, attestation },
+    CreateHouseholdResponseSchema,
+    "Unable to create your household pin.",
+  );
+}
+
+export async function joinLiveHousehold(params: {
+  gps: { lat: number; lng: number; accuracyMeters: number | null; mocked?: boolean };
+  inviteCode: string;
+  hometownLocationId: string;
+  firstName: string;
+  ageBracket: AgeBracket | null;
+  interests: readonly string[];
+  whatsappAlertsOptIn?: boolean;
+}): Promise<JoinHouseholdResponse> {
+  const payload = {
+    gps: {
+      lat: params.gps.lat,
+      lng: params.gps.lng,
+      ...(params.gps.accuracyMeters !== null ? { accuracyMeters: params.gps.accuracyMeters } : {}),
+      ...(params.gps.mocked !== undefined ? { mocked: params.gps.mocked } : {}),
+    },
+    inviteCode: params.inviteCode,
+    hometownLocationId: params.hometownLocationId,
+    firstName: params.firstName,
+    ageBracket: params.ageBracket,
+    interests: [...params.interests],
+    whatsappAlertsOptIn: params.whatsappAlertsOptIn ?? false,
+  };
+
+  const attestation = await buildSignedAttestation(payload);
+  return invokeEdgeFunction(
+    "join-household",
+    { ...payload, attestation },
+    JoinHouseholdResponseSchema,
+    "Unable to join household.",
+  );
+}
+
+export async function fetchLiveMatchingHouseholds(params: {
+  center: { lat: number; lng: number };
+  selectedOrigin: GujaratLocation | null;
+  filters: DiscoveryFilters;
+}): Promise<MatchedHouseholdPin[]> {
+  const useExactOrigin =
+    params.filters.originMode === "exact_town" && params.selectedOrigin !== null;
+
+  const data = await invokeEdgeFunction(
+    "map-query",
+    {
+      currentLng: params.center.lng,
+      currentLat: params.center.lat,
+      currentRadiusMeters: params.filters.radiusMiles * METERS_PER_MILE,
+      hometownLng: useExactOrigin ? params.selectedOrigin!.lng : null,
+      hometownLat: useExactOrigin ? params.selectedOrigin!.lat : null,
+      hometownRadiusMeters: useExactOrigin ? EXACT_HOMETOWN_RADIUS_METERS : null,
+      ageBrackets: params.filters.ageBrackets.length > 0 ? params.filters.ageBrackets : null,
+      lifeStages: params.filters.lifeStages.length > 0 ? params.filters.lifeStages : null,
+    },
+    MapQueryResponseSchema,
+    "Unable to load matching households.",
+  );
+
+  return data.households.map((row) =>
+    mapRpcHouseholdToPin(row, params.selectedOrigin?.district ?? null),
+  );
+}
+
+export async function fetchCurrentUserProfileAndHousehold(
+  userId: string,
+): Promise<MyProfileAndHousehold | null> {
+  const supabase = requireSupabase();
+
+  // Explicit safe column list — never select("*") or phone_e164.
+  const { data: userRow, error: userErr } = await supabase
+    .from("users")
+    .select(
+      "id, household_id, is_household_admin, first_name, age_bracket, hometown_name, hometown_district, interests, status, whatsapp_alerts_opt_in",
+    )
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (userErr || !userRow) {
+    return null;
+  }
+
+  const parsedUser = SafeUserProfileRowSchema.safeParse(userRow);
+  if (!parsedUser.success) {
+    return null;
+  }
+
+  // Explicit safe column list — never select("*"), exact_current_geog, or invite_code.
+  const { data: householdRow, error: hhErr } = await supabase
+    .from("households")
+    .select("id, display_label, life_stage, neighborhood_name, is_verified_local")
+    .eq("id", parsedUser.data.household_id)
+    .maybeSingle();
+
+  if (hhErr || !householdRow) {
+    return null;
+  }
+
+  const parsedHousehold = SafeHouseholdRowSchema.safeParse(householdRow);
+  if (!parsedHousehold.success) {
+    return null;
+  }
+
+  let inviteCode: string | null = null;
+  if (parsedUser.data.is_household_admin) {
+    const { data: rpcCode } = await supabase.rpc("get_my_household_invite_code");
+    if (typeof rpcCode === "string" && rpcCode.length > 0) {
+      inviteCode = rpcCode;
+    }
+  }
+
+  return {
+    profile: parsedUser.data,
+    household: parsedHousehold.data,
+    inviteCode,
+  };
+}
+
+export async function fetchLiveConnections(userId: string): Promise<LiveConnectionRecord[]> {
+  const supabase = requireSupabase();
+
+  const { data: rows, error } = await supabase
+    .from("connections")
+    .select("id, requester_id, recipient_id, icebreaker_text, status, created_at, responded_at")
+    .or(`requester_id.eq.${userId},recipient_id.eq.${userId}`)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const parsedRows = RawConnectionRowsSchema.parse(rows ?? []);
+  if (parsedRows.length === 0) {
+    return [];
+  }
+
+  const counterpartIds = Array.from(
+    new Set(
+      parsedRows.map((row) => (row.requester_id === userId ? row.recipient_id : row.requester_id)),
+    ),
+  );
+
+  // Explicit safe column list — never select phone_e164.
+  const { data: userRows, error: usersErr } = await supabase
+    .from("users")
+    .select("id, household_id, first_name, hometown_name, hometown_district")
+    .in("id", counterpartIds);
+
+  if (usersErr) {
+    throw new Error(usersErr.message);
+  }
+
+  const parsedUsers = CounterpartUserRowsSchema.parse(userRows ?? []);
+  const userMap = new Map(parsedUsers.map((u) => [u.id, u]));
+
+  const result: LiveConnectionRecord[] = [];
+  for (const row of parsedRows) {
+    const direction = row.requester_id === userId ? "outgoing" : "incoming";
+    const counterpartUserId = direction === "outgoing" ? row.recipient_id : row.requester_id;
+    const counterpart = userMap.get(counterpartUserId);
+    if (!counterpart) {
+      continue;
+    }
+
+    result.push({
+      connectionId: row.id,
+      direction,
+      counterpartUserId,
+      counterpartFirstName: counterpart.first_name,
+      counterpartHometownName: counterpart.hometown_name,
+      counterpartHometownDistrict: counterpart.hometown_district,
+      counterpartHouseholdId: counterpart.household_id,
+      status: row.status,
+      icebreakerText: row.icebreaker_text ?? "",
+      createdAt: row.created_at,
+      respondedAt: row.responded_at,
+    });
+  }
+
+  return result;
+}
+
+export async function sendLiveConnectionRequest(params: {
+  recipientId: string;
+  icebreakerText: string;
+}): Promise<SendConnectionResponse> {
+  const payload = {
+    recipientId: params.recipientId,
+    icebreakerText: params.icebreakerText,
+  };
+  const attestation = await buildSignedAttestation(payload);
+  return invokeEdgeFunction(
+    "send-connection-request",
+    { ...payload, attestation },
+    SendConnectionResponseSchema,
+    "Unable to send introduction.",
+  );
+}
+
+export async function respondToLiveConnectionRequest(params: {
+  connectionId: string;
+  action: "accept" | "decline";
+}) {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("respond_to_connection_request", {
+    p_connection_id: params.connectionId,
+    p_action: params.action,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const rows = RespondConnectionRowsSchema.parse(data ?? []);
+  const first = rows[0];
+  if (!first) {
+    throw new Error("Connection response did not return an updated record.");
+  }
+  return first;
+}
+
+export async function fetchLiveWhatsappHandoffLink(connectionId: string): Promise<string> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("get_whatsapp_handoff_link", {
+    p_connection_id: connectionId,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (typeof data !== "string" || !data.startsWith("https://wa.me/")) {
+    throw new Error("WhatsApp handoff link is unavailable for this connection.");
+  }
+  return data;
+}
+
+export async function setLiveGhostMode(paused: boolean): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase.rpc("set_ghost_mode", { p_paused: paused });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function blockLiveUser(targetUserId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase.rpc("block_user", { p_target_user_id: targetUserId });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function vouchLiveUser(targetUserId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase.rpc("vouch_for_user", { p_target_user_id: targetUserId });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function reportLiveUser(params: {
+  reportedUserId: string;
+  reasonCode: ReportReasonCode;
+  details?: string;
+}): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase.rpc("report_user", {
+    p_reported_user_id: params.reportedUserId,
+    p_reason_code: params.reasonCode,
+    p_details: params.details ?? null,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function submitLiveWaitlistSignup(params: {
+  metro: WaitlistMetro;
+  customCity?: string;
+  contact: string;
+}): Promise<{ ok: true; resolvedCity: string }> {
+  return invokeEdgeFunction(
+    "waitlist-signup",
+    {
+      metro: params.metro,
+      ...(params.customCity ? { customCity: params.customCity } : {}),
+      contact: params.contact,
+      source: "mobile",
+    },
+    WaitlistSignupResponseSchema,
+    "Unable to save waitlist signup right now.",
+  );
+}
+
+export async function sendLiveGpsHeartbeat(gps: {
+  lat: number;
+  lng: number;
+  accuracyMeters: number | null;
+  mocked?: boolean;
+}): Promise<void> {
+  const payload = {
+    gps: {
+      lat: gps.lat,
+      lng: gps.lng,
+      ...(gps.accuracyMeters !== null ? { accuracyMeters: gps.accuracyMeters } : {}),
+      ...(gps.mocked !== undefined ? { mocked: gps.mocked } : {}),
+    },
+  };
+  const attestation = await buildSignedAttestation(payload);
+  const supabase = requireSupabase();
+  const { error } = await supabase.functions.invoke("gps-heartbeat", {
+    method: "POST",
+    body: { ...payload, attestation },
+  });
+  if (error) {
+    const message = await extractFunctionErrorMessage(error, "Unable to record GPS heartbeat.");
+    throw new Error(message);
+  }
+}
