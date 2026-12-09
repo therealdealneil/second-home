@@ -2766,14 +2766,54 @@ describe("delete-account handler", () => {
     expect(invalidAuth.status).toBe(401);
   });
 
+  it("rejects malformed or invalid supplied JSON bodies with 400", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const malformed = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: "{not-json",
+      }),
+    );
+    expect(malformed.status).toBe(400);
+
+    const invalidField = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ appleRefreshToken: 123 }),
+      }),
+    );
+    expect(invalidField.status).toBe(400);
+    expect(deletedUsers).toEqual([]);
+  });
+
   it("deletes authenticated user and invokes Apple revocation when provider is apple", async () => {
     const deletedUsers: string[] = [];
-    const revokedTokens: Array<{ userId: string; appleRefreshToken?: string }> = [];
+    const revokedTokens: Array<{
+      userId: string;
+      appleRefreshToken?: string;
+      appleAuthorizationCode?: string;
+    }> = [];
 
     const handler = createDeleteAccountHandler({
       getAuthUser: async () => ({ id: "user-1", isAppleProvider: true }),
       revokeAppleAuthorization: async (params) => {
         revokedTokens.push(params);
+        return "revoked";
       },
       deleteAuthUser: async (id) => {
         deletedUsers.push(id);
@@ -2791,8 +2831,37 @@ describe("delete-account handler", () => {
       }),
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true });
-    expect(revokedTokens).toEqual([{ userId: "user-1", appleRefreshToken: "apple-refresh-123" }]);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "revoked" });
+    expect(revokedTokens).toEqual([
+      {
+        userId: "user-1",
+        appleRefreshToken: "apple-refresh-123",
+        appleAuthorizationCode: undefined,
+      },
+    ]);
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
+
+  it("proceeds with deletion and returns manual_required if Apple revocation fails", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: true }),
+      revokeAppleAuthorization: async () => {
+        throw new Error("apple 503");
+      },
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "manual_required" });
     expect(deletedUsers).toEqual(["user-1"]);
   });
 

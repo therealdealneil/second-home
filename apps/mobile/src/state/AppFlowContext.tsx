@@ -7,6 +7,7 @@ import {
   serializeFlowSnapshot,
   type AppFlowAction,
   type AppFlowState,
+  type AppleRevocationStatus,
   type ConfirmedNeighborhood,
   type DiscoveryFilters,
   type MapRegion,
@@ -66,7 +67,7 @@ type AppFlowContextValue = {
   blockHousehold: (params: { householdId: string; memberUserIds: readonly string[] }) => void;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => void;
   signOut: () => Promise<void>;
-  deleteAccount: () => Promise<void>;
+  deleteAccount: () => Promise<{ appleRevocation?: AppleRevocationStatus }>;
   resetPrototypeFlow: () => void;
 };
 
@@ -336,8 +337,9 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   }, [clearLocalSessionAndFlow]);
 
   const deleteAccount = useCallback(async () => {
-    await deleteCurrentAccount();
+    const result = await deleteCurrentAccount();
     clearLocalSessionAndFlow();
+    return result;
   }, [clearLocalSessionAndFlow]);
 
   const resetPrototypeFlow = useCallback(() => {

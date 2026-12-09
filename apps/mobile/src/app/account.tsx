@@ -81,8 +81,21 @@ export default function AccountSheet() {
     setErrorMessage(null);
     setBusyAction("delete");
     try {
-      await deleteAccount();
+      const result = await deleteAccount();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      if (result.appleRevocation === "manual_required") {
+        const msg =
+          "Your Second Home account is deleted. To also revoke Sign in with Apple on your device, open Settings > [Your Name] > Sign-In & Security > Sign in with Apple > Second Home > Stop Using Apple ID.";
+        if (Platform.OS === "web") {
+          if (typeof window !== "undefined") {
+            window.alert(msg);
+          }
+          router.replace("/");
+        } else {
+          Alert.alert("Account Deleted", msg, [{ text: "OK", onPress: () => router.replace("/") }]);
+        }
+        return;
+      }
       router.replace("/");
     } catch (error) {
       setErrorMessage(

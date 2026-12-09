@@ -35,25 +35,55 @@ Deno.serve(
         return { id: data.user.id, isAppleProvider };
       },
 
-      async revokeAppleAuthorization({ appleRefreshToken }) {
+      async revokeAppleAuthorization({ appleRefreshToken, appleAuthorizationCode }) {
         const appleClientId = Deno.env.get("APPLE_CLIENT_ID")?.trim();
         const appleClientSecret = Deno.env.get("APPLE_CLIENT_SECRET")?.trim();
-        if (!appleRefreshToken || !appleClientId || !appleClientSecret) {
-          return;
+        if (!appleClientId || !appleClientSecret) {
+          return "manual_required";
         }
 
-        const params = new URLSearchParams({
+        let tokenToRevoke = appleRefreshToken;
+        if (!tokenToRevoke && appleAuthorizationCode) {
+          const exchangeParams = new URLSearchParams({
+            client_id: appleClientId,
+            client_secret: appleClientSecret,
+            code: appleAuthorizationCode,
+            grant_type: "authorization_code",
+          });
+          const tokenRes = await fetch("https://appleid.apple.com/auth/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: exchangeParams.toString(),
+          });
+          if (!tokenRes.ok) {
+            return "manual_required";
+          }
+          const tokenJson = (await tokenRes.json().catch(() => null)) as {
+            refresh_token?: unknown;
+          } | null;
+          if (typeof tokenJson?.refresh_token === "string" && tokenJson.refresh_token.length > 0) {
+            tokenToRevoke = tokenJson.refresh_token;
+          }
+        }
+
+        if (!tokenToRevoke) {
+          return "manual_required";
+        }
+
+        const revokeParams = new URLSearchParams({
           client_id: appleClientId,
           client_secret: appleClientSecret,
-          token: appleRefreshToken,
+          token: tokenToRevoke,
           token_type_hint: "refresh_token",
         });
 
-        await fetch("https://appleid.apple.com/auth/revoke", {
+        const revokeRes = await fetch("https://appleid.apple.com/auth/revoke", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: params.toString(),
+          body: revokeParams.toString(),
         });
+
+        return revokeRes.ok ? "revoked" : "manual_required";
       },
 
       async deleteAuthUser(userId) {

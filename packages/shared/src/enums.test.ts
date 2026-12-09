@@ -6,6 +6,7 @@ import {
   AgeBracketSchema,
   CONNECTION_STATUSES,
   ConnectionStatusSchema,
+  DeleteAccountRequestSchema,
   DeleteAccountResponseSchema,
   H3_RESOLUTION,
   LIFE_STAGES,
@@ -92,8 +93,19 @@ describe("phone & OTP validation", () => {
     expect(isPermittedAccountStatus(null)).toBe(false);
   });
 
-  it("validates DeleteAccountResponseSchema", () => {
+  it("validates DeleteAccountRequestSchema and DeleteAccountResponseSchema", () => {
+    expect(DeleteAccountRequestSchema.safeParse({}).success).toBe(true);
+    expect(DeleteAccountRequestSchema.safeParse({ appleRefreshToken: "tok-123" }).success).toBe(
+      true,
+    );
+    expect(DeleteAccountRequestSchema.safeParse({ appleRefreshToken: 123 }).success).toBe(false);
+    expect(DeleteAccountRequestSchema.safeParse({ unknownField: true }).success).toBe(false);
+
     expect(DeleteAccountResponseSchema.safeParse({ deleted: true }).success).toBe(true);
+    expect(
+      DeleteAccountResponseSchema.safeParse({ deleted: true, appleRevocation: "manual_required" })
+        .success,
+    ).toBe(true);
     expect(DeleteAccountResponseSchema.safeParse({ deleted: false }).success).toBe(false);
     expect(DeleteAccountResponseSchema.safeParse({}).success).toBe(false);
   });

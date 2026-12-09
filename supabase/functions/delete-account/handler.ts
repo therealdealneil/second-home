@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   errorResponse,
   extractBearerToken,
@@ -6,12 +5,9 @@ import {
   jsonResponse,
   parseJsonBody,
 } from "../_shared/http.ts";
+import { DeleteAccountRequestSchema } from "../_shared/validation.ts";
 
-const DeleteAccountBodySchema = z
-  .object({
-    appleRefreshToken: z.string().trim().min(1).max(4096).optional(),
-  })
-  .optional();
+export type AppleRevocationOutcome = "revoked" | "not_applicable" | "manual_required";
 
 export type DeleteAccountDeps = {
   getAuthUser: (token: string) => Promise<{ id: string; isAppleProvider?: boolean } | null>;
@@ -19,7 +15,8 @@ export type DeleteAccountDeps = {
   revokeAppleAuthorization?: (params: {
     userId: string;
     appleRefreshToken?: string;
-  }) => Promise<void>;
+    appleAuthorizationCode?: string;
+  }) => Promise<"revoked" | "manual_required">;
 };
 
 export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
@@ -49,25 +46,39 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
     }
 
     let appleRefreshToken: string | undefined;
+    let appleAuthorizationCode: string | undefined;
     const contentLength = req.headers.get("content-length");
     const hasBody = Boolean(req.body) && contentLength !== "0";
     if (hasBody) {
       const bodyResult = await parseJsonBody(req);
-      if (bodyResult.ok) {
-        const parsed = DeleteAccountBodySchema.safeParse(bodyResult.data);
-        if (parsed.success) {
-          appleRefreshToken = parsed.data?.appleRefreshToken;
-        }
+      if (!bodyResult.ok) {
+        return bodyResult.response;
       }
+      const parsed = DeleteAccountRequestSchema.safeParse(bodyResult.data);
+      if (!parsed.success) {
+        return errorResponse(400, "invalid_request", "Invalid account deletion payload.");
+      }
+      appleRefreshToken = parsed.data.appleRefreshToken;
+      appleAuthorizationCode = parsed.data.appleAuthorizationCode;
     }
 
-    if (authUser.isAppleProvider && deps.revokeAppleAuthorization) {
-      await deps
-        .revokeAppleAuthorization({
-          userId: authUser.id,
-          appleRefreshToken,
-        })
-        .catch(() => undefined);
+    let appleRevocation: AppleRevocationOutcome = "not_applicable";
+    if (authUser.isAppleProvider) {
+      if (deps.revokeAppleAuthorization) {
+        try {
+          appleRevocation = await deps.revokeAppleAuthorization({
+            userId: authUser.id,
+            appleRefreshToken,
+            appleAuthorizationCode,
+          });
+        } catch {
+          // Account deletion must proceed even when Apple's revocation endpoint is unreachable;
+          // return manual_required so the client can present Apple's documented fallback steps.
+          appleRevocation = "manual_required";
+        }
+      } else {
+        appleRevocation = "manual_required";
+      }
     }
 
     try {
@@ -78,6 +89,6 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
       return errorResponse(500, "delete_account_failed", "Unable to delete account right now.");
     }
 
-    return jsonResponse({ deleted: true }, 200);
+    return jsonResponse({ deleted: true, appleRevocation }, 200);
   };
 }

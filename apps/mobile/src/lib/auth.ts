@@ -10,6 +10,7 @@ import {
   UserStatusRowSchema,
   normalizePhoneE164,
   type ActivationStatus,
+  type AppleRevocationStatus,
 } from "@second-home/shared";
 import type { Session, User } from "@supabase/supabase-js";
 import * as AppleAuthentication from "expo-apple-authentication";
@@ -274,7 +275,9 @@ export async function signOutAuthProviders(): Promise<void> {
   await GoogleSignin.signOut().catch(() => {});
 }
 
-export async function deleteCurrentAccount(): Promise<void> {
+export async function deleteCurrentAccount(): Promise<{
+  appleRevocation?: AppleRevocationStatus;
+}> {
   const supabase = requireSupabase();
   const { data: sessionData } = await supabase.auth.getSession();
   const appleRefreshToken = sessionData.session?.provider_refresh_token ?? undefined;
@@ -298,4 +301,5 @@ export async function deleteCurrentAccount(): Promise<void> {
   }
 
   await signOutAuthProviders();
+  return { appleRevocation: parsed.data.appleRevocation };
 }

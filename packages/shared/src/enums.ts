@@ -64,8 +64,20 @@ export const ActivateAccountResponseSchema = z.object({
 });
 export type ActivateAccountResponse = z.infer<typeof ActivateAccountResponseSchema>;
 
+export const AppleRevocationStatusSchema = z.enum(["revoked", "not_applicable", "manual_required"]);
+export type AppleRevocationStatus = z.infer<typeof AppleRevocationStatusSchema>;
+
+export const DeleteAccountRequestSchema = z
+  .object({
+    appleRefreshToken: z.string().trim().min(1).max(4096).optional(),
+    appleAuthorizationCode: z.string().trim().min(1).max(4096).optional(),
+  })
+  .strict();
+export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
+
 export const DeleteAccountResponseSchema = z.object({
   deleted: z.literal(true),
+  appleRevocation: AppleRevocationStatusSchema.optional(),
 });
 export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>;
 
