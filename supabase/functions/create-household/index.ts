@@ -1,5 +1,6 @@
 import { latLngToCell } from "h3-js";
 import { loadEdgeRuntimeEnv, withEdgeErrorBoundary } from "../_shared/env.ts";
+import { dispatchNewHouseholdMatchAlerts } from "../_shared/notifications.ts";
 import { createCreateHouseholdHandler } from "./handler.ts";
 
 Deno.serve(
@@ -10,6 +11,7 @@ Deno.serve(
       redis,
       attestation,
       latLngToH3Res7: (lat, lng) => latLngToCell(lat, lng, 7),
+      onHouseholdCreated: dispatchNewHouseholdMatchAlerts,
     })(req);
   }),
 );

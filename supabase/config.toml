@@ -443,6 +443,10 @@ verify_jwt = false
 # Asymmetric ES256 user JWTs are verified inside the function via supabase.auth.getUser().
 verify_jwt = false
 
+[functions.notify-connection-event]
+# Asymmetric ES256 user JWTs are verified inside the function via supabase.auth.getUser().
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
