@@ -1,7 +1,7 @@
 "use client";
 
 import { searchGujaratLocations, type GujaratLocation } from "@second-home/shared";
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { getPopularGujaratOrigins } from "@/lib/explorerHelpers";
 
 type GujaratOriginPickerProps = {
@@ -19,6 +19,15 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
 
   const popularOrigins = useMemo(() => getPopularGujaratOrigins(), []);
   const results = useMemo(() => searchGujaratLocations(query, 12), [query]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const activeOption = results[activeIndex];
+    if (!activeOption) return;
+    document.getElementById(`${listboxId}-${activeOption.id}`)?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [activeIndex, isOpen, listboxId, results]);
 
   const handleSelect = (location: GujaratLocation | null) => {
     onSelectOrigin(location);
