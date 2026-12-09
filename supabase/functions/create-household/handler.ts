@@ -23,6 +23,7 @@ export type CreateHouseholdDeps = {
   latLngToH3Res7: (lat: number, lng: number) => string;
   rng?: () => number;
   nowMs?: () => number;
+  onHouseholdCreated?: (householdId: string) => Promise<void>;
 };
 
 export function createCreateHouseholdHandler(deps: CreateHouseholdDeps) {
@@ -156,6 +157,10 @@ export function createCreateHouseholdHandler(deps: CreateHouseholdDeps) {
     }
 
     await recordLastGpsFix(deps.redis, authUser.id, exactPoint, gate.nowMs).catch(() => undefined);
+
+    if (gate.accountStatus === "active" && deps.onHouseholdCreated) {
+      await deps.onHouseholdCreated(createdHousehold.id).catch(() => undefined);
+    }
 
     return jsonResponse(
       {

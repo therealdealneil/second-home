@@ -287,7 +287,7 @@ export default function MapHomeScreen() {
   );
 
   const handleCompletePersonalization = useCallback(
-    async (draft?: PersonalizationDraft) => {
+    async (draft?: PersonalizationDraft, whatsappAlertsOptIn?: boolean) => {
       if (isSubmittingPersonalizationRef.current) {
         return;
       }
@@ -295,7 +295,10 @@ export default function MapHomeScreen() {
       setPersonalizeError(null);
       setIsSubmittingPersonalization(true);
       try {
-        await completePersonalization(draft, { gps: location.rawGpsFix });
+        await completePersonalization(draft, {
+          gps: location.rawGpsFix,
+          whatsappAlertsOptIn,
+        });
       } catch (err) {
         setPersonalizeError(
           err instanceof Error ? err.message : "Unable to save your household right now.",
@@ -523,7 +526,9 @@ export default function MapHomeScreen() {
               inviteCode={myHousehold?.inviteCode ?? null}
               isSubmitting={isSubmittingPersonalization}
               submitError={personalizeError}
-              onComplete={(draft) => void handleCompletePersonalization(draft)}
+              onComplete={(draft, whatsappAlertsOptIn) =>
+                void handleCompletePersonalization(draft, whatsappAlertsOptIn)
+              }
             />
           ) : null}
 

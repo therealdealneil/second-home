@@ -1,9 +1,17 @@
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { subscribeToNotificationResponses } from "@/lib/notifications";
 import { AppFlowProvider } from "@/state/AppFlowContext";
+
+function NotificationNavigationBridge() {
+  const router = useRouter();
+  useEffect(() => subscribeToNotificationResponses(router), [router]);
+  return null;
+}
 
 export const unstable_settings = {
   initialRouteName: "index",
@@ -14,6 +22,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <AppFlowProvider>
+          <NotificationNavigationBridge />
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="index" options={{ headerShown: false }} />
