@@ -83,12 +83,26 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
       }
     }
 
-    try {
-      // Deleting the auth user cascades to public.users, where the AFTER DELETE
-      // trigger atomically deletes orphaned households or promotes the next admin.
-      await deps.deleteAuthUser(authUser.id);
-    } catch {
-      return errorResponse(500, "delete_account_failed", "Unable to delete account right now.");
+    const MAX_DELETE_ATTEMPTS = 3;
+    for (let attempt = 1; attempt <= MAX_DELETE_ATTEMPTS; attempt += 1) {
+      try {
+        // Deleting the auth user cascades to public.users, where the AFTER DELETE
+        // trigger atomically deletes orphaned households or promotes the next admin.
+        await deps.deleteAuthUser(authUser.id);
+        break;
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? (err as { code?: unknown }).code
+            : undefined;
+        const message = err instanceof Error ? err.message : "";
+        const isRetryableTxAbort =
+          code === "40P01" || code === "40001" || /deadlock detected/i.test(message);
+        if (!isRetryableTxAbort || attempt === MAX_DELETE_ATTEMPTS) {
+          return errorResponse(500, "delete_account_failed", "Unable to delete account right now.");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
+      }
     }
 
     return jsonResponse({ deleted: true, appleRevocation }, 200);

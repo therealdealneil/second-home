@@ -2893,6 +2893,30 @@ describe("delete-account handler", () => {
     expect(deletedUsers).toEqual(["user-1"]);
   });
 
+  it("retries deleteAuthUser on Postgres deadlock (40P01) and succeeds", async () => {
+    let attempts = 0;
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async () => {
+        attempts += 1;
+        if (attempts < 2) {
+          const err = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+          throw err;
+        }
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(attempts).toBe(2);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+  });
+
   it("returns 500 if deleteAuthUser fails", async () => {
     const handler = createDeleteAccountHandler({
       getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
