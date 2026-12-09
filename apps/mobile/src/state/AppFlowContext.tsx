@@ -7,6 +7,7 @@ import {
   serializeFlowSnapshot,
   type AppFlowAction,
   type AppFlowState,
+  type AppleRevocationStatus,
   type ConfirmedNeighborhood,
   type DiscoveryFilters,
   type MapRegion,
@@ -27,7 +28,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { fetchCurrentAccountStatus, signOutAuthProviders, type ActivationStatus } from "@/lib/auth";
+import {
+  deleteCurrentAccount,
+  fetchCurrentAccountStatus,
+  signOutAuthProviders,
+  type ActivationStatus,
+} from "@/lib/auth";
 import { getSupabaseClient } from "@/lib/supabase";
 
 const STORAGE_KEY = "second_home.app_flow.v1";
@@ -60,6 +66,8 @@ type AppFlowContextValue = {
   vouchMember: (userId: string) => void;
   blockHousehold: (params: { householdId: string; memberUserIds: readonly string[] }) => void;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => void;
+  signOut: () => Promise<void>;
+  deleteAccount: () => Promise<{ appleRevocation?: AppleRevocationStatus }>;
   resetPrototypeFlow: () => void;
 };
 
@@ -313,16 +321,37 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     [trackedDispatch],
   );
 
-  const resetPrototypeFlow = useCallback(() => {
+  const clearLocalSessionAndFlow = useCallback(() => {
     authSyncGenerationRef.current += 1;
     currentUserIdRef.current = null;
     setCanPersist(true);
     setAuthSession(null);
     setScopedAccountStatus(null);
-    void signOutAuthProviders();
     trackedDispatch({ type: "RESET_FLOW" });
     void AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
   }, [trackedDispatch]);
+
+  const signOut = useCallback(async () => {
+    const startingGeneration = authSyncGenerationRef.current;
+    await signOutAuthProviders();
+    if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
+      clearLocalSessionAndFlow();
+    }
+  }, [clearLocalSessionAndFlow]);
+
+  const deleteAccount = useCallback(async () => {
+    const startingGeneration = authSyncGenerationRef.current;
+    const result = await deleteCurrentAccount();
+    if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
+      clearLocalSessionAndFlow();
+    }
+    return result;
+  }, [clearLocalSessionAndFlow]);
+
+  const resetPrototypeFlow = useCallback(() => {
+    void signOutAuthProviders();
+    clearLocalSessionAndFlow();
+  }, [clearLocalSessionAndFlow]);
 
   const value = useMemo<AppFlowContextValue>(
     () => ({
@@ -344,6 +373,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       blockHousehold,
       reportMember,
+      signOut,
+      deleteAccount,
       resetPrototypeFlow,
     }),
     [
@@ -365,6 +396,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       blockHousehold,
       reportMember,
+      signOut,
+      deleteAccount,
       resetPrototypeFlow,
     ],
   );

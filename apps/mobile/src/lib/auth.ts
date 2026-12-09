@@ -5,10 +5,12 @@ import {
 } from "@react-native-google-signin/google-signin";
 import {
   ActivateAccountResponseSchema,
+  DeleteAccountResponseSchema,
   OtpCodeSchema,
   UserStatusRowSchema,
   normalizePhoneE164,
   type ActivationStatus,
+  type AppleRevocationStatus,
 } from "@second-home/shared";
 import type { Session, User } from "@supabase/supabase-js";
 import * as AppleAuthentication from "expo-apple-authentication";
@@ -172,7 +174,10 @@ async function extractFunctionErrorMessage(error: unknown, fallback: string): Pr
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
       try {
-        const body = (await context.clone().json()) as { error?: unknown };
+        const body = (await context.clone().json()) as { message?: unknown; error?: unknown };
+        if (typeof body.message === "string" && body.message.trim().length > 0) {
+          return body.message;
+        }
         if (typeof body.error === "string" && body.error.trim().length > 0) {
           return body.error;
         }
@@ -268,4 +273,33 @@ export async function signOutAuthProviders(): Promise<void> {
     }
   }
   await GoogleSignin.signOut().catch(() => {});
+}
+
+export async function deleteCurrentAccount(): Promise<{
+  appleRevocation?: AppleRevocationStatus;
+}> {
+  const supabase = requireSupabase();
+  const { data: sessionData } = await supabase.auth.getSession();
+  const appleRefreshToken = sessionData.session?.provider_refresh_token ?? undefined;
+
+  const { data, error } = await supabase.functions.invoke("delete-account", {
+    method: "POST",
+    ...(appleRefreshToken ? { body: { appleRefreshToken } } : {}),
+  });
+
+  if (error) {
+    const message = await extractFunctionErrorMessage(
+      error,
+      "Unable to delete your account right now.",
+    );
+    throw new Error(message);
+  }
+
+  const parsed = DeleteAccountResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error("Unexpected response while deleting your account.");
+  }
+
+  await signOutAuthProviders();
+  return { appleRevocation: parsed.data.appleRevocation };
 }

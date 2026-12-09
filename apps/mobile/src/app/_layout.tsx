@@ -66,6 +66,17 @@ export default function RootLayout() {
                 sheetCornerRadius: 24,
               }}
             />
+            <Stack.Screen
+              name="account"
+              options={{
+                presentation: "formSheet",
+                headerShown: false,
+                sheetAllowedDetents: [0.65, 0.9],
+                sheetInitialDetentIndex: 0,
+                sheetGrabberVisible: true,
+                sheetCornerRadius: 24,
+              }}
+            />
           </Stack>
         </AppFlowProvider>
       </SafeAreaProvider>

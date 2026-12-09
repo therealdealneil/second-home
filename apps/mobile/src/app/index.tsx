@@ -398,6 +398,7 @@ export default function MapHomeScreen() {
               }
               onOpenFilters={() => router.push("/filters")}
               onToggleGhostMode={() => toggleGhostMode()}
+              onOpenAccount={() => router.push("/account")}
             />
           ) : null}
 
