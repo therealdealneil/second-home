@@ -62,7 +62,10 @@ export default function MapHomeScreen() {
 
   const lastOriginParamRef = useRef<string | null>(null);
   const lastHeartbeatFixRef = useRef<string | null>(null);
-  const [liveBlurredPreview, setLiveBlurredPreview] = useState<BlurredPreviewResult | null>(null);
+  const [liveBlurredPreview, setLiveBlurredPreview] = useState<{
+    key: string;
+    result: BlurredPreviewResult;
+  } | null>(null);
   const [isSubmittingPersonalization, setIsSubmittingPersonalization] = useState(false);
   const [personalizeError, setPersonalizeError] = useState<string | null>(null);
   const [cameraTarget, setCameraTarget] = useState<MapCameraTarget>({
@@ -125,44 +128,51 @@ export default function MapHomeScreen() {
     }, [dispatch, router, state.pendingIntent, state.phase]),
   );
 
+  const previewKey =
+    state.confirmedNeighborhood && state.selectedOrigin
+      ? `${state.confirmedNeighborhood.fuzzedCenter.lat}:${state.confirmedNeighborhood.fuzzedCenter.lng}:${state.selectedOrigin.id}`
+      : null;
+
   useEffect(() => {
     if (
       !state.confirmedNeighborhood ||
       !state.selectedOrigin ||
+      !previewKey ||
       state.phase !== "blurred_preview"
     ) {
       return;
     }
     let cancelled = false;
+    const requestKey = previewKey;
     void fetchLiveBlurredPreview({
       center: state.confirmedNeighborhood.fuzzedCenter,
       selectedOrigin: state.selectedOrigin,
     })
       .then((result) => {
         if (!cancelled) {
-          setLiveBlurredPreview(result);
+          setLiveBlurredPreview({ key: requestKey, result });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setLiveBlurredPreview(
-            (prev) =>
-              prev ?? {
-                scope: "exact_hometown",
-                fallbackTriggered: false,
-                activeRadiusMiles: 10,
-                recommendedZoom: 11.4,
-                households: [],
-                exactMatchCount: 0,
-                withinTwoMilesCount: 0,
-              },
-          );
+          setLiveBlurredPreview({
+            key: requestKey,
+            result: {
+              scope: "exact_hometown",
+              fallbackTriggered: false,
+              activeRadiusMiles: 10,
+              recommendedZoom: 11.4,
+              households: [],
+              exactMatchCount: 0,
+              withinTwoMilesCount: 0,
+            },
+          });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [state.confirmedNeighborhood, state.phase, state.selectedOrigin]);
+  }, [previewKey, state.confirmedNeighborhood, state.phase, state.selectedOrigin]);
 
   useEffect(() => {
     if (!state.isAuthenticated || !myHousehold || !location.rawGpsFix) {
@@ -176,7 +186,8 @@ export default function MapHomeScreen() {
     void sendLiveGpsHeartbeat(location.rawGpsFix).catch(() => undefined);
   }, [location.rawGpsFix, myHousehold, state.isAuthenticated]);
 
-  const blurredPreview = liveBlurredPreview;
+  const blurredPreview =
+    previewKey && liveBlurredPreview?.key === previewKey ? liveBlurredPreview.result : null;
 
   const discoveryMatches = useMemo(() => {
     if (state.phase !== "discovery" || !state.confirmedNeighborhood) {

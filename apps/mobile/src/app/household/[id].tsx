@@ -14,7 +14,7 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -53,10 +53,11 @@ export default function HouseholdDrawerSheet() {
     : undefined;
 
   const [composingMemberId, setComposingMemberId] = useState<string | null>(null);
+  const composingMemberIdRef = useRef<string | null>(null);
   const [icebreakerDraft, setIcebreakerDraft] = useState("");
   const [icebreakerError, setIcebreakerError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [busyMemberCounts, setBusyMemberCounts] = useState<Record<string, number>>({});
   const [whatsappFallbackNotice, setWhatsappFallbackNotice] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
@@ -95,9 +96,29 @@ export default function HouseholdDrawerSheet() {
       }) / METERS_PER_MILE
     : null;
 
+  function beginMemberBusy(memberId: string) {
+    setBusyMemberCounts((prev) => ({ ...prev, [memberId]: (prev[memberId] ?? 0) + 1 }));
+  }
+
+  function endMemberBusy(memberId: string) {
+    setBusyMemberCounts((prev) => {
+      const nextCount = (prev[memberId] ?? 0) - 1;
+      if (nextCount > 0) {
+        return { ...prev, [memberId]: nextCount };
+      }
+      const next = { ...prev };
+      delete next[memberId];
+      return next;
+    });
+  }
+
   function openComposer(member: PublicHouseholdMember) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setComposingMemberId((prev) => (prev === member.userId ? null : member.userId));
+    setComposingMemberId((prev) => {
+      const next = prev === member.userId ? null : member.userId;
+      composingMemberIdRef.current = next;
+      return next;
+    });
     setIcebreakerDraft("");
     setIcebreakerError(null);
   }
@@ -109,7 +130,7 @@ export default function HouseholdDrawerSheet() {
       setIcebreakerError(validated.error);
       return;
     }
-    setBusyMemberId(member.userId);
+    beginMemberBusy(member.userId);
     setIcebreakerError(null);
     setActionError(null);
     try {
@@ -119,12 +140,15 @@ export default function HouseholdDrawerSheet() {
         icebreakerText: validated.text,
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setComposingMemberId(null);
-      setIcebreakerDraft("");
+      if (composingMemberIdRef.current === member.userId) {
+        composingMemberIdRef.current = null;
+        setComposingMemberId(null);
+        setIcebreakerDraft("");
+      }
     } catch (err) {
       setIcebreakerError(err instanceof Error ? err.message : "Unable to send introduction.");
     } finally {
-      setBusyMemberId(null);
+      endMemberBusy(member.userId);
     }
   }
 
@@ -133,7 +157,7 @@ export default function HouseholdDrawerSheet() {
     connectionId: string,
     action: "accept" | "decline",
   ) {
-    setBusyMemberId(member.userId);
+    beginMemberBusy(member.userId);
     setActionError(null);
     try {
       await respondToConnectionRequest({
@@ -145,12 +169,12 @@ export default function HouseholdDrawerSheet() {
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Unable to update connection.");
     } finally {
-      setBusyMemberId(null);
+      endMemberBusy(member.userId);
     }
   }
 
   async function handleOpenWhatsapp(member: PublicHouseholdMember, connectionId: string) {
-    setBusyMemberId(member.userId);
+    beginMemberBusy(member.userId);
     setActionError(null);
     try {
       const url = await getWhatsappHandoffLink(connectionId);
@@ -166,12 +190,12 @@ export default function HouseholdDrawerSheet() {
         err instanceof Error ? err.message : "Unable to retrieve WhatsApp handoff link.",
       );
     } finally {
-      setBusyMemberId(null);
+      endMemberBusy(member.userId);
     }
   }
 
   async function handleVouch(memberId: string) {
-    setBusyMemberId(memberId);
+    beginMemberBusy(memberId);
     setActionError(null);
     try {
       await vouchMember(memberId);
@@ -179,12 +203,12 @@ export default function HouseholdDrawerSheet() {
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Unable to vouch right now.");
     } finally {
-      setBusyMemberId(null);
+      endMemberBusy(memberId);
     }
   }
 
   async function handleReport(memberId: string, reasonCode: ReportReasonCode) {
-    setBusyMemberId(memberId);
+    beginMemberBusy(memberId);
     setActionError(null);
     try {
       await reportMember(memberId, reasonCode);
@@ -193,7 +217,7 @@ export default function HouseholdDrawerSheet() {
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Unable to submit report.");
     } finally {
-      setBusyMemberId(null);
+      endMemberBusy(memberId);
     }
   }
 
@@ -289,7 +313,7 @@ export default function HouseholdDrawerSheet() {
           const icebreakerText = liveConn?.icebreakerText ?? mockConn?.icebreakerText ?? "";
           const isIncomingPending =
             liveConn?.direction === "incoming" && liveConn.status === "pending";
-          const isMemberBusy = busyMemberId === member.userId;
+          const isMemberBusy = (busyMemberCounts[member.userId] ?? 0) > 0;
           const hasVouched = state.vouchedUserIds.includes(member.userId);
           const hasReported = state.reportedUserIds.includes(member.userId);
           const displayVouchCount = member.vouchCount + (hasVouched ? 1 : 0);

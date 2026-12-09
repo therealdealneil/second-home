@@ -11,9 +11,9 @@ import { extractFunctionErrorMessage, requireSupabase } from "./auth";
  * Fetches a single-use 60-second challenge nonce from `GET /auth-challenge` and
  * binds it to a deterministic SHA-256 digest of the request payload.
  *
- * When a native App Attest / Play Integrity module is linked in a custom dev client
- * or EAS release build, its assertion token is attached; otherwise a development
- * token is sent for `ATTESTATION_MODE=dev_bypass` environments.
+ * Currently attaches the `client-attested:<nonce>` development token accepted by
+ * `ATTESTATION_MODE=dev_bypass` environments until native App Attest / Play
+ * Integrity modules are linked for production `ATTESTATION_MODE=enforce`.
  */
 export async function buildSignedAttestation(
   payloadWithoutAttestation: Record<string, unknown>,
