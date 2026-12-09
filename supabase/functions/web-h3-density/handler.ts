@@ -2,7 +2,7 @@ import { sha256Hex } from "../_shared/attestation.ts";
 import { errorResponse, handleCorsPreflight, jsonResponse } from "../_shared/http.ts";
 import {
   buildRateLimitHeaders,
-  extractClientIp,
+  extractTrustedWebClientIp,
   rateLimitExceededResponse,
 } from "../_shared/rateLimit.ts";
 import type { SlidingWindowResult, UpstashRedisClient } from "../_shared/redis.ts";
@@ -14,8 +14,9 @@ import {
 } from "../_shared/validation.ts";
 
 export type WebH3DensityDeps = {
-  db: Pick<EdgeDbAdapter, "getWebH3Density">;
+  db: Pick<EdgeDbAdapter, "getWebH3Density"> & Partial<Pick<EdgeDbAdapter, "getWebH3CellTotals">>;
   redis: Pick<UpstashRedisClient, "slidingWindowLimit">;
+  trustedProxySecret?: string;
   nowMs?: () => number;
 };
 
@@ -30,7 +31,7 @@ export function createWebH3DensityHandler(deps: WebH3DensityDeps) {
       return errorResponse(405, "method_not_allowed", "Method not allowed.");
     }
 
-    const clientIp = extractClientIp(req);
+    const clientIp = extractTrustedWebClientIp(req, deps.trustedProxySecret);
     const ipHash = await sha256Hex(clientIp);
     const nowMs = (deps.nowMs ?? Date.now)();
 
@@ -68,13 +69,23 @@ export function createWebH3DensityHandler(deps: WebH3DensityDeps) {
     }
 
     try {
-      const rows = await deps.db.getWebH3Density({ district: parsedQuery.data.district });
+      const district = parsedQuery.data.district;
+      const [rows, rawCellTotals] = await Promise.all([
+        deps.db.getWebH3Density({ district }),
+        !district && typeof deps.db.getWebH3CellTotals === "function"
+          ? deps.db.getWebH3CellTotals()
+          : Promise.resolve(undefined),
+      ]);
       // Defensive k-anonymity enforcement (>= 2 households per hex cell)
       const cells = rows.filter((row) => Number(row.household_count) >= 2);
+      const cell_totals = rawCellTotals
+        ? rawCellTotals.filter((row) => Number(row.household_count) >= 2)
+        : undefined;
       return jsonResponse(
         {
           cells,
           count: cells.length,
+          ...(cell_totals ? { cell_totals } : {}),
         },
         200,
         rateHeaders,

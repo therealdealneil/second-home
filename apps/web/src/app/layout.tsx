@@ -1,26 +1,42 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
-  title: "Second Home",
-  description: "Find neighbors from your Gujarat hometown in San Antonio.",
+  metadataBase: new URL("https://getsecondhome.com"),
+  title: {
+    default: "Second Home | Gujarat → Greater San Antonio Neighborhood Map",
+    template: "%s | Second Home",
+  },
+  description:
+    "Explore where families from your Gujarat hometown live across Greater San Antonio neighborhoods. Privacy-first, k-anonymous H3 neighborhood density map.",
+  keywords: [
+    "Second Home",
+    "Gujarati community San Antonio",
+    "Gujarat to San Antonio",
+    "Stone Oak Gujarati families",
+    "Medical Center San Antonio Gujarat",
+    "H3 neighborhood map",
+  ],
+  openGraph: {
+    type: "website",
+    url: "https://getsecondhome.com",
+    siteName: "Second Home",
+    title: "Second Home | Gujarat → Greater San Antonio Neighborhood Map",
+    description:
+      "See how many households from your Gujarat hometown live near Stone Oak, Medical Center, Alamo Ranch, and across Greater San Antonio.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Second Home | Gujarat → Greater San Antonio Neighborhood Map",
+    description:
+      "Privacy-first neighborhood discovery for the Gujarat → Greater San Antonio corridor.",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="en" className="h-full antialiased">
+      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">{children}</body>
     </html>
   );
 }

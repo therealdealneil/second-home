@@ -69,6 +69,11 @@ export type WebH3DensityRow = {
   household_count: number;
 };
 
+export type WebH3CellTotalRow = {
+  h3_index_res7: string;
+  household_count: number;
+};
+
 export type BlurredPreviewPin = {
   public_lat: number;
   public_lng: number;
@@ -171,6 +176,7 @@ export interface EdgeDbAdapter {
     },
   ): Promise<MatchingHouseholdRow[]>;
   getWebH3Density(options?: { district?: string }): Promise<WebH3DensityRow[]>;
+  getWebH3CellTotals(): Promise<WebH3CellTotalRow[]>;
   triggerPhoneChangeOtp(jwt: string, phoneE164: string): Promise<TriggerPhoneOtpResult>;
   getUserHometownPoint(userId: string): Promise<LatLng | null>;
   getUserTrustFlags(userId: string): Promise<UserTrustFlags>;
@@ -529,6 +535,23 @@ export function createEdgeDbAdapter(
 
       return Array.isArray(data)
         ? (data as WebH3DensityRow[]).filter((row) => Number(row.household_count) >= 2)
+        : [];
+    },
+
+    async getWebH3CellTotals(): Promise<WebH3CellTotalRow[]> {
+      const { data, error } = await client
+        .from("web_h3_cell_totals_view")
+        .select("h3_index_res7, household_count")
+        .gte("household_count", 2)
+        .order("household_count", { ascending: false })
+        .limit(1000);
+
+      if (error) {
+        throw new Error(`getWebH3CellTotals failed: ${error.code ?? "unknown"}`);
+      }
+
+      return Array.isArray(data)
+        ? (data as WebH3CellTotalRow[]).filter((row) => Number(row.household_count) >= 2)
         : [];
     },
 

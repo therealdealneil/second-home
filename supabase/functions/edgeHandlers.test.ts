@@ -460,6 +460,9 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
     async getWebH3Density() {
       return [];
     },
+    async getWebH3CellTotals() {
+      return [];
+    },
     async triggerPhoneChangeOtp() {
       return { ok: true };
     },
@@ -1931,6 +1934,105 @@ describe("web-h3-density handler (Step 3.2)", () => {
       (await failingHandler(new Request("https://edge.local/web-h3-density", { method: "GET" })))
         .status,
     ).toBe(503);
+  });
+
+  it("uses trusted web proxy visitor IP for rate limits and returns cell_totals only when unfiltered", async () => {
+    const redis = createInMemoryRedis(1_700_000_000_000);
+    const { db } = createInMemoryDb({});
+    const mockDb: EdgeDbAdapter = {
+      ...db,
+      async getWebH3Density(options) {
+        const rows = [
+          { h3_index_res7: "874880102ffffff", hometown_district: "Ahmedabad", household_count: 2 },
+          { h3_index_res7: "874880102ffffff", hometown_district: "Vadodara", household_count: 2 },
+        ];
+        return options?.district
+          ? rows.filter((r) => r.hometown_district === options.district)
+          : rows;
+      },
+      async getWebH3CellTotals() {
+        return [
+          { h3_index_res7: "874880102ffffff", household_count: 3 },
+          { h3_index_res7: "874880109ffffff", household_count: 1 }, // defensive strip
+        ];
+      },
+    };
+
+    const handler = createWebH3DensityHandler({
+      db: mockDb,
+      redis: redis.client,
+      trustedProxySecret: "web-proxy-secret",
+    });
+
+    // Exhaust visitor A's bucket via trusted proxy headers (server IP stays 10.0.0.5)
+    for (let i = 0; i < 10; i++) {
+      const res = await handler(
+        new Request("https://edge.local/web-h3-density", {
+          method: "GET",
+          headers: {
+            "cf-connecting-ip": "10.0.0.5",
+            "x-secondhome-proxy-secret": "web-proxy-secret",
+            "x-secondhome-client-ip": "203.0.113.10",
+          },
+        }),
+      );
+      expect(res.status).toBe(200);
+      if (i === 0) {
+        const body = (await res.json()) as {
+          cells: Array<{ household_count: number }>;
+          cell_totals?: Array<{ h3_index_res7: string; household_count: number }>;
+        };
+        expect(body.cell_totals).toEqual([
+          { h3_index_res7: "874880102ffffff", household_count: 3 },
+        ]);
+      }
+    }
+
+    // 11th request for visitor A -> 429
+    const blockedA = await handler(
+      new Request("https://edge.local/web-h3-density", {
+        method: "GET",
+        headers: {
+          "cf-connecting-ip": "10.0.0.5",
+          "x-secondhome-proxy-secret": "web-proxy-secret",
+          "x-secondhome-client-ip": "203.0.113.10",
+        },
+      }),
+    );
+    expect(blockedA.status).toBe(429);
+
+    // Visitor B behind the same web server IP still succeeds (independent bucket),
+    // and district-filtered responses omit cell_totals.
+    const visitorB = await handler(
+      new Request("https://edge.local/web-h3-density?district=Vadodara", {
+        method: "GET",
+        headers: {
+          "cf-connecting-ip": "10.0.0.5",
+          "x-secondhome-proxy-secret": "web-proxy-secret",
+          "x-secondhome-client-ip": "198.51.100.22",
+        },
+      }),
+    );
+    expect(visitorB.status).toBe(200);
+    const bodyB = (await visitorB.json()) as {
+      cells: Array<{ household_count: number }>;
+      cell_totals?: unknown;
+    };
+    expect(bodyB.cells).toHaveLength(1);
+    expect(bodyB.cell_totals).toBeUndefined();
+
+    // Untrusted caller spoofing x-secondhome-client-ip for visitor A is ignored and uses cf-connecting-ip
+    const spoofed = await handler(
+      new Request("https://edge.local/web-h3-density", {
+        method: "GET",
+        headers: {
+          "cf-connecting-ip": "198.51.100.99",
+          "x-secondhome-proxy-secret": "wrong-secret",
+          "x-secondhome-client-ip": "203.0.113.10",
+        },
+      }),
+    );
+    expect(spoofed.status).toBe(200);
   });
 });
 
