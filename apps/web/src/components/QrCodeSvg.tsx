@@ -14,8 +14,8 @@ export function QrCodeSvg({
   size = 200,
   label = "QR code to open Second Home on mobile",
 }: QrCodeSvgProps) {
-  const [dataUrl, setDataUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [generated, setGenerated] = useState<{ value: string; dataUrl: string } | null>(null);
+  const [failedValue, setFailedValue] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -30,12 +30,12 @@ export function QrCodeSvg({
     })
       .then((url) => {
         if (!active) return;
-        setDataUrl(url);
-        setFailed(false);
+        setGenerated({ value, dataUrl: url });
+        setFailedValue(null);
       })
       .catch(() => {
         if (!active) return;
-        setFailed(true);
+        setFailedValue(value);
       });
 
     return () => {
@@ -43,7 +43,7 @@ export function QrCodeSvg({
     };
   }, [size, value]);
 
-  if (failed) {
+  if (failedValue === value) {
     return (
       <div
         style={{ width: size, height: size }}
@@ -54,7 +54,7 @@ export function QrCodeSvg({
     );
   }
 
-  if (!dataUrl) {
+  if (!generated || generated.value !== value) {
     return (
       <div
         style={{ width: size, height: size }}
@@ -67,7 +67,7 @@ export function QrCodeSvg({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={dataUrl}
+      src={generated.dataUrl}
       width={size}
       height={size}
       alt={label}

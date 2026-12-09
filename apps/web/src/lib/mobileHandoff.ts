@@ -1,4 +1,5 @@
 import {
+  APP_URL_SCHEME,
   buildOriginDeepLinkUrl,
   DEFAULT_APP_ORIGIN,
   getGujaratLocationById,
@@ -67,5 +68,38 @@ export function parseStoreUrl(raw: string | undefined): string | null {
     return parsed.protocol === "https:" ? parsed.toString() : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Returns an app-launch URL that avoids iOS Safari same-domain Universal Link
+ * suppression: when the browser's current host matches the handoff URL's host,
+ * swaps between `getsecondhome.com` and `www.getsecondhome.com` (both associated
+ * in `apps/mobile/app.json`), or falls back to the custom `secondhome://` scheme
+ * for preview/localhost hosts.
+ */
+export function buildMobileAppLaunchUrl(handoffUrl: string, currentHostname?: string): string {
+  try {
+    const target = new URL(handoffUrl);
+    const normalizedCurrent = currentHostname?.trim().toLowerCase();
+    const targetHost = target.hostname.toLowerCase();
+
+    if (!normalizedCurrent || normalizedCurrent !== targetHost) {
+      return handoffUrl;
+    }
+
+    if (targetHost === "getsecondhome.com") {
+      target.hostname = "www.getsecondhome.com";
+      return target.toString();
+    }
+    if (targetHost === "www.getsecondhome.com") {
+      target.hostname = "getsecondhome.com";
+      return target.toString();
+    }
+
+    const cleanPath = target.pathname.replace(/^\/+/, "");
+    return `${APP_URL_SCHEME}://${cleanPath}${target.search}`;
+  } catch {
+    return handoffUrl;
   }
 }

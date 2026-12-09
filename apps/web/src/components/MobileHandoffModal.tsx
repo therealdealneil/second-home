@@ -3,6 +3,7 @@
 import type { GujaratLocation } from "@second-home/shared";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  buildMobileAppLaunchUrl,
   buildWebMobileHandoffUrl,
   detectMobilePlatform,
   parseStoreUrl,
@@ -18,14 +19,20 @@ type MobileHandoffModalProps = {
 
 export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHandoffModalProps) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [platform, setPlatform] = useState<MobilePlatform>("desktop");
+  const [currentHostname, setCurrentHostname] = useState<string | undefined>(undefined);
   const [showQrOnMobile, setShowQrOnMobile] = useState(false);
 
   const handoffUrl = useMemo(
     () => buildWebMobileHandoffUrl(selectedOrigin?.id ?? null, process.env.NEXT_PUBLIC_APP_ORIGIN),
     [selectedOrigin],
+  );
+  const appLaunchUrl = useMemo(
+    () => buildMobileAppLaunchUrl(handoffUrl, currentHostname),
+    [currentHostname, handoffUrl],
   );
 
   const iosStoreUrl = parseStoreUrl(process.env.NEXT_PUBLIC_IOS_APP_STORE_URL);
@@ -35,19 +42,51 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
     if (typeof navigator !== "undefined") {
       queueMicrotask(() => setPlatform(detectMobilePlatform(navigator.userAgent)));
     }
+    if (typeof window !== "undefined") {
+      queueMicrotask(() => setCurrentHostname(window.location.hostname));
+    }
   }, []);
 
   useEffect(() => {
     if (!isOpen) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeBtnRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) {
+        return;
+      }
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus();
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) {
@@ -78,7 +117,10 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
         }
       }}
     >
-      <div className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">
@@ -113,7 +155,7 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
         {isMobile ? (
           <div className="space-y-3">
             <a
-              href={handoffUrl}
+              href={appLaunchUrl}
               className="block w-full rounded-xl bg-orange-600 px-4 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
             >
               Open in Second Home App

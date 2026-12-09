@@ -1,6 +1,7 @@
 import { DEFAULT_APP_ORIGIN } from "@second-home/shared";
 import { describe, expect, it } from "vitest";
 import {
+  buildMobileAppLaunchUrl,
   buildWebMobileHandoffUrl,
   detectMobilePlatform,
   parseStoreUrl,
@@ -44,5 +45,32 @@ describe("mobileHandoff helpers", () => {
     expect(parseStoreUrl("http://apps.apple.com/app/id123456")).toBeNull();
     expect(parseStoreUrl("javascript:alert(1)")).toBeNull();
     expect(parseStoreUrl("")).toBeNull();
+  });
+
+  it("avoids same-domain Universal Link suppression when building app launch URLs", () => {
+    expect(
+      buildMobileAppLaunchUrl(
+        "https://getsecondhome.com/?origin_id=vadodara-alkapuri",
+        "getsecondhome.com",
+      ),
+    ).toBe("https://www.getsecondhome.com/?origin_id=vadodara-alkapuri");
+
+    expect(
+      buildMobileAppLaunchUrl(
+        "https://www.getsecondhome.com/join-household?code=mockinv0001",
+        "www.getsecondhome.com",
+      ),
+    ).toBe("https://getsecondhome.com/join-household?code=mockinv0001");
+
+    expect(
+      buildMobileAppLaunchUrl(
+        "https://preview.example.com/?origin_id=surat-vesu",
+        "preview.example.com",
+      ),
+    ).toBe("secondhome://?origin_id=surat-vesu");
+
+    expect(
+      buildMobileAppLaunchUrl("https://getsecondhome.com/?origin_id=surat-vesu", "localhost"),
+    ).toBe("https://getsecondhome.com/?origin_id=surat-vesu");
   });
 });

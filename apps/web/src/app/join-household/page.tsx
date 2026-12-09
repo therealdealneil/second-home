@@ -3,15 +3,23 @@
 import { buildHouseholdInviteUrl, parseInviteCodeParam } from "@second-home/shared";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
-import { resolveAppOrigin } from "@/lib/mobileHandoff";
+import { buildMobileAppLaunchUrl, resolveAppOrigin } from "@/lib/mobileHandoff";
 
 function JoinHouseholdHandoffContent() {
   const searchParams = useSearchParams();
+  const [currentHostname, setCurrentHostname] = useState<string | undefined>(undefined);
   const validCode = parseInviteCodeParam(searchParams.get("code"));
   const appOrigin = resolveAppOrigin(process.env.NEXT_PUBLIC_APP_ORIGIN);
   const inviteUrl = validCode ? buildHouseholdInviteUrl(validCode, appOrigin) : null;
+  const appLaunchUrl = inviteUrl ? buildMobileAppLaunchUrl(inviteUrl, currentHostname) : null;
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      queueMicrotask(() => setCurrentHostname(window.location.hostname));
+    }
+  }, []);
 
   return (
     <div className="w-full max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -36,7 +44,7 @@ function JoinHouseholdHandoffContent() {
           </div>
 
           <a
-            href={inviteUrl}
+            href={appLaunchUrl ?? inviteUrl}
             className="block w-full rounded-xl bg-orange-600 px-4 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
           >
             Open Invite in Mobile App
