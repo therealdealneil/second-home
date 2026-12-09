@@ -178,9 +178,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         isVerifiedLocal: household.is_verified_local,
         whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
       });
-      if (profile.status === "paused") {
-        dispatch({ type: "TOGGLE_GHOST_MODE", enabled: true });
-      }
+      dispatch({
+        type: "TOGGLE_GHOST_MODE",
+        enabled: profile.status === "paused",
+      });
     } else if (profileResult.status === "fulfilled") {
       setMyHousehold(null);
     }
@@ -207,6 +208,9 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       setHasResolvedSession(true);
       currentUserIdRef.current = session?.user?.id ?? null;
       if (!session?.user) {
+        discoveryRequestGenRef.current += 1;
+        setIsLoadingDiscovery(false);
+        setDiscoveryError(null);
         setScopedAccountStatus(null);
         setMyHousehold(null);
         setLiveHouseholds([]);
@@ -431,16 +435,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         if (!state.selectedOrigin) {
           throw new Error("Select your Gujarat hometown before continuing.");
         }
-        const gpsSource =
-          options?.gps ??
-          (state.confirmedNeighborhood
-            ? {
-                lat: state.confirmedNeighborhood.fuzzedCenter.lat,
-                lng: state.confirmedNeighborhood.fuzzedCenter.lng,
-                accuracyMeters: 25,
-                mocked: false,
-              }
-            : null);
+        const gpsSource = options?.gps ?? null;
         if (!gpsSource) {
           throw new Error("Confirm your San Antonio neighborhood GPS before continuing.");
         }
@@ -457,6 +452,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             interests: effectiveDraft.interests,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
+          authSyncGenerationRef.current += 1;
+          if (currentUserIdRef.current !== userId) {
+            return;
+          }
           setMyHousehold({
             householdId: joined.householdId,
             inviteCode: null,
@@ -476,6 +475,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             interests: effectiveDraft.interests,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
+          authSyncGenerationRef.current += 1;
+          if (currentUserIdRef.current !== userId) {
+            return;
+          }
           setMyHousehold({
             householdId: created.householdId,
             inviteCode: created.inviteCode,
@@ -493,7 +496,6 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     [
       accountStatus,
       authSession,
-      state.confirmedNeighborhood,
       state.pendingInviteCode,
       state.personalization,
       state.selectedOrigin,
@@ -532,29 +534,35 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const sendConnectionRequest = useCallback(
     async (params: { userId: string; householdId: string; icebreakerText: string }) => {
-      const created = await sendLiveConnectionRequest({
-        recipientId: params.userId,
-        icebreakerText: params.icebreakerText,
-      });
+      let timestamp = new Date().toISOString();
+      if (getSupabaseClient() && authSession?.user?.id) {
+        const created = await sendLiveConnectionRequest({
+          recipientId: params.userId,
+          icebreakerText: params.icebreakerText,
+        });
+        timestamp = created.createdAt;
+      }
       trackedDispatch({
         type: "SEND_CONNECTION_REQUEST",
         ...params,
-        timestamp: created.createdAt,
+        timestamp,
       });
-      await refreshLiveConnections();
+      await refreshLiveConnections().catch(() => undefined);
     },
-    [refreshLiveConnections, trackedDispatch],
+    [authSession?.user?.id, refreshLiveConnections, trackedDispatch],
   );
 
   const respondToConnectionRequest = useCallback(
     async (params: { connectionId: string; userId: string; action: "accept" | "decline" }) => {
-      await respondToLiveConnectionRequest({
-        connectionId: params.connectionId,
-        action: params.action,
-      });
-      await refreshLiveConnections();
+      if (getSupabaseClient() && authSession?.user?.id) {
+        await respondToLiveConnectionRequest({
+          connectionId: params.connectionId,
+          action: params.action,
+        });
+      }
+      await refreshLiveConnections().catch(() => undefined);
     },
-    [refreshLiveConnections],
+    [authSession?.user?.id, refreshLiveConnections],
   );
 
   const getWhatsappHandoffLink = useCallback(async (connectionId: string) => {
@@ -563,18 +571,19 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const vouchMember = useCallback(
     async (userId: string) => {
-      await vouchLiveUser(userId);
+      if (getSupabaseClient() && authSession?.user?.id) {
+        await vouchLiveUser(userId);
+      }
       trackedDispatch({ type: "VOUCH_MEMBER", userId });
-      await refreshLiveDiscovery();
+      await refreshLiveDiscovery().catch(() => undefined);
     },
-    [refreshLiveDiscovery, trackedDispatch],
+    [authSession?.user?.id, refreshLiveDiscovery, trackedDispatch],
   );
 
   const blockHousehold = useCallback(
     async (params: { householdId: string; memberUserIds: readonly string[] }) => {
-      const targetUserId = params.memberUserIds[0];
-      if (targetUserId && getSupabaseClient() && authSession?.user?.id) {
-        await blockLiveUser(targetUserId);
+      if (getSupabaseClient() && authSession?.user?.id && params.memberUserIds.length > 0) {
+        await Promise.all(params.memberUserIds.map((userId) => blockLiveUser(userId)));
       }
       trackedDispatch({
         type: "BLOCK_HOUSEHOLD",
@@ -582,7 +591,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         timestamp: new Date().toISOString(),
       });
       setLiveHouseholds((prev) => prev.filter((h) => h.householdId !== params.householdId));
-      await refreshLiveConnections();
+      await refreshLiveConnections().catch(() => undefined);
     },
     [authSession?.user?.id, refreshLiveConnections, trackedDispatch],
   );
@@ -601,6 +610,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     authSyncGenerationRef.current += 1;
     discoveryRequestGenRef.current += 1;
     currentUserIdRef.current = null;
+    setIsLoadingDiscovery(false);
+    setDiscoveryError(null);
     setCanPersist(true);
     setAuthSession(null);
     setScopedAccountStatus(null);

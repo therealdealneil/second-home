@@ -199,13 +199,16 @@ export async function fetchCurrentUserProfileAndHousehold(
     .eq("id", userId)
     .maybeSingle();
 
-  if (userErr || !userRow) {
+  if (userErr) {
+    throw new Error(userErr.message);
+  }
+  if (!userRow) {
     return null;
   }
 
   const parsedUser = SafeUserProfileRowSchema.safeParse(userRow);
   if (!parsedUser.success) {
-    return null;
+    throw new Error("Invalid user profile payload.");
   }
 
   // Explicit safe column list — never select("*"), exact_current_geog, or invite_code.
@@ -215,18 +218,24 @@ export async function fetchCurrentUserProfileAndHousehold(
     .eq("id", parsedUser.data.household_id)
     .maybeSingle();
 
-  if (hhErr || !householdRow) {
+  if (hhErr) {
+    throw new Error(hhErr.message);
+  }
+  if (!householdRow) {
     return null;
   }
 
   const parsedHousehold = SafeHouseholdRowSchema.safeParse(householdRow);
   if (!parsedHousehold.success) {
-    return null;
+    throw new Error("Invalid household payload.");
   }
 
   let inviteCode: string | null = null;
   if (parsedUser.data.is_household_admin) {
-    const { data: rpcCode } = await supabase.rpc("get_my_household_invite_code");
+    const { data: rpcCode, error: inviteErr } = await supabase.rpc("get_my_household_invite_code");
+    if (inviteErr) {
+      throw new Error(inviteErr.message);
+    }
     if (typeof rpcCode === "string" && rpcCode.length > 0) {
       inviteCode = rpcCode;
     }

@@ -20,7 +20,7 @@ export default function IncomingRequestsSheet() {
     refreshLiveConnections,
   } = useAppFlow();
 
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyCounts, setBusyCounts] = useState<Record<string, number>>({});
   const [recentlyAcceptedIds, setRecentlyAcceptedIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -36,8 +36,24 @@ export default function IncomingRequestsSheet() {
     .map((userId) => liveConnectionsByUserId[userId])
     .filter((conn): conn is LiveConnectionRecord => conn?.status === "accepted");
 
+  function beginBusy(connectionId: string) {
+    setBusyCounts((prev) => ({ ...prev, [connectionId]: (prev[connectionId] ?? 0) + 1 }));
+  }
+
+  function endBusy(connectionId: string) {
+    setBusyCounts((prev) => {
+      const nextCount = (prev[connectionId] ?? 0) - 1;
+      if (nextCount > 0) {
+        return { ...prev, [connectionId]: nextCount };
+      }
+      const next = { ...prev };
+      delete next[connectionId];
+      return next;
+    });
+  }
+
   async function handleRespond(req: LiveConnectionRecord, action: "accept" | "decline") {
-    setBusyId(req.connectionId);
+    beginBusy(req.connectionId);
     setErrorMessage(null);
     try {
       await respondToConnectionRequest({
@@ -54,12 +70,12 @@ export default function IncomingRequestsSheet() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Unable to update request.");
     } finally {
-      setBusyId(null);
+      endBusy(req.connectionId);
     }
   }
 
   async function handleOpenWhatsapp(conn: LiveConnectionRecord) {
-    setBusyId(conn.connectionId);
+    beginBusy(conn.connectionId);
     setErrorMessage(null);
     try {
       const url = await getWhatsappHandoffLink(conn.connectionId);
@@ -72,7 +88,7 @@ export default function IncomingRequestsSheet() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Unable to open WhatsApp handoff.");
     } finally {
-      setBusyId(null);
+      endBusy(conn.connectionId);
     }
   }
 
@@ -109,10 +125,10 @@ export default function IncomingRequestsSheet() {
           <Text style={styles.acceptedSub}>From {conn.counterpartHometownName}</Text>
           <Pressable
             style={styles.whatsappBtn}
-            disabled={busyId === conn.connectionId}
+            disabled={(busyCounts[conn.connectionId] ?? 0) > 0}
             onPress={() => void handleOpenWhatsapp(conn)}
           >
-            {busyId === conn.connectionId ? (
+            {(busyCounts[conn.connectionId] ?? 0) > 0 ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
               <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
@@ -135,7 +151,7 @@ export default function IncomingRequestsSheet() {
         </View>
       ) : (
         incomingPendingRequests.map((req) => {
-          const isBusy = busyId === req.connectionId;
+          const isBusy = (busyCounts[req.connectionId] ?? 0) > 0;
           return (
             <View key={req.connectionId} style={styles.requestCard}>
               <View style={styles.cardHeader}>
