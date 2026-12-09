@@ -21,7 +21,12 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   const [platform, setPlatform] = useState<MobilePlatform>("desktop");
   const [currentHostname, setCurrentHostname] = useState<string | undefined>(undefined);
   const [showQrOnMobile, setShowQrOnMobile] = useState(false);
@@ -55,7 +60,7 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !dialogRef.current) {
@@ -87,7 +92,7 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
       window.removeEventListener("keydown", handleKeyDown);
       previouslyFocused?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
@@ -119,7 +124,7 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
     >
       <div
         ref={dialogRef}
-        className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -184,6 +189,12 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
               Scan with your iPhone or Android camera to launch the app with your hometown
               pre-selected.
             </p>
+            <a
+              href={appLaunchUrl}
+              className="block w-full rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-center text-xs font-semibold text-orange-800 hover:bg-orange-100"
+            >
+              Open in Second Home App
+            </a>
           </div>
         )}
 
