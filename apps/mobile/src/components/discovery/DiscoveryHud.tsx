@@ -17,6 +17,7 @@ type DiscoveryTopControlsProps = {
   onToggleOriginMode: () => void;
   onOpenFilters: () => void;
   onToggleGhostMode: () => void;
+  onOpenAccount: () => void;
 };
 
 export function DiscoveryTopControls({
@@ -26,6 +27,7 @@ export function DiscoveryTopControls({
   onToggleOriginMode,
   onOpenFilters,
   onToggleGhostMode,
+  onOpenAccount,
 }: DiscoveryTopControlsProps) {
   const activeFilterCount = filters.ageBrackets.length + filters.lifeStages.length;
 
@@ -85,6 +87,19 @@ export function DiscoveryTopControls({
         <Text style={[styles.filterPillText, isGhostMode && styles.ghostPillText]}>
           {isGhostMode ? "Ghost Mode On" : "Visible"}
         </Text>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Account settings"
+        style={styles.filterPill}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onOpenAccount();
+        }}
+      >
+        <Ionicons name="person-circle-outline" size={16} color="#0F172A" />
+        <Text style={styles.filterPillText}>Account</Text>
       </Pressable>
     </ScrollView>
   );

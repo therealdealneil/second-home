@@ -1,0 +1,348 @@
+import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { Redirect, useRouter } from "expo-router";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { dismissOrReturnHome } from "@/lib/navigation";
+import { useAppFlow } from "@/state/AppFlowContext";
+
+function confirmDialog(
+  title: string,
+  message: string,
+  confirmLabel: string,
+  onConfirm: () => void,
+) {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) {
+      onConfirm();
+    }
+    return;
+  }
+
+  Alert.alert(title, message, [
+    { text: "Cancel", style: "cancel" },
+    {
+      text: confirmLabel,
+      style: "destructive",
+      onPress: onConfirm,
+    },
+  ]);
+}
+
+export default function AccountSheet() {
+  const router = useRouter();
+  const { state, isHydrated, authSession, accountStatus, signOut, deleteAccount } = useAppFlow();
+  const [busyAction, setBusyAction] = useState<"sign_out" | "delete" | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  if (!isHydrated) {
+    return null;
+  }
+
+  if (!state.isAuthenticated) {
+    return <Redirect href="/" />;
+  }
+
+  const isBusy = busyAction !== null;
+  const isPhoneVerified = Boolean(authSession?.user?.phone_confirmed_at);
+
+  const statusLabel =
+    state.isGhostMode || accountStatus === "paused"
+      ? "Ghost Mode (Pin Paused)"
+      : accountStatus === "pending_household"
+        ? "Pending Household Setup"
+        : "Active";
+
+  async function runSignOut() {
+    setErrorMessage(null);
+    setBusyAction("sign_out");
+    try {
+      await signOut();
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace("/");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to sign out right now.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function runDeleteAccount() {
+    setErrorMessage(null);
+    setBusyAction("delete");
+    try {
+      await deleteAccount();
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      router.replace("/");
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Unable to delete your account right now.",
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      <Text style={styles.eyebrow}>ACCOUNT &amp; PRIVACY</Text>
+      <Text style={styles.title}>Your Account</Text>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Status</Text>
+          <View style={styles.statusPill}>
+            <Text style={styles.statusPillText}>{statusLabel}</Text>
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>WhatsApp Phone</Text>
+          <View style={styles.verifiedRow}>
+            <Ionicons
+              name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
+              size={15}
+              color={isPhoneVerified ? "#0F766E" : "#B45309"}
+            />
+            <Text style={styles.rowValue}>
+              {isPhoneVerified ? "Verified (private)" : "Pending verification"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>San Antonio Area</Text>
+          <Text style={styles.rowValue}>
+            {state.confirmedNeighborhood?.label ?? "Not confirmed"}
+          </Text>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Gujarat Origin</Text>
+          <Text style={styles.rowValue}>{state.selectedOrigin?.displayName ?? "Not selected"}</Text>
+        </View>
+      </View>
+
+      {errorMessage ? (
+        <View style={styles.errorBanner}>
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      <Pressable
+        accessibilityRole="button"
+        style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
+        disabled={isBusy}
+        onPress={() =>
+          confirmDialog(
+            "Sign out?",
+            "You can sign back in anytime with Apple or Google.",
+            "Sign Out",
+            () => void runSignOut(),
+          )
+        }
+      >
+        {busyAction === "sign_out" ? (
+          <ActivityIndicator size="small" color="#0F172A" />
+        ) : (
+          <Ionicons name="log-out-outline" size={18} color="#0F172A" />
+        )}
+        <Text style={styles.signOutButtonText}>Sign Out</Text>
+      </Pressable>
+
+      <View style={styles.dangerCard}>
+        <Text style={styles.dangerTitle}>Danger Zone</Text>
+        <Text style={styles.dangerBody}>
+          Permanently deletes your account, connections, and household pin if no other family
+          members remain. This cannot be undone.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() =>
+            confirmDialog(
+              "Delete account permanently?",
+              "Permanently deletes your account, connections, and household pin if no other family members remain. This cannot be undone.",
+              "Delete Account",
+              () => void runDeleteAccount(),
+            )
+          }
+        >
+          {busyAction === "delete" ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="trash-outline" size={17} color="#FFFFFF" />
+          )}
+          <Text style={styles.deleteButtonText}>Delete Account</Text>
+        </Pressable>
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        style={styles.closeButton}
+        disabled={isBusy}
+        onPress={() => dismissOrReturnHome(router)}
+      >
+        <Text style={styles.closeButtonText}>Close</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  scrollContent: {
+    padding: 24,
+    paddingBottom: 36,
+    gap: 14,
+  },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    color: "#0F766E",
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  card: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  rowLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  rowValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  verifiedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  statusPill: {
+    backgroundColor: "#CCFBF1",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  statusPillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#115E59",
+  },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  signOutButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#F1F5F9",
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  signOutButtonText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  dangerCard: {
+    backgroundColor: "#FEF2F2",
+    borderRadius: 16,
+    padding: 16,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  dangerTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#991B1B",
+  },
+  dangerBody: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#7F1D1D",
+  },
+  deleteButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#B91C1C",
+    paddingVertical: 13,
+    borderRadius: 12,
+  },
+  deleteButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  closeButton: {
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  closeButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+});

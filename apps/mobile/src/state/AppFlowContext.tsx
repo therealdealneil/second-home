@@ -27,7 +27,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { fetchCurrentAccountStatus, signOutAuthProviders, type ActivationStatus } from "@/lib/auth";
+import {
+  deleteCurrentAccount,
+  fetchCurrentAccountStatus,
+  signOutAuthProviders,
+  type ActivationStatus,
+} from "@/lib/auth";
 import { getSupabaseClient } from "@/lib/supabase";
 
 const STORAGE_KEY = "second_home.app_flow.v1";
@@ -60,6 +65,8 @@ type AppFlowContextValue = {
   vouchMember: (userId: string) => void;
   blockHousehold: (params: { householdId: string; memberUserIds: readonly string[] }) => void;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => void;
+  signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   resetPrototypeFlow: () => void;
 };
 
@@ -313,16 +320,30 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     [trackedDispatch],
   );
 
-  const resetPrototypeFlow = useCallback(() => {
+  const clearLocalSessionAndFlow = useCallback(() => {
     authSyncGenerationRef.current += 1;
     currentUserIdRef.current = null;
     setCanPersist(true);
     setAuthSession(null);
     setScopedAccountStatus(null);
-    void signOutAuthProviders();
     trackedDispatch({ type: "RESET_FLOW" });
     void AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
   }, [trackedDispatch]);
+
+  const signOut = useCallback(async () => {
+    await signOutAuthProviders();
+    clearLocalSessionAndFlow();
+  }, [clearLocalSessionAndFlow]);
+
+  const deleteAccount = useCallback(async () => {
+    await deleteCurrentAccount();
+    clearLocalSessionAndFlow();
+  }, [clearLocalSessionAndFlow]);
+
+  const resetPrototypeFlow = useCallback(() => {
+    void signOutAuthProviders();
+    clearLocalSessionAndFlow();
+  }, [clearLocalSessionAndFlow]);
 
   const value = useMemo<AppFlowContextValue>(
     () => ({
@@ -344,6 +365,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       blockHousehold,
       reportMember,
+      signOut,
+      deleteAccount,
       resetPrototypeFlow,
     }),
     [
@@ -365,6 +388,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       blockHousehold,
       reportMember,
+      signOut,
+      deleteAccount,
       resetPrototypeFlow,
     ],
   );

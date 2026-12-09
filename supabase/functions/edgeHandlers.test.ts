@@ -13,6 +13,7 @@ import { canonicalizeAttestationPayload } from "./_shared/validation.ts";
 import { createAuthChallengeHandler } from "./auth-challenge/handler.ts";
 import { createBlurredPreviewHandler } from "./blurred-preview/handler.ts";
 import { createCreateHouseholdHandler } from "./create-household/handler.ts";
+import { createDeleteAccountHandler } from "./delete-account/handler.ts";
 import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
@@ -2741,5 +2742,93 @@ describe("Step 3.3 Edge Function handlers", () => {
       }),
     );
     expect(limitedRes.status).toBe(429);
+  });
+});
+
+describe("delete-account handler", () => {
+  it("rejects unauthenticated requests with 401", async () => {
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => null,
+      getUserHouseholdRole: async () => null,
+      deleteAuthUser: async () => {},
+      listRemainingHouseholdMembers: async () => [],
+      deleteHousehold: async () => {},
+      promoteHouseholdAdmin: async () => {},
+    });
+
+    const missingAuth = await handler(
+      new Request("https://edge.local/delete-account", { method: "POST" }),
+    );
+    expect(missingAuth.status).toBe(401);
+
+    const invalidAuth = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer bad-jwt" },
+      }),
+    );
+    expect(invalidAuth.status).toBe(401);
+  });
+
+  it("deletes orphaned household when last member deletes account", async () => {
+    const deletedUsers: string[] = [];
+    const deletedHouseholds: string[] = [];
+    const promoted: Array<{ userId: string; householdId: string }> = [];
+
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1" }),
+      getUserHouseholdRole: async () => ({ householdId: "hh-1", isHouseholdAdmin: true }),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+      listRemainingHouseholdMembers: async () => [],
+      deleteHousehold: async (hhId) => {
+        deletedHouseholds.push(hhId);
+      },
+      promoteHouseholdAdmin: async (userId, householdId) => {
+        promoted.push({ userId, householdId });
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true });
+    expect(deletedUsers).toEqual(["user-1"]);
+    expect(deletedHouseholds).toEqual(["hh-1"]);
+    expect(promoted).toEqual([]);
+  });
+
+  it("promotes earliest remaining member when household admin deletes account", async () => {
+    const deletedHouseholds: string[] = [];
+    const promoted: Array<{ userId: string; householdId: string }> = [];
+
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1" }),
+      getUserHouseholdRole: async () => ({ householdId: "hh-1", isHouseholdAdmin: true }),
+      deleteAuthUser: async () => {},
+      listRemainingHouseholdMembers: async () => [{ id: "user-2" }],
+      deleteHousehold: async (hhId) => {
+        deletedHouseholds.push(hhId);
+      },
+      promoteHouseholdAdmin: async (userId, householdId) => {
+        promoted.push({ userId, householdId });
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true });
+    expect(deletedHouseholds).toEqual([]);
+    expect(promoted).toEqual([{ userId: "user-2", householdId: "hh-1" }]);
   });
 });

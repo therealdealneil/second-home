@@ -64,6 +64,11 @@ export const ActivateAccountResponseSchema = z.object({
 });
 export type ActivateAccountResponse = z.infer<typeof ActivateAccountResponseSchema>;
 
+export const DeleteAccountResponseSchema = z.object({
+  deleted: z.literal(true),
+});
+export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>;
+
 export const UserStatusRowSchema = z.object({
   id: z.string().uuid(),
   status: AccountStatusSchema,

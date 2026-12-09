@@ -5,6 +5,7 @@ import {
 } from "@react-native-google-signin/google-signin";
 import {
   ActivateAccountResponseSchema,
+  DeleteAccountResponseSchema,
   OtpCodeSchema,
   UserStatusRowSchema,
   normalizePhoneE164,
@@ -172,7 +173,10 @@ async function extractFunctionErrorMessage(error: unknown, fallback: string): Pr
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
       try {
-        const body = (await context.clone().json()) as { error?: unknown };
+        const body = (await context.clone().json()) as { message?: unknown; error?: unknown };
+        if (typeof body.message === "string" && body.message.trim().length > 0) {
+          return body.message;
+        }
         if (typeof body.error === "string" && body.error.trim().length > 0) {
           return body.error;
         }
@@ -268,4 +272,26 @@ export async function signOutAuthProviders(): Promise<void> {
     }
   }
   await GoogleSignin.signOut().catch(() => {});
+}
+
+export async function deleteCurrentAccount(): Promise<void> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.functions.invoke("delete-account", {
+    method: "POST",
+  });
+
+  if (error) {
+    const message = await extractFunctionErrorMessage(
+      error,
+      "Unable to delete your account right now.",
+    );
+    throw new Error(message);
+  }
+
+  const parsed = DeleteAccountResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error("Unexpected response while deleting your account.");
+  }
+
+  await signOutAuthProviders();
 }

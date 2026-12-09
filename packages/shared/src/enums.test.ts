@@ -6,6 +6,7 @@ import {
   AgeBracketSchema,
   CONNECTION_STATUSES,
   ConnectionStatusSchema,
+  DeleteAccountResponseSchema,
   H3_RESOLUTION,
   LIFE_STAGES,
   LifeStageSchema,
@@ -89,5 +90,11 @@ describe("phone & OTP validation", () => {
     expect(isPermittedAccountStatus("quarantined")).toBe(false);
     expect(isPermittedAccountStatus("suspended")).toBe(false);
     expect(isPermittedAccountStatus(null)).toBe(false);
+  });
+
+  it("validates DeleteAccountResponseSchema", () => {
+    expect(DeleteAccountResponseSchema.safeParse({ deleted: true }).success).toBe(true);
+    expect(DeleteAccountResponseSchema.safeParse({ deleted: false }).success).toBe(false);
+    expect(DeleteAccountResponseSchema.safeParse({}).success).toBe(false);
   });
 });
