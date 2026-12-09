@@ -2865,6 +2865,34 @@ describe("delete-account handler", () => {
     expect(deletedUsers).toEqual(["user-1"]);
   });
 
+  it("treats an empty ReadableStream body without Content-Length: 0 as no payload", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const emptyStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+        body: emptyStream,
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
+
   it("returns 500 if deleteAuthUser fails", async () => {
     const handler = createDeleteAccountHandler({
       getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),

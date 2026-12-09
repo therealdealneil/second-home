@@ -50,16 +50,18 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
     const contentLength = req.headers.get("content-length");
     const hasBody = Boolean(req.body) && contentLength !== "0";
     if (hasBody) {
-      const bodyResult = await parseJsonBody(req);
+      const bodyResult = await parseJsonBody(req, 65_536, { allowEmpty: true });
       if (!bodyResult.ok) {
         return bodyResult.response;
       }
-      const parsed = DeleteAccountRequestSchema.safeParse(bodyResult.data);
-      if (!parsed.success) {
-        return errorResponse(400, "invalid_request", "Invalid account deletion payload.");
+      if (bodyResult.data !== undefined) {
+        const parsed = DeleteAccountRequestSchema.safeParse(bodyResult.data);
+        if (!parsed.success) {
+          return errorResponse(400, "invalid_request", "Invalid account deletion payload.");
+        }
+        appleRefreshToken = parsed.data.appleRefreshToken;
+        appleAuthorizationCode = parsed.data.appleAuthorizationCode;
       }
-      appleRefreshToken = parsed.data.appleRefreshToken;
-      appleAuthorizationCode = parsed.data.appleAuthorizationCode;
     }
 
     let appleRevocation: AppleRevocationOutcome = "not_applicable";

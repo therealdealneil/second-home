@@ -57,11 +57,17 @@ export default function AccountSheet() {
 
   const statusLabel = !isPhoneVerified
     ? "Phone Verification Pending"
-    : state.isGhostMode || accountStatus === "paused"
-      ? "Ghost Mode (Pin Paused)"
-      : accountStatus === "pending_household"
-        ? "Pending Household Setup"
-        : "Active";
+    : accountStatus === "suspended"
+      ? "Account Blocked (Suspended)"
+      : accountStatus === "quarantined"
+        ? "Account Blocked (Under Review)"
+        : state.isGhostMode || accountStatus === "paused"
+          ? "Ghost Mode (Pin Paused)"
+          : accountStatus === "pending_household"
+            ? "Pending Household Setup"
+            : accountStatus === "active"
+              ? "Active"
+              : "Status Unresolved";
 
   async function runSignOut() {
     setErrorMessage(null);

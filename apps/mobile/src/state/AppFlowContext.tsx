@@ -332,13 +332,19 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   }, [trackedDispatch]);
 
   const signOut = useCallback(async () => {
+    const startingGeneration = authSyncGenerationRef.current;
     await signOutAuthProviders();
-    clearLocalSessionAndFlow();
+    if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
+      clearLocalSessionAndFlow();
+    }
   }, [clearLocalSessionAndFlow]);
 
   const deleteAccount = useCallback(async () => {
+    const startingGeneration = authSyncGenerationRef.current;
     const result = await deleteCurrentAccount();
-    clearLocalSessionAndFlow();
+    if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
+      clearLocalSessionAndFlow();
+    }
     return result;
   }, [clearLocalSessionAndFlow]);
 
