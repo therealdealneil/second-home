@@ -232,12 +232,15 @@ export async function fetchCurrentUserProfileAndHousehold(
 
   let inviteCode: string | null = null;
   if (parsedUser.data.is_household_admin) {
-    const { data: rpcCode, error: inviteErr } = await supabase.rpc("get_my_household_invite_code");
-    if (inviteErr) {
-      throw new Error(inviteErr.message);
-    }
-    if (typeof rpcCode === "string" && rpcCode.length > 0) {
-      inviteCode = rpcCode;
+    try {
+      const { data: rpcCode, error: inviteErr } = await supabase.rpc(
+        "get_my_household_invite_code",
+      );
+      if (!inviteErr && typeof rpcCode === "string" && rpcCode.length > 0) {
+        inviteCode = rpcCode;
+      }
+    } catch {
+      inviteCode = null;
     }
   }
 

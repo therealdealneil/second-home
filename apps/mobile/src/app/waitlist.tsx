@@ -6,7 +6,7 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -29,9 +29,13 @@ export default function MetroWaitlistSheet() {
   const [contact, setContact] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [submittedCity, setSubmittedCity] = useState<string | null>(null);
 
   async function handleSubmit() {
+    if (isSubmittingRef.current) {
+      return;
+    }
     const validated = validateWaitlistSubmission({
       metro,
       customCity: metro === "Other" ? customCity : undefined,
@@ -41,6 +45,7 @@ export default function MetroWaitlistSheet() {
       setErrorMessage(validated.error);
       return;
     }
+    isSubmittingRef.current = true;
     setErrorMessage(null);
     setIsSubmitting(true);
     try {
@@ -56,6 +61,7 @@ export default function MetroWaitlistSheet() {
         error instanceof Error ? error.message : "Unable to join the waitlist right now.",
       );
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   }

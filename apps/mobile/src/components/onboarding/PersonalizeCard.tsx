@@ -186,8 +186,13 @@ export function PersonalizeCard({
         ) : null}
 
         {inviteStatus ? <Text style={styles.inviteStatus}>{inviteStatus}</Text> : null}
-        {submitError ? <Text style={styles.errorText}>{submitError}</Text> : null}
       </ScrollView>
+
+      {submitError ? (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {submitError}
+        </Text>
+      ) : null}
 
       <View style={styles.actionsRow}>
         <Pressable

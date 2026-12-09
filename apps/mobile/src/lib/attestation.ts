@@ -42,6 +42,12 @@ export async function buildSignedAttestation(
     canonical,
   );
 
+  if (!__DEV__) {
+    throw new Error(
+      "Native device attestation (App Attest / Play Integrity) is required in release builds.",
+    );
+  }
+
   return {
     platform: Platform.OS === "ios" ? "ios" : "android",
     nonce: parsed.data.nonce,
