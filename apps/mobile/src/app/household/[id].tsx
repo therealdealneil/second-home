@@ -16,6 +16,7 @@ import * as Haptics from "expo-haptics";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -26,9 +27,8 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { getMockHouseholdById } from "@/data/mockHouseholds";
 import { dismissOrReturnHome } from "@/lib/navigation";
-import { getMockWhatsappHandoffLink, openWhatsappUrl } from "@/lib/whatsappHandoff";
+import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function HouseholdDrawerSheet() {
@@ -37,19 +37,26 @@ export default function HouseholdDrawerSheet() {
   const {
     state,
     isHydrated,
+    liveHouseholds,
+    liveConnectionsByUserId,
     sendConnectionRequest,
-    acceptMockConnection,
+    respondToConnectionRequest,
+    getWhatsappHandoffLink,
     vouchMember,
     blockHousehold,
     reportMember,
   } = useAppFlow();
 
   const householdId = parseHouseholdIdParam(params.id);
-  const household = householdId ? getMockHouseholdById(householdId) : undefined;
+  const household = householdId
+    ? liveHouseholds.find((h) => h.householdId === householdId)
+    : undefined;
 
   const [composingMemberId, setComposingMemberId] = useState<string | null>(null);
   const [icebreakerDraft, setIcebreakerDraft] = useState("");
   const [icebreakerError, setIcebreakerError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
   const [whatsappFallbackNotice, setWhatsappFallbackNotice] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
@@ -95,45 +102,99 @@ export default function HouseholdDrawerSheet() {
     setIcebreakerError(null);
   }
 
-  function handleSendIcebreaker(member: PublicHouseholdMember, rawText: string) {
+  async function handleSendIcebreaker(member: PublicHouseholdMember, rawText: string) {
     const validated = validateIcebreaker(rawText);
     if (!validated.ok) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       setIcebreakerError(validated.error);
       return;
     }
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    sendConnectionRequest({
-      userId: member.userId,
-      householdId: household!.householdId,
-      icebreakerText: validated.text,
-    });
-    setComposingMemberId(null);
-    setIcebreakerDraft("");
+    setBusyMemberId(member.userId);
     setIcebreakerError(null);
+    setActionError(null);
+    try {
+      await sendConnectionRequest({
+        userId: member.userId,
+        householdId: household!.householdId,
+        icebreakerText: validated.text,
+      });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setComposingMemberId(null);
+      setIcebreakerDraft("");
+    } catch (err) {
+      setIcebreakerError(err instanceof Error ? err.message : "Unable to send introduction.");
+    } finally {
+      setBusyMemberId(null);
+    }
   }
 
-  async function handleOpenWhatsapp(member: PublicHouseholdMember) {
-    const url = getMockWhatsappHandoffLink({
-      member,
-      connectionStatus: state.connectionsByUserId[member.userId]?.status,
-    });
-    if (!url) {
-      return;
+  async function handleRespondIncoming(
+    member: PublicHouseholdMember,
+    connectionId: string,
+    action: "accept" | "decline",
+  ) {
+    setBusyMemberId(member.userId);
+    setActionError(null);
+    try {
+      await respondToConnectionRequest({
+        connectionId,
+        userId: member.userId,
+        action,
+      });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to update connection.");
+    } finally {
+      setBusyMemberId(null);
     }
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const opened = await openWhatsappUrl(url);
-    if (!opened) {
-      setWhatsappFallbackNotice(
-        `WhatsApp is unavailable in this simulator. Handoff link verified for ${member.firstName}.`,
+  }
+
+  async function handleOpenWhatsapp(member: PublicHouseholdMember, connectionId: string) {
+    setBusyMemberId(member.userId);
+    setActionError(null);
+    try {
+      const url = await getWhatsappHandoffLink(connectionId);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      const opened = await openWhatsappUrl(url);
+      if (!opened) {
+        setWhatsappFallbackNotice(
+          `WhatsApp is unavailable on this device. Handoff link verified for ${member.firstName}.`,
+        );
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Unable to retrieve WhatsApp handoff link.",
       );
+    } finally {
+      setBusyMemberId(null);
     }
   }
 
-  function handleReport(memberId: string, reasonCode: ReportReasonCode) {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    reportMember(memberId, reasonCode);
-    setReportTargetId(null);
+  async function handleVouch(memberId: string) {
+    setBusyMemberId(memberId);
+    setActionError(null);
+    try {
+      await vouchMember(memberId);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to vouch right now.");
+    } finally {
+      setBusyMemberId(null);
+    }
+  }
+
+  async function handleReport(memberId: string, reasonCode: ReportReasonCode) {
+    setBusyMemberId(memberId);
+    setActionError(null);
+    try {
+      await reportMember(memberId, reasonCode);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setReportTargetId(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to submit report.");
+    } finally {
+      setBusyMemberId(null);
+    }
   }
 
   function confirmBlockHousehold() {
@@ -142,12 +203,17 @@ export default function HouseholdDrawerSheet() {
       "This immediately hides their household pin from your map and revokes WhatsApp handoffs.";
 
     function executeBlock() {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      blockHousehold({
+      void blockHousehold({
         householdId: household!.householdId,
         memberUserIds: household!.members.map((m) => m.userId),
-      });
-      dismissOrReturnHome(router);
+      })
+        .then(() => {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          dismissOrReturnHome(router);
+        })
+        .catch((err) => {
+          setActionError(err instanceof Error ? err.message : "Unable to block household.");
+        });
     }
 
     if (Platform.OS === "web") {
@@ -206,12 +272,24 @@ export default function HouseholdDrawerSheet() {
           </View>
         ) : null}
 
+        {actionError ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.icebreakerErrorText}>{actionError}</Text>
+          </View>
+        ) : null}
+
         <Text style={styles.sectionHeading}>
           Linked Household Members ({household.members.length})
         </Text>
 
         {household.members.map((member) => {
-          const connection = state.connectionsByUserId[member.userId];
+          const liveConn = liveConnectionsByUserId[member.userId];
+          const mockConn = state.connectionsByUserId[member.userId];
+          const connStatus = liveConn?.status ?? mockConn?.status;
+          const icebreakerText = liveConn?.icebreakerText ?? mockConn?.icebreakerText ?? "";
+          const isIncomingPending =
+            liveConn?.direction === "incoming" && liveConn.status === "pending";
+          const isMemberBusy = busyMemberId === member.userId;
           const hasVouched = state.vouchedUserIds.includes(member.userId);
           const hasReported = state.reportedUserIds.includes(member.userId);
           const displayVouchCount = member.vouchCount + (hasVouched ? 1 : 0);
@@ -304,7 +382,8 @@ export default function HouseholdDrawerSheet() {
                         <Pressable
                           key={opt.code}
                           style={styles.reportOptionChip}
-                          onPress={() => handleReport(member.userId, opt.code)}
+                          disabled={isMemberBusy}
+                          onPress={() => void handleReport(member.userId, opt.code)}
                         >
                           <Text style={styles.reportOptionText}>{opt.label}</Text>
                         </Pressable>
@@ -314,7 +393,7 @@ export default function HouseholdDrawerSheet() {
                 </View>
               ) : null}
 
-              {!connection ? (
+              {!connStatus ? (
                 <View style={styles.actionArea}>
                   <Pressable style={styles.sayHelloBtn} onPress={() => openComposer(member)}>
                     <Ionicons name="hand-right" size={15} color="#FFFFFF" />
@@ -334,7 +413,8 @@ export default function HouseholdDrawerSheet() {
                             <Pressable
                               key={preset}
                               style={styles.presetPill}
-                              onPress={() => handleSendIcebreaker(member, preset)}
+                              disabled={isMemberBusy}
+                              onPress={() => void handleSendIcebreaker(member, preset)}
                             >
                               <Text style={styles.presetPillText}>{preset}</Text>
                             </Pressable>
@@ -355,6 +435,7 @@ export default function HouseholdDrawerSheet() {
                         placeholder="Kem cho! Would love to connect..."
                         placeholderTextColor="#94A3B8"
                         multiline
+                        editable={!isMemberBusy}
                         maxLength={ICEBREAKER_MAX_LENGTH + 20}
                       />
                       {icebreakerError ? (
@@ -362,43 +443,76 @@ export default function HouseholdDrawerSheet() {
                       ) : null}
                       <Pressable
                         style={styles.sendNoteBtn}
-                        onPress={() => handleSendIcebreaker(member, icebreakerDraft)}
+                        disabled={isMemberBusy}
+                        onPress={() => void handleSendIcebreaker(member, icebreakerDraft)}
                       >
-                        <Text style={styles.sendNoteBtnText}>Send Introduction</Text>
+                        {isMemberBusy ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text style={styles.sendNoteBtnText}>Send Introduction</Text>
+                        )}
                       </Pressable>
                     </View>
                   ) : null}
                 </View>
               ) : null}
 
-              {connection?.status === "pending" ? (
+              {connStatus === "pending" && isIncomingPending && liveConn ? (
+                <View style={styles.pendingBox}>
+                  <View style={styles.pendingHeader}>
+                    <Ionicons name="mail-unread" size={14} color="#0369A1" />
+                    <Text style={styles.pendingTitle}>
+                      {member.firstName} sent you an introduction
+                    </Text>
+                  </View>
+                  <Text style={styles.pendingNote}>&ldquo;{icebreakerText}&rdquo;</Text>
+                  <View style={styles.incomingActionsRow}>
+                    <Pressable
+                      style={styles.acceptBtn}
+                      disabled={isMemberBusy}
+                      onPress={() =>
+                        void handleRespondIncoming(member, liveConn.connectionId, "accept")
+                      }
+                    >
+                      <Text style={styles.acceptBtnText}>Accept</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.declineBtn}
+                      disabled={isMemberBusy}
+                      onPress={() =>
+                        void handleRespondIncoming(member, liveConn.connectionId, "decline")
+                      }
+                    >
+                      <Text style={styles.declineBtnText}>Decline</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {connStatus === "pending" && !isIncomingPending ? (
                 <View style={styles.pendingBox}>
                   <View style={styles.pendingHeader}>
                     <Ionicons name="time" size={14} color="#0369A1" />
                     <Text style={styles.pendingTitle}>Introduction Sent</Text>
                   </View>
                   <Text style={styles.pendingNote} numberOfLines={2}>
-                    &ldquo;{connection.icebreakerText}&rdquo;
+                    &ldquo;{icebreakerText}&rdquo;
                   </Text>
-                  <Pressable
-                    style={styles.simAcceptBtn}
-                    onPress={() => {
-                      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                      acceptMockConnection(member.userId);
-                    }}
-                  >
-                    <Text style={styles.simAcceptText}>Simulate Mutual Accept (Prototype)</Text>
-                  </Pressable>
                 </View>
               ) : null}
 
-              {connection?.status === "accepted" ? (
+              {connStatus === "accepted" && liveConn ? (
                 <View style={styles.acceptedBox}>
                   <Pressable
                     style={styles.whatsappBtn}
-                    onPress={() => void handleOpenWhatsapp(member)}
+                    disabled={isMemberBusy}
+                    onPress={() => void handleOpenWhatsapp(member, liveConn.connectionId)}
                   >
-                    <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+                    {isMemberBusy ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+                    )}
                     <Text style={styles.whatsappBtnText}>
                       Message {member.firstName} on WhatsApp
                     </Text>
@@ -411,11 +525,8 @@ export default function HouseholdDrawerSheet() {
                     </Text>
                     <Pressable
                       style={[styles.vouchBtn, hasVouched && styles.vouchBtnDone]}
-                      disabled={hasVouched}
-                      onPress={() => {
-                        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                        vouchMember(member.userId);
-                      }}
+                      disabled={hasVouched || isMemberBusy}
+                      onPress={() => void handleVouch(member.userId)}
                     >
                       <Text style={[styles.vouchBtnText, hasVouched && styles.vouchBtnTextDone]}>
                         {hasVouched ? "Vouched ✓" : "Vouch"}
@@ -519,6 +630,42 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: "#115E59",
+  },
+  errorBanner: {
+    backgroundColor: "#FEF2F2",
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  incomingActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 4,
+  },
+  acceptBtn: {
+    flex: 1,
+    backgroundColor: "#0F766E",
+    borderRadius: 10,
+    paddingVertical: 9,
+    alignItems: "center",
+  },
+  acceptBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  declineBtn: {
+    flex: 1,
+    backgroundColor: "#E2E8F0",
+    borderRadius: 10,
+    paddingVertical: 9,
+    alignItems: "center",
+  },
+  declineBtnText: {
+    color: "#0F172A",
+    fontSize: 13,
+    fontWeight: "600",
   },
   sectionHeading: {
     fontSize: 13,

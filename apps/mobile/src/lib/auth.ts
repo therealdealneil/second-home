@@ -40,7 +40,7 @@ function ensureGoogleConfigured() {
   googleConfigured = true;
 }
 
-function requireSupabase() {
+export function requireSupabase() {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(

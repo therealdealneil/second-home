@@ -8,6 +8,7 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,6 +18,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { submitLiveWaitlistSignup } from "@/lib/api";
 import { dismissOrReturnHome } from "@/lib/navigation";
 
 export default function MetroWaitlistSheet() {
@@ -26,9 +28,10 @@ export default function MetroWaitlistSheet() {
   // Kept strictly in ephemeral local state — never persisted in AsyncStorage
   const [contact, setContact] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedCity, setSubmittedCity] = useState<string | null>(null);
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const validated = validateWaitlistSubmission({
       metro,
       customCity: metro === "Other" ? customCity : undefined,
@@ -38,9 +41,23 @@ export default function MetroWaitlistSheet() {
       setErrorMessage(validated.error);
       return;
     }
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setErrorMessage(null);
-    setSubmittedCity(validated.data.resolvedCity);
+    setIsSubmitting(true);
+    try {
+      const res = await submitLiveWaitlistSignup({
+        metro,
+        customCity: metro === "Other" ? customCity : undefined,
+        contact,
+      });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setSubmittedCity(res.resolvedCity);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Unable to join the waitlist right now.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -66,7 +83,7 @@ export default function MetroWaitlistSheet() {
             <View style={styles.successTextCol}>
               <Text style={styles.successTitle}>You&apos;re on the list for {submittedCity}</Text>
               <Text style={styles.successBody}>
-                Prototype mode: we&apos;ll wire waitlist submissions to Supabase in Step 3.
+                We&apos;ll notify you as soon as the {submittedCity} corridor opens.
               </Text>
             </View>
           </View>
@@ -130,7 +147,7 @@ export default function MetroWaitlistSheet() {
                 autoCorrect={false}
                 keyboardType="email-address"
                 returnKeyType="done"
-                onSubmitEditing={handleSubmit}
+                onSubmitEditing={() => void handleSubmit()}
               />
             </View>
 
@@ -142,10 +159,15 @@ export default function MetroWaitlistSheet() {
 
             <Pressable
               accessibilityRole="button"
-              style={styles.primaryButton}
-              onPress={handleSubmit}
+              style={[styles.primaryButton, isSubmitting && styles.buttonDisabled]}
+              disabled={isSubmitting}
+              onPress={() => void handleSubmit()}
             >
-              <Text style={styles.primaryButtonText}>Join Waitlist</Text>
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryButtonText}>Join Waitlist</Text>
+              )}
             </Pressable>
           </View>
         )}
@@ -276,6 +298,9 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 15,
     fontWeight: "700",
+  },
+  buttonDisabled: {
+    opacity: 0.65,
   },
   secondaryButton: {
     backgroundColor: "#F1F5F9",
