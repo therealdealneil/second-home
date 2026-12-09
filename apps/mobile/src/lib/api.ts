@@ -452,3 +452,27 @@ export async function sendLiveGpsHeartbeat(gps: {
     throw new Error(message);
   }
 }
+
+export async function notifyConnectionAccepted(connectionId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return;
+  }
+  await supabase.functions
+    .invoke("notify-connection-event", {
+      method: "POST",
+      body: { connectionId, event: "accepted" },
+    })
+    .catch(() => undefined);
+}
+
+export async function updateWhatsappAlertsOptIn(userId: string, enabled: boolean): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase
+    .from("users")
+    .update({ whatsapp_alerts_opt_in: enabled })
+    .eq("id", userId);
+  if (error) {
+    throw new Error(error.message);
+  }
+}

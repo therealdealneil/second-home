@@ -17,6 +17,7 @@ import { createDeleteAccountHandler } from "./delete-account/handler.ts";
 import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
+import { createNotifyConnectionEventHandler } from "./notify-connection-event/handler.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
 import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
@@ -2932,5 +2933,75 @@ describe("delete-account handler", () => {
       }),
     );
     expect(res.status).toBe(500);
+  });
+});
+
+describe("notify-connection-event handler", () => {
+  const USER_A = "11111111-1111-4111-8111-111111111111";
+  const USER_B = "22222222-2222-4222-8222-222222222222";
+
+  it("notifies the original requester when the recipient accepts", async () => {
+    const sent: Array<{ recipientUserId: string; title: string; data: Record<string, unknown> }> =
+      [];
+
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async ({ connectionId, recipientUserId }) => {
+        expect(recipientUserId).toBe(USER_B);
+        return {
+          requesterId: USER_A,
+          recipientFirstName: "Meera",
+          recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+        };
+      },
+      sendPushToUser: async (msg) => {
+        sent.push(msg);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.recipientUserId).toBe(USER_A);
+    expect(sent[0]?.title).toContain("Meera");
+    expect(sent[0]?.data.type).toBe("connection_accepted");
+  });
+
+  it("returns 404 if accepted connection is not found for caller", async () => {
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => null,
+      sendPushToUser: async () => {},
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(404);
   });
 });
