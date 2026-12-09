@@ -1,19 +1,25 @@
+import { z } from "zod";
 import {
   errorResponse,
   extractBearerToken,
   handleCorsPreflight,
   jsonResponse,
+  parseJsonBody,
 } from "../_shared/http.ts";
 
+const DeleteAccountBodySchema = z
+  .object({
+    appleRefreshToken: z.string().trim().min(1).max(4096).optional(),
+  })
+  .optional();
+
 export type DeleteAccountDeps = {
-  getAuthUser: (token: string) => Promise<{ id: string } | null>;
-  getUserHouseholdRole: (
-    userId: string,
-  ) => Promise<{ householdId: string; isHouseholdAdmin: boolean } | null>;
+  getAuthUser: (token: string) => Promise<{ id: string; isAppleProvider?: boolean } | null>;
   deleteAuthUser: (userId: string) => Promise<void>;
-  listRemainingHouseholdMembers: (householdId: string) => Promise<Array<{ id: string }>>;
-  deleteHousehold: (householdId: string) => Promise<void>;
-  promoteHouseholdAdmin: (userId: string, householdId: string) => Promise<void>;
+  revokeAppleAuthorization?: (params: {
+    userId: string;
+    appleRefreshToken?: string;
+  }) => Promise<void>;
 };
 
 export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
@@ -32,7 +38,7 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
       return errorResponse(401, "unauthorized", "Authentication required.");
     }
 
-    let authUser: { id: string } | null;
+    let authUser: { id: string; isAppleProvider?: boolean } | null;
     try {
       authUser = await deps.getAuthUser(token);
     } catch {
@@ -42,34 +48,34 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
       return errorResponse(401, "unauthorized", "Invalid or expired session.");
     }
 
-    let membership: { householdId: string; isHouseholdAdmin: boolean } | null;
-    try {
-      membership = await deps.getUserHouseholdRole(authUser.id);
-    } catch {
-      return errorResponse(503, "service_unavailable", "Unable to look up account details.");
+    let appleRefreshToken: string | undefined;
+    const contentLength = req.headers.get("content-length");
+    const hasBody = Boolean(req.body) && contentLength !== "0";
+    if (hasBody) {
+      const bodyResult = await parseJsonBody(req);
+      if (bodyResult.ok) {
+        const parsed = DeleteAccountBodySchema.safeParse(bodyResult.data);
+        if (parsed.success) {
+          appleRefreshToken = parsed.data?.appleRefreshToken;
+        }
+      }
+    }
+
+    if (authUser.isAppleProvider && deps.revokeAppleAuthorization) {
+      await deps
+        .revokeAppleAuthorization({
+          userId: authUser.id,
+          appleRefreshToken,
+        })
+        .catch(() => undefined);
     }
 
     try {
+      // Deleting the auth user cascades to public.users, where the AFTER DELETE
+      // trigger atomically deletes orphaned households or promotes the next admin.
       await deps.deleteAuthUser(authUser.id);
     } catch {
       return errorResponse(500, "delete_account_failed", "Unable to delete account right now.");
-    }
-
-    if (membership) {
-      try {
-        const remaining = await deps.listRemainingHouseholdMembers(membership.householdId);
-        if (remaining.length === 0) {
-          await deps.deleteHousehold(membership.householdId);
-        } else if (membership.isHouseholdAdmin) {
-          const nextAdmin = remaining[0];
-          if (nextAdmin) {
-            await deps.promoteHouseholdAdmin(nextAdmin.id, membership.householdId);
-          }
-        }
-      } catch {
-        // The user's auth record and public.users row are already deleted; avoid failing the
-        // client deletion flow if post-cascade household cleanup hits a transient error.
-      }
     }
 
     return jsonResponse({ deleted: true }, 200);

@@ -276,8 +276,12 @@ export async function signOutAuthProviders(): Promise<void> {
 
 export async function deleteCurrentAccount(): Promise<void> {
   const supabase = requireSupabase();
+  const { data: sessionData } = await supabase.auth.getSession();
+  const appleRefreshToken = sessionData.session?.provider_refresh_token ?? undefined;
+
   const { data, error } = await supabase.functions.invoke("delete-account", {
     method: "POST",
+    ...(appleRefreshToken ? { body: { appleRefreshToken } } : {}),
   });
 
   if (error) {

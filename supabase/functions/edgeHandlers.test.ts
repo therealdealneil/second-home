@@ -2749,11 +2749,7 @@ describe("delete-account handler", () => {
   it("rejects unauthenticated requests with 401", async () => {
     const handler = createDeleteAccountHandler({
       getAuthUser: async () => null,
-      getUserHouseholdRole: async () => null,
       deleteAuthUser: async () => {},
-      listRemainingHouseholdMembers: async () => [],
-      deleteHousehold: async () => {},
-      promoteHouseholdAdmin: async () => {},
     });
 
     const missingAuth = await handler(
@@ -2770,53 +2766,41 @@ describe("delete-account handler", () => {
     expect(invalidAuth.status).toBe(401);
   });
 
-  it("deletes orphaned household when last member deletes account", async () => {
+  it("deletes authenticated user and invokes Apple revocation when provider is apple", async () => {
     const deletedUsers: string[] = [];
-    const deletedHouseholds: string[] = [];
-    const promoted: Array<{ userId: string; householdId: string }> = [];
+    const revokedTokens: Array<{ userId: string; appleRefreshToken?: string }> = [];
 
     const handler = createDeleteAccountHandler({
-      getAuthUser: async () => ({ id: "user-1" }),
-      getUserHouseholdRole: async () => ({ householdId: "hh-1", isHouseholdAdmin: true }),
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: true }),
+      revokeAppleAuthorization: async (params) => {
+        revokedTokens.push(params);
+      },
       deleteAuthUser: async (id) => {
         deletedUsers.push(id);
       },
-      listRemainingHouseholdMembers: async () => [],
-      deleteHousehold: async (hhId) => {
-        deletedHouseholds.push(hhId);
-      },
-      promoteHouseholdAdmin: async (userId, householdId) => {
-        promoted.push({ userId, householdId });
-      },
     });
 
     const res = await handler(
       new Request("https://edge.local/delete-account", {
         method: "POST",
-        headers: { Authorization: "Bearer valid-jwt" },
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ appleRefreshToken: "apple-refresh-123" }),
       }),
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: true });
+    expect(revokedTokens).toEqual([{ userId: "user-1", appleRefreshToken: "apple-refresh-123" }]);
     expect(deletedUsers).toEqual(["user-1"]);
-    expect(deletedHouseholds).toEqual(["hh-1"]);
-    expect(promoted).toEqual([]);
   });
 
-  it("promotes earliest remaining member when household admin deletes account", async () => {
-    const deletedHouseholds: string[] = [];
-    const promoted: Array<{ userId: string; householdId: string }> = [];
-
+  it("returns 500 if deleteAuthUser fails", async () => {
     const handler = createDeleteAccountHandler({
-      getAuthUser: async () => ({ id: "user-1" }),
-      getUserHouseholdRole: async () => ({ householdId: "hh-1", isHouseholdAdmin: true }),
-      deleteAuthUser: async () => {},
-      listRemainingHouseholdMembers: async () => [{ id: "user-2" }],
-      deleteHousehold: async (hhId) => {
-        deletedHouseholds.push(hhId);
-      },
-      promoteHouseholdAdmin: async (userId, householdId) => {
-        promoted.push({ userId, householdId });
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async () => {
+        throw new Error("db error");
       },
     });
 
@@ -2826,9 +2810,6 @@ describe("delete-account handler", () => {
         headers: { Authorization: "Bearer valid-jwt" },
       }),
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true });
-    expect(deletedHouseholds).toEqual([]);
-    expect(promoted).toEqual([{ userId: "user-2", householdId: "hh-1" }]);
+    expect(res.status).toBe(500);
   });
 });

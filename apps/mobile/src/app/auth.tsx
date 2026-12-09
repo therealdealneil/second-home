@@ -309,6 +309,16 @@ export default function SoftAuthSheet() {
             >
               <Text style={styles.secondaryButtonText}>Back</Text>
             </Pressable>
+
+            {hasUnverifiedSession ? (
+              <Pressable
+                style={styles.secondaryButton}
+                disabled={isBusy}
+                onPress={() => router.push("/account")}
+              >
+                <Text style={styles.secondaryButtonText}>Manage or Delete Account</Text>
+              </Pressable>
+            ) : null}
           </View>
         )}
       </ScrollView>

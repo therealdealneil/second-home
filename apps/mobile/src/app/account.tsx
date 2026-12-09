@@ -48,15 +48,16 @@ export default function AccountSheet() {
     return null;
   }
 
-  if (!state.isAuthenticated) {
+  if (!authSession?.user) {
     return <Redirect href="/" />;
   }
 
   const isBusy = busyAction !== null;
-  const isPhoneVerified = Boolean(authSession?.user?.phone_confirmed_at);
+  const isPhoneVerified = Boolean(authSession.user.phone_confirmed_at);
 
-  const statusLabel =
-    state.isGhostMode || accountStatus === "paused"
+  const statusLabel = !isPhoneVerified
+    ? "Phone Verification Pending"
+    : state.isGhostMode || accountStatus === "paused"
       ? "Ghost Mode (Pin Paused)"
       : accountStatus === "pending_household"
         ? "Pending Household Setup"

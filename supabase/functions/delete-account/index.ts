@@ -27,60 +27,37 @@ Deno.serve(
         if (error || !data.user) {
           return null;
         }
-        return { id: data.user.id };
+        const providers = Array.isArray(data.user.app_metadata?.providers)
+          ? (data.user.app_metadata.providers as unknown[])
+          : [];
+        const isAppleProvider =
+          data.user.app_metadata?.provider === "apple" || providers.includes("apple");
+        return { id: data.user.id, isAppleProvider };
       },
 
-      async getUserHouseholdRole(userId) {
-        const { data, error } = await adminClient
-          .from("users")
-          .select("household_id, is_household_admin")
-          .eq("id", userId)
-          .maybeSingle();
-        if (error) {
-          throw error;
+      async revokeAppleAuthorization({ appleRefreshToken }) {
+        const appleClientId = Deno.env.get("APPLE_CLIENT_ID")?.trim();
+        const appleClientSecret = Deno.env.get("APPLE_CLIENT_SECRET")?.trim();
+        if (!appleRefreshToken || !appleClientId || !appleClientSecret) {
+          return;
         }
-        if (!data) {
-          return null;
-        }
-        return {
-          householdId: data.household_id as string,
-          isHouseholdAdmin: Boolean(data.is_household_admin),
-        };
+
+        const params = new URLSearchParams({
+          client_id: appleClientId,
+          client_secret: appleClientSecret,
+          token: appleRefreshToken,
+          token_type_hint: "refresh_token",
+        });
+
+        await fetch("https://appleid.apple.com/auth/revoke", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString(),
+        });
       },
 
       async deleteAuthUser(userId) {
         const { error } = await adminClient.auth.admin.deleteUser(userId);
-        if (error) {
-          throw error;
-        }
-      },
-
-      async listRemainingHouseholdMembers(householdId) {
-        const { data, error } = await adminClient
-          .from("users")
-          .select("id")
-          .eq("household_id", householdId)
-          .order("created_at", { ascending: true })
-          .limit(1);
-        if (error) {
-          throw error;
-        }
-        return (data ?? []).map((row) => ({ id: row.id as string }));
-      },
-
-      async deleteHousehold(householdId) {
-        const { error } = await adminClient.from("households").delete().eq("id", householdId);
-        if (error) {
-          throw error;
-        }
-      },
-
-      async promoteHouseholdAdmin(userId, householdId) {
-        const { error } = await adminClient
-          .from("users")
-          .update({ is_household_admin: true })
-          .eq("id", userId)
-          .eq("household_id", householdId);
         if (error) {
           throw error;
         }
