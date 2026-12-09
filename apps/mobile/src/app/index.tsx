@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MapCanvas, type MapCameraTarget, type MapSyncCamera } from "@/components/MapCanvas";
+import { StatusBanner } from "@/components/StatusBanner";
 import {
   DiscoveryBottomTray,
   DiscoveryTopControls,
@@ -50,6 +51,9 @@ export default function MapHomeScreen() {
     myHousehold,
     liveHouseholds,
     incomingPendingRequests,
+    isLoadingDiscovery,
+    discoveryError,
+    refreshLiveDiscovery,
     dispatch,
     confirmNeighborhood,
     openAuthForIntent,
@@ -534,6 +538,12 @@ export default function MapHomeScreen() {
 
           {state.phase === "discovery" ? (
             <>
+              <StatusBanner
+                loading={isLoadingDiscovery}
+                loadingLabel="Finding nearby Gujarat neighbors..."
+                error={discoveryError}
+                onRetry={() => void refreshLiveDiscovery()}
+              />
               <MapFlipButton mapRegion={state.mapRegion} onFlip={toggleMapRegion} />
               <DiscoveryBottomTray
                 households={discoveryMatches}
@@ -549,7 +559,7 @@ export default function MapHomeScreen() {
             </>
           ) : null}
 
-          {state.phase !== "confirm_neighborhood" || location.status === "snapped" ? (
+          {__DEV__ && (state.phase !== "confirm_neighborhood" || location.status === "snapped") ? (
             <Pressable style={styles.resetPill} onPress={handleReset}>
               <Text style={styles.resetPillText}>Reset prototype flow</Text>
             </Pressable>

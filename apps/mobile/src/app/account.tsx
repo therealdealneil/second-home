@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { buildHouseholdInviteWhatsappUrl } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
+import * as Linking from "expo-linking";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -67,6 +68,9 @@ export default function AccountSheet() {
 
   const isBusy = busyAction !== null;
   const isPhoneVerified = Boolean(authSession.user.phone_confirmed_at);
+  const privacyUrl =
+    process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim() || "https://getsecondhome.com/privacy";
+  const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
 
   const statusLabel = !isPhoneVerified
     ? "Phone Verification Pending"
@@ -291,6 +295,16 @@ export default function AccountSheet() {
       >
         <Text style={styles.closeButtonText}>Close</Text>
       </Pressable>
+
+      <View style={styles.legalLinksRow}>
+        <Pressable onPress={() => void Linking.openURL(privacyUrl)}>
+          <Text style={styles.legalLink}>Privacy Policy</Text>
+        </Pressable>
+        <Text style={styles.legalDivider}>·</Text>
+        <Pressable onPress={() => void Linking.openURL(termsUrl)}>
+          <Text style={styles.legalLink}>Terms of Service</Text>
+        </Pressable>
+      </View>
     </ScrollView>
   );
 }
@@ -482,5 +496,22 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.6,
+  },
+  legalLinksRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+  legalLink: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0F766E",
+    textDecorationLine: "underline",
+  },
+  legalDivider: {
+    fontSize: 12,
+    color: "#94A3B8",
   },
 });
