@@ -67,6 +67,7 @@ export default function MapHomeScreen() {
     result: BlurredPreviewResult;
   } | null>(null);
   const [isSubmittingPersonalization, setIsSubmittingPersonalization] = useState(false);
+  const isSubmittingPersonalizationRef = useRef(false);
   const [personalizeError, setPersonalizeError] = useState<string | null>(null);
   const [cameraTarget, setCameraTarget] = useState<MapCameraTarget>({
     center: SAN_ANTONIO_DEFAULT_CENTER,
@@ -287,6 +288,10 @@ export default function MapHomeScreen() {
 
   const handleCompletePersonalization = useCallback(
     async (draft?: PersonalizationDraft) => {
+      if (isSubmittingPersonalizationRef.current) {
+        return;
+      }
+      isSubmittingPersonalizationRef.current = true;
       setPersonalizeError(null);
       setIsSubmittingPersonalization(true);
       try {
@@ -296,6 +301,7 @@ export default function MapHomeScreen() {
           err instanceof Error ? err.message : "Unable to save your household right now.",
         );
       } finally {
+        isSubmittingPersonalizationRef.current = false;
         setIsSubmittingPersonalization(false);
       }
     },
