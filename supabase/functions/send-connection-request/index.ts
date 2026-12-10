@@ -1,5 +1,5 @@
 import { loadEdgeRuntimeEnv, withEdgeErrorBoundary } from "../_shared/env.ts";
-import { notifyUserPush } from "../_shared/notifications.ts";
+import { notifyUserPush, scheduleEdgeBackgroundTask } from "../_shared/notifications.ts";
 import { createSendConnectionRequestHandler } from "./handler.ts";
 
 Deno.serve(
@@ -17,6 +17,7 @@ Deno.serve(
           data: { type: "connection_request", connectionId },
         });
       },
+      scheduleBackgroundTask: scheduleEdgeBackgroundTask,
     })(req);
   }),
 );

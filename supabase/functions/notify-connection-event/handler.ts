@@ -22,12 +22,20 @@ export type NotifyConnectionEventDeps = {
     recipientFirstName: string;
     recipientHouseholdId: string;
   } | null>;
+  claimNotificationDispatch?: (params: {
+    connectionId: string;
+    event: "accepted";
+  }) => Promise<boolean>;
+  releaseNotificationDispatch?: (params: {
+    connectionId: string;
+    event: "accepted";
+  }) => Promise<void>;
   sendPushToUser: (params: {
     recipientUserId: string;
     title: string;
     body: string;
     data: Record<string, unknown>;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
 };
 
 export function createNotifyConnectionEventHandler(deps: NotifyConnectionEventDeps) {
@@ -80,8 +88,21 @@ export function createNotifyConnectionEventHandler(deps: NotifyConnectionEventDe
       return errorResponse(404, "connection_not_found", "Accepted connection not found.");
     }
 
-    await deps
-      .sendPushToUser({
+    if (deps.claimNotificationDispatch) {
+      const claimed = await deps
+        .claimNotificationDispatch({
+          connectionId: parsed.data.connectionId,
+          event: parsed.data.event,
+        })
+        .catch(() => true);
+      if (!claimed) {
+        return jsonResponse({ ok: true, deduplicated: true }, 200);
+      }
+    }
+
+    let pushSucceeded = false;
+    try {
+      const sendResult = await deps.sendPushToUser({
         recipientUserId: details.requesterId,
         title: `${details.recipientFirstName} accepted your introduction!`,
         body: "Tap to message them on WhatsApp.",
@@ -90,8 +111,20 @@ export function createNotifyConnectionEventHandler(deps: NotifyConnectionEventDe
           connectionId: parsed.data.connectionId,
           householdId: details.recipientHouseholdId,
         },
-      })
-      .catch(() => undefined);
+      });
+      pushSucceeded = sendResult !== false;
+    } catch {
+      pushSucceeded = false;
+    }
+
+    if (!pushSucceeded && deps.releaseNotificationDispatch) {
+      await deps
+        .releaseNotificationDispatch({
+          connectionId: parsed.data.connectionId,
+          event: parsed.data.event,
+        })
+        .catch(() => undefined);
+    }
 
     return jsonResponse({ ok: true }, 200);
   };
