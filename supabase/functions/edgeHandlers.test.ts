@@ -3071,6 +3071,42 @@ describe("notify-connection-event handler", () => {
     expect(sendCount).toBe(2);
   });
 
+  it("returns 503 without sending if claimNotificationDispatch throws", async () => {
+    let sentCount = 0;
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      claimNotificationDispatch: async () => {
+        throw new Error("redis unavailable");
+      },
+      sendPushToUser: async () => {
+        sentCount += 1;
+        return true;
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(503);
+    expect(sentCount).toBe(0);
+  });
+
   it("treats Expo error tickets as failed even on HTTP 200", async () => {
     const result = await sendExpoPushMessages(
       [{ to: "ExponentPushToken[abc]", title: "Hi", body: "Test" }],
