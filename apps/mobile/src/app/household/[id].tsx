@@ -38,6 +38,7 @@ export default function HouseholdDrawerSheet() {
     state,
     isHydrated,
     liveHouseholds,
+    isLoadingDiscovery,
     liveConnectionsByUserId,
     sendConnectionRequest,
     respondToConnectionRequest,
@@ -68,6 +69,16 @@ export default function HouseholdDrawerSheet() {
   // Never allow direct deep links into /household/[id] to bypass the soft auth wall.
   if (!state.isAuthenticated) {
     return <Redirect href="/" />;
+  }
+
+  if (!household && isLoadingDiscovery) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+        <ActivityIndicator size="large" color="#0F766E" />
+        <Text style={styles.body}>Loading household…</Text>
+      </View>
+    );
   }
 
   if (!household || state.blockedHouseholdIds.includes(household.householdId)) {

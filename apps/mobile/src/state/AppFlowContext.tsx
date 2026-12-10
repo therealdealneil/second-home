@@ -555,10 +555,21 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const respondToConnectionRequest = useCallback(
     async (params: { connectionId: string; userId: string; action: "accept" | "decline" }) => {
       if (getSupabaseClient() && authSession?.user?.id) {
-        await respondToLiveConnectionRequest({
+        const updated = await respondToLiveConnectionRequest({
           connectionId: params.connectionId,
           action: params.action,
         });
+        setLiveConnections((prev) =>
+          prev.map((conn) =>
+            conn.connectionId === updated.connection_id
+              ? {
+                  ...conn,
+                  status: updated.status,
+                  respondedAt: updated.responded_at,
+                }
+              : conn,
+          ),
+        );
       }
       await refreshLiveConnections().catch(() => undefined);
     },
