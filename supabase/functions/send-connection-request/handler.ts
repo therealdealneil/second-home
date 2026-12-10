@@ -25,6 +25,7 @@ export type SendConnectionRequestDeps = {
     recipientId: string;
     requesterId: string;
   }) => Promise<void>;
+  scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
 
 export function createSendConnectionRequestHandler(deps: SendConnectionRequestDeps) {
@@ -178,13 +179,16 @@ export function createSendConnectionRequestHandler(deps: SendConnectionRequestDe
       });
 
       if (deps.onConnectionCreated) {
-        await deps
-          .onConnectionCreated({
+        const task = Promise.resolve(
+          deps.onConnectionCreated({
             connectionId: created.id,
             recipientId: recipient.id,
             requesterId: requester.id,
-          })
-          .catch(() => undefined);
+          }),
+        ).catch(() => undefined);
+        if (deps.scheduleBackgroundTask) {
+          deps.scheduleBackgroundTask(task);
+        }
       }
 
       return jsonResponse(

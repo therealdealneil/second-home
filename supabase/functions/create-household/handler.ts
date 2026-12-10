@@ -24,6 +24,7 @@ export type CreateHouseholdDeps = {
   rng?: () => number;
   nowMs?: () => number;
   onHouseholdCreated?: (householdId: string) => Promise<void>;
+  scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
 
 export function createCreateHouseholdHandler(deps: CreateHouseholdDeps) {
@@ -159,7 +160,12 @@ export function createCreateHouseholdHandler(deps: CreateHouseholdDeps) {
     await recordLastGpsFix(deps.redis, authUser.id, exactPoint, gate.nowMs).catch(() => undefined);
 
     if (gate.accountStatus === "active" && deps.onHouseholdCreated) {
-      await deps.onHouseholdCreated(createdHousehold.id).catch(() => undefined);
+      const task = Promise.resolve(deps.onHouseholdCreated(createdHousehold.id)).catch(
+        () => undefined,
+      );
+      if (deps.scheduleBackgroundTask) {
+        deps.scheduleBackgroundTask(task);
+      }
     }
 
     return jsonResponse(

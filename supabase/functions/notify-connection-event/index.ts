@@ -2,6 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { withEdgeErrorBoundary } from "../_shared/env.ts";
 import { errorResponse } from "../_shared/http.ts";
 import { notifyUserPush } from "../_shared/notifications.ts";
+import { createUpstashRedisClient } from "../_shared/redis.ts";
 import { createNotifyConnectionEventHandler } from "./handler.ts";
 
 Deno.serve(
@@ -9,6 +10,8 @@ Deno.serve(
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const redisUrl = Deno.env.get("UPSTASH_REDIS_REST_URL");
+    const redisToken = Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
 
     if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
       return errorResponse(500, "server_configuration_error", "Server configuration error.");
@@ -17,6 +20,11 @@ Deno.serve(
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    const redis =
+      redisUrl && redisToken
+        ? createUpstashRedisClient({ url: redisUrl, token: redisToken })
+        : null;
+    const claimToken = crypto.randomUUID();
 
     const handler = createNotifyConnectionEventHandler({
       async getAuthUser(token) {
@@ -67,8 +75,19 @@ Deno.serve(
         };
       },
 
+      claimNotificationDispatch: redis
+        ? async ({ connectionId, event }) =>
+            redis.setNxEx(`notify:conn:${connectionId}:${event}`, 86_400, claimToken)
+        : undefined,
+
+      releaseNotificationDispatch: redis
+        ? async ({ connectionId, event }) => {
+            await redis.releaseLockIfOwner(`notify:conn:${connectionId}:${event}`, claimToken);
+          }
+        : undefined,
+
       async sendPushToUser(params) {
-        await notifyUserPush(params);
+        return await notifyUserPush(params);
       },
     });
 

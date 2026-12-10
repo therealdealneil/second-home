@@ -1,5 +1,3 @@
-import { createClient } from "jsr:@supabase/supabase-js@2";
-
 export type ExpoPushMessage = {
   to: string;
   title: string;
@@ -17,13 +15,28 @@ export type MatchAlertRecipient = {
   neighborhood_name: string;
 };
 
+export type ExpoPushSendResult = {
+  ok: boolean;
+  acceptedTicketIds: string[];
+};
+
+export function scheduleEdgeBackgroundTask(task: Promise<unknown>): void {
+  const safeTask = Promise.resolve(task).catch(() => undefined);
+  const edgeRuntime = (
+    globalThis as { EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void } }
+  ).EdgeRuntime;
+  if (typeof edgeRuntime?.waitUntil === "function") {
+    edgeRuntime.waitUntil(safeTask);
+  }
+}
+
 export async function sendExpoPushMessages(
   messages: readonly ExpoPushMessage[],
   expoAccessToken?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<boolean> {
+): Promise<ExpoPushSendResult> {
   if (messages.length === 0) {
-    return true;
+    return { ok: true, acceptedTicketIds: [] };
   }
 
   const headers: Record<string, string> = {
@@ -40,7 +53,32 @@ export async function sendExpoPushMessages(
     body: JSON.stringify(messages),
   });
 
-  return res.ok;
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    return { ok: false, acceptedTicketIds: [] };
+  }
+
+  const body = (await res.json().catch(() => null)) as {
+    data?: Array<{ status?: unknown; id?: unknown }>;
+  } | null;
+  const tickets = Array.isArray(body?.data) ? body.data : null;
+  if (!tickets || tickets.length === 0) {
+    return { ok: false, acceptedTicketIds: [] };
+  }
+
+  const acceptedTicketIds: string[] = [];
+  let allOk = true;
+  for (const ticket of tickets) {
+    if (ticket?.status === "ok") {
+      if (typeof ticket.id === "string" && ticket.id.length > 0) {
+        acceptedTicketIds.push(ticket.id);
+      }
+    } else {
+      allOk = false;
+    }
+  }
+
+  return { ok: allOk && acceptedTicketIds.length > 0, acceptedTicketIds };
 }
 
 export async function sendWhatsappBusinessMatchAlert(
@@ -88,8 +126,16 @@ export async function sendWhatsappBusinessMatchAlert(
   return res.ok;
 }
 
+type MinimalAdminClient = {
+  from: (table: string) => {
+    select: (cols: string) => {
+      in: (col: string, vals: string[]) => Promise<{ data: unknown; error: unknown }>;
+    };
+  };
+};
+
 export async function fetchUserPushTokens(
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: MinimalAdminClient,
   userIds: readonly string[],
 ): Promise<Map<string, string[]>> {
   const result = new Map<string, string[]>();
@@ -117,13 +163,14 @@ export async function notifyUserPush(params: {
   title: string;
   body: string;
   data?: Record<string, unknown>;
-}): Promise<void> {
+}): Promise<boolean> {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !serviceRoleKey) {
-    return;
+    return false;
   }
 
+  const { createClient } = await import("jsr:@supabase/supabase-js@2");
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -131,11 +178,11 @@ export async function notifyUserPush(params: {
   const tokenMap = await fetchUserPushTokens(adminClient, [params.recipientUserId]);
   const tokens = tokenMap.get(params.recipientUserId) ?? [];
   if (tokens.length === 0) {
-    return;
+    return true;
   }
 
   const expoToken = Deno.env.get("EXPO_ACCESS_TOKEN");
-  await sendExpoPushMessages(
+  const result = await sendExpoPushMessages(
     tokens.map((to) => ({
       to,
       title: params.title,
@@ -145,6 +192,7 @@ export async function notifyUserPush(params: {
     })),
     expoToken,
   );
+  return result.ok;
 }
 
 export async function dispatchNewHouseholdMatchAlerts(householdId: string): Promise<void> {
@@ -154,6 +202,7 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     return;
   }
 
+  const { createClient } = await import("jsr:@supabase/supabase-js@2");
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -181,7 +230,7 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
   for (const recipient of recipients) {
     const pushTokens = tokenMap.get(recipient.user_id) ?? [];
     if (pushTokens.length > 0) {
-      const pushOk = await sendExpoPushMessages(
+      const pushResult = await sendExpoPushMessages(
         pushTokens.map((to) => ({
           to,
           title: `New ${recipient.hometown_district} neighbor nearby`,
@@ -190,14 +239,14 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
           sound: "default" as const,
         })),
         expoToken,
-      ).catch(() => false);
+      ).catch(() => ({ ok: false, acceptedTicketIds: [] }));
 
       await adminClient.from("match_alert_deliveries").upsert(
         {
           recipient_user_id: recipient.user_id,
           trigger_household_id: householdId,
           channel: "push",
-          status: pushOk ? "sent" : "failed",
+          status: pushResult.ok ? "sent" : "failed",
         },
         { onConflict: "recipient_user_id,trigger_household_id,channel", ignoreDuplicates: true },
       );

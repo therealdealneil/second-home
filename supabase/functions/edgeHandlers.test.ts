@@ -18,6 +18,7 @@ import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
 import { createNotifyConnectionEventHandler } from "./notify-connection-event/handler.ts";
+import { sendExpoPushMessages } from "./_shared/notifications.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
 import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
@@ -3003,5 +3004,86 @@ describe("notify-connection-event handler", () => {
     );
 
     expect(res.status).toBe(404);
+  });
+
+  it("deduplicates concurrent/repeated accepted pushes and releases claim on send failure", async () => {
+    const claimed = new Set<string>();
+    let failFirstSend = true;
+    let sendCount = 0;
+
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      claimNotificationDispatch: async ({ connectionId, event }) => {
+        const key = `${connectionId}:${event}`;
+        if (claimed.has(key)) {
+          return false;
+        }
+        claimed.add(key);
+        return true;
+      },
+      releaseNotificationDispatch: async ({ connectionId, event }) => {
+        claimed.delete(`${connectionId}:${event}`);
+      },
+      sendPushToUser: async () => {
+        sendCount += 1;
+        if (failFirstSend) {
+          failFirstSend = false;
+          return false;
+        }
+        return true;
+      },
+    });
+
+    const makeReq = () =>
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      });
+
+    // First call fails to push -> releases claim so a retry can succeed.
+    const r1 = await handler(makeReq());
+    expect(r1.status).toBe(200);
+    expect(sendCount).toBe(1);
+    expect(claimed.size).toBe(0);
+
+    // Retry succeeds and retains claim.
+    const r2 = await handler(makeReq());
+    expect(r2.status).toBe(200);
+    expect(sendCount).toBe(2);
+    expect(claimed.size).toBe(1);
+
+    // Duplicate call is deduplicated without calling sendPushToUser again.
+    const r3 = await handler(makeReq());
+    expect(r3.status).toBe(200);
+    expect(await r3.json()).toEqual({ ok: true, deduplicated: true });
+    expect(sendCount).toBe(2);
+  });
+
+  it("treats Expo error tickets as failed even on HTTP 200", async () => {
+    const result = await sendExpoPushMessages(
+      [{ to: "ExponentPushToken[abc]", title: "Hi", body: "Test" }],
+      undefined,
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ status: "error", message: "DeviceNotRegistered" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.acceptedTicketIds).toEqual([]);
   });
 });

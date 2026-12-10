@@ -198,6 +198,7 @@ export function PersonalizeCard({
           </View>
           <Switch
             accessibilityLabel="WhatsApp Match Alerts"
+            disabled={isSubmitting}
             value={whatsappAlertsOptIn}
             onValueChange={setWhatsappAlertsOptIn}
             trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
