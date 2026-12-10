@@ -18,6 +18,7 @@ import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
 import { createNotifyConnectionEventHandler } from "./notify-connection-event/handler.ts";
+import { createDispatchMatchAlertsHandler } from "./dispatch-match-alerts/handler.ts";
 import { sendExpoPushMessages } from "./_shared/notifications.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
@@ -3122,5 +3123,40 @@ describe("notify-connection-event handler", () => {
     expect(result.ok).toBe(false);
     expect(result.acceptedTicketIds).toEqual([]);
     expect(result.invalidTokens).toEqual(["ExponentPushToken[abc]"]);
+  });
+
+  it("dispatch-match-alerts requires service-role bearer token and schedules continuation", async () => {
+    const scheduledHouseholds: string[] = [];
+    const handler = createDispatchMatchAlertsHandler({
+      expectedServiceRoleKey: "service-role-secret",
+      dispatch: async (householdId) => {
+        scheduledHouseholds.push(householdId);
+      },
+      scheduleBackgroundTask: (task) => {
+        void task;
+      },
+    });
+
+    const unauth = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong", "Content-Type": "application/json" },
+        body: JSON.stringify({ householdId: "10000000-0000-4000-8000-000000000002" }),
+      }),
+    );
+    expect(unauth.status).toBe(401);
+
+    const ok = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer service-role-secret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ householdId: "10000000-0000-4000-8000-000000000002" }),
+      }),
+    );
+    expect(ok.status).toBe(202);
+    expect(scheduledHouseholds).toEqual(["10000000-0000-4000-8000-000000000002"]);
   });
 });
