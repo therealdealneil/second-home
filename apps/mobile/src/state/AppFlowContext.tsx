@@ -234,15 +234,20 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         setScopedAccountStatus({ userId: sessionUserId, status: nextStatus });
         if (nextStatus === "active" || nextStatus === "paused") {
           void loadMyProfileAndConnections(sessionUserId);
-          void flushPendingPushTokenDeletes(sessionUserId);
           configureForegroundNotifications();
-          void hasPersistedPushTokenForUser(sessionUserId).then((hasToken) => {
-            if (!hasToken && !cancelled && generation === authSyncGenerationRef.current) {
-              void registerForPushNotificationsAsync(sessionUserId, {
-                promptIfUndetermined: false,
-              });
-            }
-          });
+          void flushPendingPushTokenDeletes(sessionUserId)
+            .catch(() => undefined)
+            .then(async () => {
+              if (cancelled || generation !== authSyncGenerationRef.current) {
+                return;
+              }
+              const hasToken = await hasPersistedPushTokenForUser(sessionUserId);
+              if (!hasToken && !cancelled && generation === authSyncGenerationRef.current) {
+                void registerForPushNotificationsAsync(sessionUserId, {
+                  promptIfUndetermined: false,
+                });
+              }
+            });
         }
       }
     }

@@ -56,7 +56,7 @@ export async function sendExpoPushMessages(
   fetchImpl: typeof fetch = fetch,
 ): Promise<ExpoPushSendResult> {
   if (messages.length === 0) {
-    return { ok: true, acceptedTicketIds: [] };
+    return { ok: true, acceptedTicketIds: [], invalidTokens: [] };
   }
 
   const headers: Record<string, string> = {
@@ -163,7 +163,7 @@ export async function sendWhatsappBusinessMatchAlert(
 type MinimalAdminClient = {
   from: (table: string) => {
     select: (cols: string) => {
-      in: (col: string, vals: string[]) => Promise<{ data: unknown; error: unknown }>;
+      in: (col: string, vals: string[]) => PromiseLike<{ data: unknown; error: unknown }>;
     };
   };
 };
@@ -236,11 +236,14 @@ export async function notifyUserPush(params: {
     expoToken,
   );
   if (result.invalidTokens.length > 0) {
-    await adminClient
-      .from("device_push_tokens")
-      .delete()
-      .in("expo_push_token", result.invalidTokens)
-      .catch(() => undefined);
+    try {
+      await adminClient
+        .from("device_push_tokens")
+        .delete()
+        .in("expo_push_token", result.invalidTokens);
+    } catch {
+      // Best-effort stale token cleanup
+    }
   }
   return result.ok;
 }
@@ -264,19 +267,21 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
   const waTemplateName =
     Deno.env.get("WHATSAPP_MATCH_ALERT_TEMPLATE_NAME") ?? "new_gujarati_neighbor_match";
 
-  let afterUserId: string | null = null;
-  while (Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
-    const { data, error } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
-      p_household_id: householdId,
-      p_after_user_id: afterUserId,
-    });
+  const { data: stateRow } = await adminClient
+    .from("match_alert_dispatch_state")
+    .select("last_cursor_user_id, primary_completed_at")
+    .eq("trigger_household_id", householdId)
+    .maybeSingle();
 
-    if (error || !Array.isArray(data) || data.length === 0) {
-      break;
-    }
+  let afterUserId =
+    typeof stateRow?.last_cursor_user_id === "string" ? stateRow.last_cursor_user_id : null;
+  let primaryCompleted = Boolean(stateRow?.primary_completed_at);
+  let hitDeadline = false;
 
-    const recipients = data as MatchAlertRecipient[];
-    const lastUserId = recipients[recipients.length - 1]?.user_id ?? null;
+  async function processRecipients(
+    recipients: MatchAlertRecipient[],
+    retryFailed: boolean,
+  ): Promise<void> {
     let tokenMap: Map<string, string[]>;
     try {
       tokenMap = await fetchUserPushTokens(
@@ -284,7 +289,7 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
         recipients.map((r) => r.user_id),
       );
     } catch {
-      break;
+      return;
     }
 
     let cursor = 0;
@@ -312,7 +317,18 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
                 sound: "default" as const,
               })),
               expoToken,
-            ).catch(() => ({ ok: false, acceptedTicketIds: [] }));
+            ).catch(() => ({ ok: false, acceptedTicketIds: [], invalidTokens: [] }));
+
+            if (pushResult.invalidTokens.length > 0) {
+              try {
+                await adminClient
+                  .from("device_push_tokens")
+                  .delete()
+                  .in("expo_push_token", pushResult.invalidTokens);
+              } catch {
+                // Best-effort stale token cleanup
+              }
+            }
 
             await adminClient.from("match_alert_deliveries").upsert(
               {
@@ -347,12 +363,83 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
             );
           }
         }
+        if (cursor < recipients.length) {
+          hitDeadline = true;
+        }
       }),
     );
 
-    if (recipients.length < 100 || !lastUserId) {
+    const lastUserId = recipients[recipients.length - 1]?.user_id ?? null;
+    if (!retryFailed && lastUserId) {
+      await adminClient.from("match_alert_dispatch_state").upsert(
+        {
+          trigger_household_id: householdId,
+          last_cursor_user_id: lastUserId,
+          primary_completed_at: recipients.length < 100 ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "trigger_household_id" },
+      );
+    }
+  }
+
+  while (!primaryCompleted) {
+    if (Date.now() - startedAt >= MATCH_DISPATCH_DEADLINE_MS) {
+      hitDeadline = true;
       break;
     }
-    afterUserId = lastUserId;
+
+    const { data, error } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
+      p_household_id: householdId,
+      p_after_user_id: afterUserId,
+      p_retry_failed: false,
+    });
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      primaryCompleted = true;
+      await adminClient.from("match_alert_dispatch_state").upsert(
+        {
+          trigger_household_id: householdId,
+          last_cursor_user_id: afterUserId,
+          primary_completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "trigger_household_id" },
+      );
+      break;
+    }
+
+    const recipients = data as MatchAlertRecipient[];
+    await processRecipients(recipients, false);
+
+    if (recipients.length < 100) {
+      primaryCompleted = true;
+      break;
+    }
+    afterUserId = recipients[recipients.length - 1]?.user_id ?? null;
+  }
+
+  if (primaryCompleted && !hitDeadline && Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
+    const { data: failedData } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
+      p_household_id: householdId,
+      p_after_user_id: null,
+      p_retry_failed: true,
+    });
+    if (Array.isArray(failedData) && failedData.length > 0) {
+      await processRecipients(failedData as MatchAlertRecipient[], true);
+    }
+  }
+
+  if (hitDeadline) {
+    scheduleEdgeBackgroundTask(
+      fetch(`${supabaseUrl}/functions/v1/dispatch-match-alerts`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${serviceRoleKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ householdId }),
+      }),
+    );
   }
 }

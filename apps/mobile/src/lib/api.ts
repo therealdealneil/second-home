@@ -468,11 +468,16 @@ export async function notifyConnectionAccepted(connectionId: string): Promise<vo
 
 export async function updateWhatsappAlertsOptIn(userId: string, enabled: boolean): Promise<void> {
   const supabase = requireSupabase();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("users")
     .update({ whatsapp_alerts_opt_in: enabled })
-    .eq("id", userId);
+    .eq("id", userId)
+    .select("id")
+    .maybeSingle();
   if (error) {
     throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("Unable to update WhatsApp alert preference.");
   }
 }

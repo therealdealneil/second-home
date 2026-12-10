@@ -196,11 +196,18 @@ export async function registerForPushNotificationsAsync(
 
       if (myGen !== registrationGeneration) {
         // Logout/unregistration started while upsert was in-flight; remove the stale row.
-        await supabase
-          .from("device_push_tokens")
-          .delete()
-          .eq("user_id", userId)
-          .eq("expo_push_token", parsedToken.data);
+        try {
+          const { error: deleteErr } = await supabase
+            .from("device_push_tokens")
+            .delete()
+            .eq("user_id", userId)
+            .eq("expo_push_token", parsedToken.data);
+          if (deleteErr) {
+            await queuePendingDelete({ userId, token: parsedToken.data });
+          }
+        } catch {
+          await queuePendingDelete({ userId, token: parsedToken.data });
+        }
         return null;
       }
 
@@ -224,43 +231,42 @@ export async function registerForPushNotificationsAsync(
 export async function unregisterPushTokenAsync(userId: string): Promise<void> {
   registrationGeneration += 1;
   const run = (async () => {
-    if (pendingRegistration) {
-      await pendingRegistration.catch(() => null);
-    }
-
     const supabase = getSupabaseClient();
     const tokenToDelete = await readPersistedToken(userId);
-    if (!tokenToDelete) {
-      return;
-    }
 
-    await clearPersistedToken(userId);
+    const doCleanup = async () => {
+      if (pendingRegistration) {
+        await pendingRegistration.catch(() => null);
+      }
 
-    if (!supabase) {
-      await queuePendingDelete({ userId, token: tokenToDelete });
-      return;
-    }
+      const resolvedToken = tokenToDelete ?? (await readPersistedToken(userId));
+      if (!resolvedToken) {
+        return;
+      }
 
-    const deletePromise = supabase
-      .from("device_push_tokens")
-      .delete()
-      .eq("user_id", userId)
-      .eq("expo_push_token", tokenToDelete);
+      await clearPersistedToken(userId);
 
-    const timeoutPromise = new Promise<{ error: { message: string } }>((resolve) => {
-      setTimeout(
-        () => resolve({ error: { message: "Push token cleanup timed out." } }),
-        UNREGISTER_TIMEOUT_MS,
-      );
+      if (!supabase) {
+        await queuePendingDelete({ userId, token: resolvedToken });
+        return;
+      }
+
+      const { error } = await supabase
+        .from("device_push_tokens")
+        .delete()
+        .eq("user_id", userId)
+        .eq("expo_push_token", resolvedToken);
+
+      if (error) {
+        await queuePendingDelete({ userId, token: resolvedToken });
+      }
+    };
+
+    const timeoutPromise = new Promise<void>((resolve) => {
+      setTimeout(resolve, UNREGISTER_TIMEOUT_MS);
     });
 
-    const { error } = await Promise.race([deletePromise, timeoutPromise]).catch(() => ({
-      error: { message: "Push token cleanup failed." },
-    }));
-
-    if (error) {
-      await queuePendingDelete({ userId, token: tokenToDelete });
-    }
+    await Promise.race([doCleanup().catch(() => undefined), timeoutPromise]);
   })();
 
   pendingUnregistration = run;
