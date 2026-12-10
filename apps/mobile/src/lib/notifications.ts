@@ -16,6 +16,7 @@ type PersistedPushRegistration = {
 
 let registeredPushToken: PersistedPushRegistration | null = null;
 let pendingRegistration: Promise<string | null> | null = null;
+let pendingUnregistration: Promise<void> | null = null;
 let registrationGeneration = 0;
 let handlerConfigured = false;
 
@@ -76,6 +77,10 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
   const supabase = getSupabaseClient();
   if (!supabase) {
     return null;
+  }
+
+  if (pendingUnregistration) {
+    await pendingUnregistration.catch(() => undefined);
   }
 
   const myGen = registrationGeneration;
@@ -156,24 +161,37 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
 
 export async function unregisterPushTokenAsync(userId: string): Promise<void> {
   registrationGeneration += 1;
-  if (pendingRegistration) {
-    await pendingRegistration.catch(() => null);
-  }
+  const run = (async () => {
+    if (pendingRegistration) {
+      await pendingRegistration.catch(() => null);
+    }
 
-  const supabase = getSupabaseClient();
-  const tokenToDelete = await readPersistedToken(userId);
-  if (!supabase || !tokenToDelete) {
-    return;
-  }
+    const supabase = getSupabaseClient();
+    const tokenToDelete = await readPersistedToken(userId);
+    if (!supabase || !tokenToDelete) {
+      return;
+    }
 
-  const { error } = await supabase
-    .from("device_push_tokens")
-    .delete()
-    .eq("user_id", userId)
-    .eq("expo_push_token", tokenToDelete);
+    const { error } = await supabase
+      .from("device_push_tokens")
+      .delete()
+      .eq("user_id", userId)
+      .eq("expo_push_token", tokenToDelete);
 
-  if (!error) {
+    if (error) {
+      throw new Error(error.message);
+    }
+
     await clearPersistedToken(userId);
+  })();
+
+  pendingUnregistration = run;
+  try {
+    await run;
+  } finally {
+    if (pendingUnregistration === run) {
+      pendingUnregistration = null;
+    }
   }
 }
 

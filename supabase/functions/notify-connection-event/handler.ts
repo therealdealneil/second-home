@@ -89,12 +89,15 @@ export function createNotifyConnectionEventHandler(deps: NotifyConnectionEventDe
     }
 
     if (deps.claimNotificationDispatch) {
-      const claimed = await deps
-        .claimNotificationDispatch({
+      let claimed: boolean;
+      try {
+        claimed = await deps.claimNotificationDispatch({
           connectionId: parsed.data.connectionId,
           event: parsed.data.event,
-        })
-        .catch(() => true);
+        });
+      } catch {
+        return errorResponse(503, "service_unavailable", "Unable to claim notification dispatch.");
+      }
       if (!claimed) {
         return jsonResponse({ ok: true, deduplicated: true }, 200);
       }

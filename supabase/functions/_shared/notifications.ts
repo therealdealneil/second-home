@@ -30,6 +30,25 @@ export function scheduleEdgeBackgroundTask(task: Promise<unknown>): void {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 5_000;
+const MATCH_DISPATCH_DEADLINE_MS = 25_000;
+const MATCH_DISPATCH_CONCURRENCY = 5;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function sendExpoPushMessages(
   messages: readonly ExpoPushMessage[],
   expoAccessToken?: string,
@@ -47,11 +66,15 @@ export async function sendExpoPushMessages(
     headers.Authorization = `Bearer ${expoAccessToken.trim()}`;
   }
 
-  const res = await fetchImpl("https://exp.host/--/api/v2/push/send", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(messages),
-  });
+  const res = await fetchWithTimeout(
+    "https://exp.host/--/api/v2/push/send",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(messages),
+    },
+    fetchImpl,
+  );
 
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
@@ -94,7 +117,7 @@ export async function sendWhatsappBusinessMatchAlert(
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
   const digits = params.recipientPhoneE164.replace(/^\+/, "");
-  const res = await fetchImpl(
+  const res = await fetchWithTimeout(
     `https://graph.facebook.com/v21.0/${encodeURIComponent(params.phoneNumberId)}/messages`,
     {
       method: "POST",
@@ -122,7 +145,9 @@ export async function sendWhatsappBusinessMatchAlert(
         },
       }),
     },
+    fetchImpl,
   );
+  await res.body?.cancel().catch(() => undefined);
   return res.ok;
 }
 
@@ -207,71 +232,97 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data, error } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
-    p_household_id: householdId,
-  });
-
-  if (error || !Array.isArray(data) || data.length === 0) {
-    return;
-  }
-
-  const recipients = data as MatchAlertRecipient[];
-  const tokenMap = await fetchUserPushTokens(
-    adminClient,
-    recipients.map((r) => r.user_id),
-  );
-
+  const startedAt = Date.now();
   const expoToken = Deno.env.get("EXPO_ACCESS_TOKEN");
   const waAccessToken = Deno.env.get("WHATSAPP_BUSINESS_ACCESS_TOKEN");
   const waPhoneNumberId = Deno.env.get("WHATSAPP_BUSINESS_PHONE_NUMBER_ID");
   const waTemplateName =
     Deno.env.get("WHATSAPP_MATCH_ALERT_TEMPLATE_NAME") ?? "new_gujarati_neighbor_match";
 
-  for (const recipient of recipients) {
-    const pushTokens = tokenMap.get(recipient.user_id) ?? [];
-    if (pushTokens.length > 0) {
-      const pushResult = await sendExpoPushMessages(
-        pushTokens.map((to) => ({
-          to,
-          title: `New ${recipient.hometown_district} neighbor nearby`,
-          body: `A family from ${recipient.hometown_district} just joined near ${recipient.neighborhood_name}.`,
-          data: { type: "new_match", householdId },
-          sound: "default" as const,
-        })),
-        expoToken,
-      ).catch(() => ({ ok: false, acceptedTicketIds: [] }));
+  let afterUserId: string | null = null;
+  while (Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
+    const { data, error } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
+      p_household_id: householdId,
+      p_after_user_id: afterUserId,
+    });
 
-      await adminClient.from("match_alert_deliveries").upsert(
-        {
-          recipient_user_id: recipient.user_id,
-          trigger_household_id: householdId,
-          channel: "push",
-          status: pushResult.ok ? "sent" : "failed",
-        },
-        { onConflict: "recipient_user_id,trigger_household_id,channel", ignoreDuplicates: true },
-      );
+    if (error || !Array.isArray(data) || data.length === 0) {
+      break;
     }
 
-    if (recipient.whatsapp_alerts_opt_in && waAccessToken && waPhoneNumberId) {
-      const waOk = await sendWhatsappBusinessMatchAlert({
-        phoneNumberId: waPhoneNumberId,
-        accessToken: waAccessToken,
-        templateName: waTemplateName,
-        recipientPhoneE164: recipient.phone_e164,
-        recipientFirstName: recipient.first_name,
-        hometownDistrict: recipient.hometown_district,
-        neighborhoodName: recipient.neighborhood_name,
-      }).catch(() => false);
+    const recipients = data as MatchAlertRecipient[];
+    const lastUserId = recipients[recipients.length - 1]?.user_id ?? null;
+    const tokenMap = await fetchUserPushTokens(
+      adminClient,
+      recipients.map((r) => r.user_id),
+    );
 
-      await adminClient.from("match_alert_deliveries").upsert(
-        {
-          recipient_user_id: recipient.user_id,
-          trigger_household_id: householdId,
-          channel: "whatsapp",
-          status: waOk ? "sent" : "failed",
-        },
-        { onConflict: "recipient_user_id,trigger_household_id,channel", ignoreDuplicates: true },
-      );
+    let cursor = 0;
+    const workerCount = Math.min(MATCH_DISPATCH_CONCURRENCY, recipients.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
+          const idx = cursor++;
+          if (idx >= recipients.length) {
+            return;
+          }
+          const recipient = recipients[idx];
+          if (!recipient) {
+            return;
+          }
+
+          const pushTokens = tokenMap.get(recipient.user_id) ?? [];
+          if (pushTokens.length > 0) {
+            const pushResult = await sendExpoPushMessages(
+              pushTokens.map((to) => ({
+                to,
+                title: `New ${recipient.hometown_district} neighbor nearby`,
+                body: `A family from ${recipient.hometown_district} just joined near ${recipient.neighborhood_name}.`,
+                data: { type: "new_match", householdId },
+                sound: "default" as const,
+              })),
+              expoToken,
+            ).catch(() => ({ ok: false, acceptedTicketIds: [] }));
+
+            await adminClient.from("match_alert_deliveries").upsert(
+              {
+                recipient_user_id: recipient.user_id,
+                trigger_household_id: householdId,
+                channel: "push",
+                status: pushResult.ok ? "sent" : "failed",
+              },
+              { onConflict: "recipient_user_id,trigger_household_id,channel" },
+            );
+          }
+
+          if (recipient.whatsapp_alerts_opt_in && waAccessToken && waPhoneNumberId) {
+            const waOk = await sendWhatsappBusinessMatchAlert({
+              phoneNumberId: waPhoneNumberId,
+              accessToken: waAccessToken,
+              templateName: waTemplateName,
+              recipientPhoneE164: recipient.phone_e164,
+              recipientFirstName: recipient.first_name,
+              hometownDistrict: recipient.hometown_district,
+              neighborhoodName: recipient.neighborhood_name,
+            }).catch(() => false);
+
+            await adminClient.from("match_alert_deliveries").upsert(
+              {
+                recipient_user_id: recipient.user_id,
+                trigger_household_id: householdId,
+                channel: "whatsapp",
+                status: waOk ? "sent" : "failed",
+              },
+              { onConflict: "recipient_user_id,trigger_household_id,channel" },
+            );
+          }
+        }
+      }),
+    );
+
+    if (recipients.length < 100 || !lastUserId) {
+      break;
     }
+    afterUserId = lastUserId;
   }
 }
