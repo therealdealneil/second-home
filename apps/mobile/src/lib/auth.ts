@@ -169,20 +169,80 @@ export async function sendTwilioPhoneOtp(rawPhone: string): Promise<string> {
   return normalized;
 }
 
-async function extractFunctionErrorMessage(error: unknown, fallback: string): Promise<string> {
+type ErrorPayload = { message?: unknown; error?: unknown };
+
+function pickErrorText(payload: ErrorPayload): string | null {
+  if (typeof payload.message === "string" && payload.message.trim().length > 0) {
+    return payload.message.trim();
+  }
+  if (typeof payload.error === "string" && payload.error.trim().length > 0) {
+    return payload.error.trim();
+  }
+  return null;
+}
+
+async function readContextErrorMessage(context: Record<string, unknown>): Promise<string | null> {
+  let target: Record<string, unknown> = context;
+  if (typeof context.clone === "function") {
+    try {
+      const cloned = (context.clone as () => unknown)();
+      if (typeof cloned === "object" && cloned !== null) {
+        target = cloned as Record<string, unknown>;
+      }
+    } catch {
+      target = context;
+    }
+  }
+
+  if (typeof target.text === "function") {
+    try {
+      const raw = await (target.text as () => Promise<string>)();
+      const trimmed = raw.trim();
+      if (trimmed.length > 0) {
+        try {
+          const parsed = JSON.parse(trimmed) as ErrorPayload | null;
+          if (parsed && typeof parsed === "object") {
+            return pickErrorText(parsed) ?? trimmed;
+          }
+        } catch {
+          return trimmed;
+        }
+      }
+    } catch {
+      // Fall back to SDK error message
+    }
+    return null;
+  }
+
+  if (typeof target.json === "function") {
+    try {
+      const body = (await (target.json as () => Promise<unknown>)()) as ErrorPayload | null;
+      if (body && typeof body === "object") {
+        return pickErrorText(body);
+      }
+    } catch {
+      // Fall back to SDK error message
+    }
+    return null;
+  }
+
+  return pickErrorText(context as ErrorPayload);
+}
+
+/**
+ * Extracts a human-readable error message from Supabase Edge Function errors,
+ * tolerating React Native Response polyfills where `instanceof Response` or `.clone()` may fail.
+ */
+export async function extractFunctionErrorMessage(
+  error: unknown,
+  fallback: string,
+): Promise<string> {
   if (typeof error === "object" && error !== null && "context" in error) {
     const context = (error as { context?: unknown }).context;
-    if (context instanceof Response) {
-      try {
-        const body = (await context.clone().json()) as { message?: unknown; error?: unknown };
-        if (typeof body.message === "string" && body.message.trim().length > 0) {
-          return body.message;
-        }
-        if (typeof body.error === "string" && body.error.trim().length > 0) {
-          return body.error;
-        }
-      } catch {
-        // Fall back to SDK error message
+    if (typeof context === "object" && context !== null) {
+      const extracted = await readContextErrorMessage(context as Record<string, unknown>);
+      if (extracted) {
+        return extracted;
       }
     }
   }
