@@ -13,18 +13,32 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 
 type PersonalizeCardProps = {
   initialDraft: PersonalizationDraft;
   pendingInviteCode: string | null;
+  inviteCode?: string | null;
+  isSubmitting?: boolean;
+  submitError?: string | null;
   onComplete: (draft?: PersonalizationDraft) => void;
 };
 
 export function PersonalizeCard({
   initialDraft,
   pendingInviteCode,
+  inviteCode = null,
+  isSubmitting = false,
+  submitError = null,
   onComplete,
 }: PersonalizeCardProps) {
   const { height: windowHeight } = useWindowDimensions();
@@ -52,13 +66,16 @@ export function PersonalizeCard({
   }
 
   async function handleInviteFamily() {
+    if (!inviteCode) {
+      return;
+    }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const url = buildHouseholdInviteWhatsappUrl("mockinv0001");
+    const url = buildHouseholdInviteWhatsappUrl(inviteCode);
     const opened = await openWhatsappUrl(url);
     setInviteStatus(
       opened
         ? "WhatsApp invite opened."
-        : "WhatsApp unavailable on this simulator — invite link ready: /join-household?code=mockinv0001",
+        : `WhatsApp unavailable — share invite code: ${inviteCode}`,
     );
   }
 
@@ -156,27 +173,47 @@ export function PersonalizeCard({
           </Text>
         ) : null}
 
-        {!pendingInviteCode ? (
+        {!pendingInviteCode && inviteCode ? (
           <Pressable style={styles.whatsappInviteButton} onPress={() => void handleInviteFamily()}>
             <Ionicons name="logo-whatsapp" size={16} color="#15803D" />
             <Text style={styles.whatsappInviteText}>Add Spouse / Family in Your Home</Text>
           </Pressable>
+        ) : !pendingInviteCode ? (
+          <Text style={styles.inviteStatus}>
+            You can invite your spouse or family members from your Account sheet right after saving
+            your household pin.
+          </Text>
         ) : null}
 
         {inviteStatus ? <Text style={styles.inviteStatus}>{inviteStatus}</Text> : null}
       </ScrollView>
 
+      {submitError ? (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {submitError}
+        </Text>
+      ) : null}
+
       <View style={styles.actionsRow}>
         <Pressable
-          style={styles.primaryButton}
+          style={[styles.primaryButton, isSubmitting && styles.buttonDisabled]}
+          disabled={isSubmitting}
           onPress={() => {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             onComplete({ ageBracket, lifeStage, interests });
           }}
         >
-          <Text style={styles.primaryButtonText}>Save & Explore Map</Text>
+          {isSubmitting ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.primaryButtonText}>Save &amp; Explore Map</Text>
+          )}
         </Pressable>
-        <Pressable style={styles.secondaryButton} onPress={() => onComplete()}>
+        <Pressable
+          style={[styles.secondaryButton, isSubmitting && styles.buttonDisabled]}
+          disabled={isSubmitting}
+          onPress={() => onComplete()}
+        >
           <Text style={styles.secondaryButtonText}>Skip</Text>
         </Pressable>
       </View>
@@ -278,6 +315,14 @@ const styles = StyleSheet.create({
   inviteStatus: {
     fontSize: 11,
     color: "#475569",
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  buttonDisabled: {
+    opacity: 0.65,
   },
   actionsRow: {
     flexDirection: "row",

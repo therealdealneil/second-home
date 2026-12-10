@@ -40,7 +40,7 @@ function ensureGoogleConfigured() {
   googleConfigured = true;
 }
 
-function requireSupabase() {
+export function requireSupabase() {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(
@@ -169,7 +169,10 @@ export async function sendTwilioPhoneOtp(rawPhone: string): Promise<string> {
   return normalized;
 }
 
-async function extractFunctionErrorMessage(error: unknown, fallback: string): Promise<string> {
+export async function extractFunctionErrorMessage(
+  error: unknown,
+  fallback: string,
+): Promise<string> {
   if (typeof error === "object" && error !== null && "context" in error) {
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {

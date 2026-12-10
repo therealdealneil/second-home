@@ -3,6 +3,7 @@ export * from "./discovery";
 export * from "./edgeSecurity";
 export * from "./enums";
 export * from "./h3";
+export * from "./liveApi";
 export * from "./locations";
 export * from "./navigation";
 export * from "./spatial";
