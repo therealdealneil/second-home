@@ -371,7 +371,7 @@ export async function fetchLiveWhatsappHandoffLink(connectionId: string): Promis
 
 export async function setLiveGhostMode(paused: boolean): Promise<void> {
   const supabase = requireSupabase();
-  const { error } = await supabase.rpc("set_ghost_mode", { p_paused: paused });
+  const { error } = await supabase.rpc("set_ghost_mode", { p_enabled: paused });
   if (error) {
     throw new Error(error.message);
   }
@@ -387,7 +387,7 @@ export async function blockLiveUser(targetUserId: string): Promise<void> {
 
 export async function vouchLiveUser(targetUserId: string): Promise<void> {
   const supabase = requireSupabase();
-  const { error } = await supabase.rpc("vouch_for_user", { p_target_user_id: targetUserId });
+  const { error } = await supabase.rpc("vouch_for_user", { p_vouched_user_id: targetUserId });
   if (error) {
     throw new Error(error.message);
   }
