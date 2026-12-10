@@ -17,6 +17,8 @@ import { createDeleteAccountHandler } from "./delete-account/handler.ts";
 import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
+import { createNotifyConnectionEventHandler } from "./notify-connection-event/handler.ts";
+import { sendExpoPushMessages } from "./_shared/notifications.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
 import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
@@ -2932,5 +2934,192 @@ describe("delete-account handler", () => {
       }),
     );
     expect(res.status).toBe(500);
+  });
+});
+
+describe("notify-connection-event handler", () => {
+  const USER_A = "11111111-1111-4111-8111-111111111111";
+  const USER_B = "22222222-2222-4222-8222-222222222222";
+
+  it("notifies the original requester when the recipient accepts", async () => {
+    const sent: Array<{ recipientUserId: string; title: string; data: Record<string, unknown> }> =
+      [];
+
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async ({ connectionId, recipientUserId }) => {
+        expect(recipientUserId).toBe(USER_B);
+        return {
+          requesterId: USER_A,
+          recipientFirstName: "Meera",
+          recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+        };
+      },
+      sendPushToUser: async (msg) => {
+        sent.push(msg);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.recipientUserId).toBe(USER_A);
+    expect(sent[0]?.title).toContain("Meera");
+    expect(sent[0]?.data.type).toBe("connection_accepted");
+  });
+
+  it("returns 404 if accepted connection is not found for caller", async () => {
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => null,
+      sendPushToUser: async () => {},
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(404);
+  });
+
+  it("deduplicates concurrent/repeated accepted pushes and releases claim on send failure", async () => {
+    const claimed = new Set<string>();
+    let failFirstSend = true;
+    let sendCount = 0;
+
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      claimNotificationDispatch: async ({ connectionId, event }) => {
+        const key = `${connectionId}:${event}`;
+        if (claimed.has(key)) {
+          return false;
+        }
+        claimed.add(key);
+        return true;
+      },
+      releaseNotificationDispatch: async ({ connectionId, event }) => {
+        claimed.delete(`${connectionId}:${event}`);
+      },
+      sendPushToUser: async () => {
+        sendCount += 1;
+        if (failFirstSend) {
+          failFirstSend = false;
+          return false;
+        }
+        return true;
+      },
+    });
+
+    const makeReq = () =>
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      });
+
+    // First call fails to push -> releases claim so a retry can succeed.
+    const r1 = await handler(makeReq());
+    expect(r1.status).toBe(200);
+    expect(sendCount).toBe(1);
+    expect(claimed.size).toBe(0);
+
+    // Retry succeeds and retains claim.
+    const r2 = await handler(makeReq());
+    expect(r2.status).toBe(200);
+    expect(sendCount).toBe(2);
+    expect(claimed.size).toBe(1);
+
+    // Duplicate call is deduplicated without calling sendPushToUser again.
+    const r3 = await handler(makeReq());
+    expect(r3.status).toBe(200);
+    expect(await r3.json()).toEqual({ ok: true, deduplicated: true });
+    expect(sendCount).toBe(2);
+  });
+
+  it("returns 503 without sending if claimNotificationDispatch throws", async () => {
+    let sentCount = 0;
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      claimNotificationDispatch: async () => {
+        throw new Error("redis unavailable");
+      },
+      sendPushToUser: async () => {
+        sentCount += 1;
+        return true;
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(503);
+    expect(sentCount).toBe(0);
+  });
+
+  it("treats Expo error tickets as failed even on HTTP 200", async () => {
+    const result = await sendExpoPushMessages(
+      [{ to: "ExponentPushToken[abc]", title: "Hi", body: "Test" }],
+      undefined,
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ status: "error", message: "DeviceNotRegistered" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.acceptedTicketIds).toEqual([]);
   });
 });

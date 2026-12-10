@@ -18,6 +18,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
   useWindowDimensions,
@@ -30,7 +31,7 @@ type PersonalizeCardProps = {
   inviteCode?: string | null;
   isSubmitting?: boolean;
   submitError?: string | null;
-  onComplete: (draft?: PersonalizationDraft) => void;
+  onComplete: (draft?: PersonalizationDraft, whatsappAlertsOptIn?: boolean) => void;
 };
 
 export function PersonalizeCard({
@@ -47,6 +48,7 @@ export function PersonalizeCard({
   const [interests, setInterests] = useState<OnboardingInterest[]>(initialDraft.interests);
   const [interestNotice, setInterestNotice] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
+  const [whatsappAlertsOptIn, setWhatsappAlertsOptIn] = useState(false);
 
   function toggleInterest(item: OnboardingInterest) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -186,6 +188,22 @@ export function PersonalizeCard({
         ) : null}
 
         {inviteStatus ? <Text style={styles.inviteStatus}>{inviteStatus}</Text> : null}
+
+        <View style={styles.alertOptInRow}>
+          <View style={styles.alertOptInTextCol}>
+            <Text style={styles.alertOptInTitle}>WhatsApp Match Alerts</Text>
+            <Text style={styles.alertOptInSub}>
+              Get a WhatsApp alert when someone from your Gujarat district joins within 10 mi.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="WhatsApp Match Alerts"
+            disabled={isSubmitting}
+            value={whatsappAlertsOptIn}
+            onValueChange={setWhatsappAlertsOptIn}
+            trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+          />
+        </View>
       </ScrollView>
 
       {submitError ? (
@@ -200,7 +218,7 @@ export function PersonalizeCard({
           disabled={isSubmitting}
           onPress={() => {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            onComplete({ ageBracket, lifeStage, interests });
+            onComplete({ ageBracket, lifeStage, interests }, whatsappAlertsOptIn);
           }}
         >
           {isSubmitting ? (
@@ -212,7 +230,7 @@ export function PersonalizeCard({
         <Pressable
           style={[styles.secondaryButton, isSubmitting && styles.buttonDisabled]}
           disabled={isSubmitting}
-          onPress={() => onComplete()}
+          onPress={() => onComplete(undefined, whatsappAlertsOptIn)}
         >
           <Text style={styles.secondaryButtonText}>Skip</Text>
         </Pressable>
@@ -320,6 +338,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: "#B91C1C",
+  },
+  alertOptInRow: {
+    marginTop: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  alertOptInTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  alertOptInTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  alertOptInSub: {
+    fontSize: 11,
+    lineHeight: 15,
+    color: "#475569",
   },
   buttonDisabled: {
     opacity: 0.65,

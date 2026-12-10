@@ -10,6 +10,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from "react-native";
@@ -42,9 +43,17 @@ function confirmDialog(
 
 export default function AccountSheet() {
   const router = useRouter();
-  const { state, isHydrated, authSession, accountStatus, myHousehold, signOut, deleteAccount } =
-    useAppFlow();
-  const [busyAction, setBusyAction] = useState<"sign_out" | "delete" | null>(null);
+  const {
+    state,
+    isHydrated,
+    authSession,
+    accountStatus,
+    myHousehold,
+    setWhatsappAlertsOptIn,
+    signOut,
+    deleteAccount,
+  } = useAppFlow();
+  const [busyAction, setBusyAction] = useState<"sign_out" | "delete" | "alerts" | null>(null);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -158,6 +167,36 @@ export default function AccountSheet() {
           <Text style={styles.rowLabel}>Gujarat Origin</Text>
           <Text style={styles.rowValue}>{state.selectedOrigin?.displayName ?? "Not selected"}</Text>
         </View>
+
+        {myHousehold ? (
+          <View style={styles.row}>
+            <View style={styles.alertCol}>
+              <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
+              <Text style={styles.alertSub}>
+                Notify on WhatsApp when a neighbor from your district joins within 10 mi
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="WhatsApp Match Alerts"
+              disabled={isBusy}
+              value={myHousehold.whatsappAlertsOptIn}
+              trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+              onValueChange={(nextValue) => {
+                setErrorMessage(null);
+                setBusyAction("alerts");
+                void setWhatsappAlertsOptIn(nextValue)
+                  .catch((err) => {
+                    setErrorMessage(
+                      err instanceof Error
+                        ? err.message
+                        : "Unable to update WhatsApp alert preference.",
+                    );
+                  })
+                  .finally(() => setBusyAction(null));
+              }}
+            />
+          </View>
+        ) : null}
       </View>
 
       {myHousehold?.inviteCode ? (
@@ -307,6 +346,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
+  },
+  alertCol: {
+    flex: 1,
+    gap: 2,
+  },
+  alertSub: {
+    fontSize: 11,
+    color: "#64748B",
+    lineHeight: 15,
   },
   statusPill: {
     backgroundColor: "#CCFBF1",

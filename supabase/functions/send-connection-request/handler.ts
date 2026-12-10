@@ -20,6 +20,12 @@ export type SendConnectionRequestDeps = {
   redis: UpstashRedisClient;
   attestation: AttestationDeps;
   nowMs?: () => number;
+  onConnectionCreated?: (params: {
+    connectionId: string;
+    recipientId: string;
+    requesterId: string;
+  }) => Promise<void>;
+  scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
 
 export function createSendConnectionRequestHandler(deps: SendConnectionRequestDeps) {
@@ -171,6 +177,19 @@ export function createSendConnectionRequestHandler(deps: SendConnectionRequestDe
         recipientId: recipient.id,
         icebreakerText: parsed.data.icebreakerText,
       });
+
+      if (deps.onConnectionCreated) {
+        const task = Promise.resolve(
+          deps.onConnectionCreated({
+            connectionId: created.id,
+            recipientId: recipient.id,
+            requesterId: requester.id,
+          }),
+        ).catch(() => undefined);
+        if (deps.scheduleBackgroundTask) {
+          deps.scheduleBackgroundTask(task);
+        }
+      }
 
       return jsonResponse(
         {

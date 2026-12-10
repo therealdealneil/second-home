@@ -39,12 +39,19 @@ import {
   fetchLiveMatchingHouseholds,
   fetchLiveWhatsappHandoffLink,
   joinLiveHousehold,
+  notifyConnectionAccepted,
   reportLiveUser,
   respondToLiveConnectionRequest,
   sendLiveConnectionRequest,
   setLiveGhostMode,
+  updateWhatsappAlertsOptIn,
   vouchLiveUser,
 } from "@/lib/api";
+import {
+  configureForegroundNotifications,
+  registerForPushNotificationsAsync,
+  unregisterPushTokenAsync,
+} from "@/lib/notifications";
 import {
   deleteCurrentAccount,
   fetchCurrentAccountStatus,
@@ -116,6 +123,7 @@ type AppFlowContextValue = {
     memberUserIds: readonly string[];
   }) => Promise<void>;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => Promise<void>;
+  setWhatsappAlertsOptIn: (enabled: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<{ appleRevocation?: AppleRevocationStatus }>;
   resetPrototypeFlow: () => void;
@@ -224,6 +232,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         setScopedAccountStatus({ userId: sessionUserId, status: nextStatus });
         if (nextStatus === "active" || nextStatus === "paused") {
           void loadMyProfileAndConnections(sessionUserId);
+          configureForegroundNotifications();
+          void registerForPushNotificationsAsync(sessionUserId);
         }
       }
     }
@@ -570,6 +580,9 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
               : conn,
           ),
         );
+        if (params.action === "accept") {
+          void notifyConnectionAccepted(params.connectionId);
+        }
       }
       await refreshLiveConnections().catch(() => undefined);
     },
@@ -634,8 +647,41 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     void AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
   }, [trackedDispatch]);
 
+  const setWhatsappAlertsOptIn = useCallback(
+    async (enabled: boolean) => {
+      const userId = authSession?.user?.id;
+      if (!userId || !getSupabaseClient()) {
+        return;
+      }
+      await updateWhatsappAlertsOptIn(userId, enabled);
+      if (currentUserIdRef.current !== userId) {
+        return;
+      }
+      setMyHousehold((prev) => (prev ? { ...prev, whatsappAlertsOptIn: enabled } : prev));
+    },
+    [authSession?.user?.id],
+  );
+
   const signOut = useCallback(async () => {
     const startingGeneration = authSyncGenerationRef.current;
+    const userId = currentUserIdRef.current;
+    if (userId) {
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await unregisterPushTokenAsync(userId);
+          lastError = null;
+          break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      if (lastError) {
+        throw lastError instanceof Error
+          ? lastError
+          : new Error("Unable to unregister push notifications before signing out.");
+      }
+    }
     await signOutAuthProviders();
     if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
       clearLocalSessionAndFlow();
@@ -644,6 +690,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const deleteAccount = useCallback(async () => {
     const startingGeneration = authSyncGenerationRef.current;
+    const userId = currentUserIdRef.current;
+    if (userId) {
+      await unregisterPushTokenAsync(userId).catch(() => undefined);
+    }
     const result = await deleteCurrentAccount();
     if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
       clearLocalSessionAndFlow();
@@ -699,6 +749,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       blockHousehold,
       reportMember,
+      setWhatsappAlertsOptIn,
       signOut,
       deleteAccount,
       resetPrototypeFlow,
@@ -731,6 +782,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       blockHousehold,
       reportMember,
+      setWhatsappAlertsOptIn,
       signOut,
       deleteAccount,
       resetPrototypeFlow,
