@@ -18,6 +18,7 @@ export type MatchAlertRecipient = {
 export type ExpoPushSendResult = {
   ok: boolean;
   acceptedTicketIds: string[];
+  invalidTokens: string[];
 };
 
 export function scheduleEdgeBackgroundTask(task: Promise<unknown>): void {
@@ -78,30 +79,38 @@ export async function sendExpoPushMessages(
 
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
-    return { ok: false, acceptedTicketIds: [] };
+    return { ok: false, acceptedTicketIds: [], invalidTokens: [] };
   }
 
   const body = (await res.json().catch(() => null)) as {
-    data?: Array<{ status?: unknown; id?: unknown }>;
+    data?: Array<{ status?: unknown; id?: unknown; details?: { error?: unknown } }>;
   } | null;
   const tickets = Array.isArray(body?.data) ? body.data : null;
   if (!tickets || tickets.length === 0) {
-    return { ok: false, acceptedTicketIds: [] };
+    return { ok: false, acceptedTicketIds: [], invalidTokens: [] };
   }
 
   const acceptedTicketIds: string[] = [];
+  const invalidTokens: string[] = [];
   let allOk = true;
-  for (const ticket of tickets) {
+  for (let i = 0; i < tickets.length; i += 1) {
+    const ticket = tickets[i];
     if (ticket?.status === "ok") {
       if (typeof ticket.id === "string" && ticket.id.length > 0) {
         acceptedTicketIds.push(ticket.id);
       }
     } else {
       allOk = false;
+      if (ticket?.details?.error === "DeviceNotRegistered") {
+        const invalidToken = messages[i]?.to;
+        if (invalidToken) {
+          invalidTokens.push(invalidToken);
+        }
+      }
     }
   }
 
-  return { ok: allOk && acceptedTicketIds.length > 0, acceptedTicketIds };
+  return { ok: allOk && acceptedTicketIds.length > 0, acceptedTicketIds, invalidTokens };
 }
 
 export async function sendWhatsappBusinessMatchAlert(
@@ -173,7 +182,11 @@ export async function fetchUserPushTokens(
     .in("user_id", [...userIds]);
 
   if (error || !data) {
-    return result;
+    throw new Error(
+      typeof (error as { message?: unknown } | null)?.message === "string"
+        ? (error as { message: string }).message
+        : "Unable to fetch push tokens.",
+    );
   }
   for (const row of data as Array<{ user_id: string; expo_push_token: string }>) {
     const existing = result.get(row.user_id) ?? [];
@@ -200,7 +213,12 @@ export async function notifyUserPush(params: {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const tokenMap = await fetchUserPushTokens(adminClient, [params.recipientUserId]);
+  let tokenMap: Map<string, string[]>;
+  try {
+    tokenMap = await fetchUserPushTokens(adminClient, [params.recipientUserId]);
+  } catch {
+    return false;
+  }
   const tokens = tokenMap.get(params.recipientUserId) ?? [];
   if (tokens.length === 0) {
     return true;
@@ -217,6 +235,13 @@ export async function notifyUserPush(params: {
     })),
     expoToken,
   );
+  if (result.invalidTokens.length > 0) {
+    await adminClient
+      .from("device_push_tokens")
+      .delete()
+      .in("expo_push_token", result.invalidTokens)
+      .catch(() => undefined);
+  }
   return result.ok;
 }
 
@@ -252,10 +277,15 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
 
     const recipients = data as MatchAlertRecipient[];
     const lastUserId = recipients[recipients.length - 1]?.user_id ?? null;
-    const tokenMap = await fetchUserPushTokens(
-      adminClient,
-      recipients.map((r) => r.user_id),
-    );
+    let tokenMap: Map<string, string[]>;
+    try {
+      tokenMap = await fetchUserPushTokens(
+        adminClient,
+        recipients.map((r) => r.user_id),
+      );
+    } catch {
+      break;
+    }
 
     let cursor = 0;
     const workerCount = Math.min(MATCH_DISPATCH_CONCURRENCY, recipients.length);

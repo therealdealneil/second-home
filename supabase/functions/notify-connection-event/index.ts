@@ -13,17 +13,14 @@ Deno.serve(
     const redisUrl = Deno.env.get("UPSTASH_REDIS_REST_URL");
     const redisToken = Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
 
-    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
+    if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey || !redisUrl || !redisToken) {
       return errorResponse(500, "server_configuration_error", "Server configuration error.");
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const redis =
-      redisUrl && redisToken
-        ? createUpstashRedisClient({ url: redisUrl, token: redisToken })
-        : null;
+    const redis = createUpstashRedisClient({ url: redisUrl, token: redisToken });
     const claimToken = crypto.randomUUID();
 
     const handler = createNotifyConnectionEventHandler({
@@ -75,16 +72,12 @@ Deno.serve(
         };
       },
 
-      claimNotificationDispatch: redis
-        ? async ({ connectionId, event }) =>
-            redis.setNxEx(`notify:conn:${connectionId}:${event}`, 86_400, claimToken)
-        : undefined,
+      claimNotificationDispatch: async ({ connectionId, event }) =>
+        redis.setNxEx(`notify:conn:${connectionId}:${event}`, 86_400, claimToken),
 
-      releaseNotificationDispatch: redis
-        ? async ({ connectionId, event }) => {
-            await redis.releaseLockIfOwner(`notify:conn:${connectionId}:${event}`, claimToken);
-          }
-        : undefined,
+      releaseNotificationDispatch: async ({ connectionId, event }) => {
+        await redis.releaseLockIfOwner(`notify:conn:${connectionId}:${event}`, claimToken);
+      },
 
       async sendPushToUser(params) {
         return await notifyUserPush(params);

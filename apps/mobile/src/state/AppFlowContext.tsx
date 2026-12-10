@@ -49,6 +49,8 @@ import {
 } from "@/lib/api";
 import {
   configureForegroundNotifications,
+  flushPendingPushTokenDeletes,
+  hasPersistedPushTokenForUser,
   registerForPushNotificationsAsync,
   unregisterPushTokenAsync,
 } from "@/lib/notifications";
@@ -232,8 +234,15 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         setScopedAccountStatus({ userId: sessionUserId, status: nextStatus });
         if (nextStatus === "active" || nextStatus === "paused") {
           void loadMyProfileAndConnections(sessionUserId);
+          void flushPendingPushTokenDeletes(sessionUserId);
           configureForegroundNotifications();
-          void registerForPushNotificationsAsync(sessionUserId);
+          void hasPersistedPushTokenForUser(sessionUserId).then((hasToken) => {
+            if (!hasToken && !cancelled && generation === authSyncGenerationRef.current) {
+              void registerForPushNotificationsAsync(sessionUserId, {
+                promptIfUndetermined: false,
+              });
+            }
+          });
         }
       }
     }
@@ -475,6 +484,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setScopedAccountStatus({ userId, status: joined.status });
+          if (joined.status === "active") {
+            configureForegroundNotifications();
+            void registerForPushNotificationsAsync(userId, { promptIfUndetermined: true });
+          }
         } else {
           const created = await createLiveHousehold({
             gps: gpsSource,
@@ -498,6 +511,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setScopedAccountStatus({ userId, status: created.status });
+          if (created.status === "active") {
+            configureForegroundNotifications();
+            void registerForPushNotificationsAsync(userId, { promptIfUndetermined: true });
+          }
         }
       }
 
@@ -666,21 +683,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     const startingGeneration = authSyncGenerationRef.current;
     const userId = currentUserIdRef.current;
     if (userId) {
-      let lastError: unknown = null;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          await unregisterPushTokenAsync(userId);
-          lastError = null;
-          break;
-        } catch (err) {
-          lastError = err;
-        }
-      }
-      if (lastError) {
-        throw lastError instanceof Error
-          ? lastError
-          : new Error("Unable to unregister push notifications before signing out.");
-      }
+      await unregisterPushTokenAsync(userId).catch(() => undefined);
     }
     await signOutAuthProviders();
     if (authSyncGenerationRef.current === startingGeneration || currentUserIdRef.current === null) {
