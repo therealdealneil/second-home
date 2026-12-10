@@ -1,0 +1,103 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const MIGRATIONS_DIR = path.resolve(__dirname, "../../../../supabase/migrations");
+
+function readAllMigrations(): Array<{ name: string; sql: string }> {
+  const files = fs
+    .readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  return files.map((name) => ({
+    name,
+    sql: fs.readFileSync(path.join(MIGRATIONS_DIR, name), "utf8"),
+  }));
+}
+
+describe("Supabase migration RLS and privacy guardrails", () => {
+  const migrations = readAllMigrations();
+  const combinedSql = migrations.map((m) => m.sql).join("\n");
+
+  it("enables RLS on every public table in the same migration that creates it", () => {
+    for (const { name, sql } of migrations) {
+      const tableMatches = [
+        ...sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)/gi),
+      ];
+      for (const match of tableMatches) {
+        const tableName = match[1];
+        const rlsPattern = new RegExp(
+          `alter\\s+table\\s+public\\.${tableName}\\s+enable\\s+row\\s+level\\s+security`,
+          "i",
+        );
+        expect(sql, `${name} must enable RLS on public.${tableName}`).toMatch(rlsPattern);
+      }
+    }
+  });
+
+  it("never grants SELECT on exact_current_geog, phone_e164, or invite_code to anon/authenticated", () => {
+    const grantSelectStatements = [
+      ...combinedSql.matchAll(
+        /grant\s+select\s*\(([^)]+)\)\s*on\s+public\.([a-z0-9_]+)\s+to\s+([^;]+);/gi,
+      ),
+    ];
+    for (const match of grantSelectStatements) {
+      const cols = (match[1] ?? "").toLowerCase();
+      const targetRole = (match[3] ?? "").toLowerCase();
+      if (targetRole.includes("anon") || targetRole.includes("authenticated")) {
+        expect(cols).not.toContain("exact_current_geog");
+        expect(cols).not.toContain("phone_e164");
+        expect(cols).not.toContain("invite_code");
+      }
+    }
+  });
+
+  it("enforces k-anonymity >= 2 in web_h3_density_view and sets search_path on SECURITY DEFINER functions", () => {
+    expect(combinedSql).toMatch(
+      /web_h3_density_view[\s\S]*having\s+count\s*\(\s*distinct\s+h\.id\s*\)\s*>=\s*2/i,
+    );
+
+    const securityDefinerBlocks = [
+      ...combinedSql.matchAll(
+        /create\s+(?:or\s+replace\s+)?function\s+public\.([a-z0-9_]+)[\s\S]{0,600}?security\s+definer[\s\S]{0,120}?as\s+\$\$/gi,
+      ),
+    ];
+    expect(securityDefinerBlocks.length).toBeGreaterThan(0);
+    for (const match of securityDefinerBlocks) {
+      expect(match[0], `SECURITY DEFINER function ${match[1]} must set search_path`).toMatch(
+        /set\s+search_path\s*=/i,
+      );
+    }
+  });
+});
+
+const LIVE_URL = process.env.SUPABASE_TEST_URL;
+const LIVE_ANON_KEY = process.env.SUPABASE_TEST_ANON_KEY;
+const LIVE_JWT = process.env.SUPABASE_TEST_JWT;
+
+describe.runIf(Boolean(LIVE_URL && LIVE_ANON_KEY && LIVE_JWT))(
+  "Live Supabase RLS column-lock verification",
+  () => {
+    it("denies client JWT SELECT on exact_current_geog and phone_e164", async () => {
+      const headers = {
+        apikey: LIVE_ANON_KEY!,
+        Authorization: `Bearer ${LIVE_JWT!}`,
+      };
+
+      const hhRes = await fetch(
+        `${LIVE_URL!}/rest/v1/households?select=exact_current_geog&limit=1`,
+        {
+          headers,
+        },
+      );
+      expect(hhRes.ok).toBe(false);
+      expect([401, 403]).toContain(hhRes.status);
+
+      const userRes = await fetch(`${LIVE_URL!}/rest/v1/users?select=phone_e164&limit=1`, {
+        headers,
+      });
+      expect(userRes.ok).toBe(false);
+      expect([401, 403]).toContain(userRes.status);
+    });
+  },
+);
