@@ -654,6 +654,9 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         return;
       }
       await updateWhatsappAlertsOptIn(userId, enabled);
+      if (currentUserIdRef.current !== userId) {
+        return;
+      }
       setMyHousehold((prev) => (prev ? { ...prev, whatsappAlertsOptIn: enabled } : prev));
     },
     [authSession?.user?.id],
