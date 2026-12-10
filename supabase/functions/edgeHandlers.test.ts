@@ -3114,12 +3114,13 @@ describe("notify-connection-event handler", () => {
       async () =>
         new Response(
           JSON.stringify({
-            data: [{ status: "error", message: "DeviceNotRegistered" }],
+            data: [{ status: "error", details: { error: "DeviceNotRegistered" } }],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
     );
     expect(result.ok).toBe(false);
     expect(result.acceptedTicketIds).toEqual([]);
+    expect(result.invalidTokens).toEqual(["ExponentPushToken[abc]"]);
   });
 });

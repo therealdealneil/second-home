@@ -8,6 +8,8 @@ import { Platform } from "react-native";
 import { getSupabaseClient } from "./supabase";
 
 const REGISTERED_TOKEN_STORAGE_KEY = "@second-home/registered-push-token";
+const PENDING_DELETE_STORAGE_KEY = "@second-home/pending-push-token-deletes";
+const UNREGISTER_TIMEOUT_MS = 2_500;
 
 type PersistedPushRegistration = {
   userId: string;
@@ -54,6 +56,68 @@ async function clearPersistedToken(userId: string): Promise<void> {
   await AsyncStorage.removeItem(REGISTERED_TOKEN_STORAGE_KEY).catch(() => undefined);
 }
 
+async function queuePendingDelete(entry: PersistedPushRegistration): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_DELETE_STORAGE_KEY);
+    const list: PersistedPushRegistration[] = raw
+      ? (JSON.parse(raw) as PersistedPushRegistration[])
+      : [];
+    const exists = list.some((item) => item.userId === entry.userId && item.token === entry.token);
+    if (!exists) {
+      list.push(entry);
+      await AsyncStorage.setItem(PENDING_DELETE_STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // Ignore storage errors on best-effort cleanup queue
+  }
+}
+
+export async function hasPersistedPushTokenForUser(userId: string): Promise<boolean> {
+  const token = await readPersistedToken(userId);
+  return token !== null;
+}
+
+export async function flushPendingPushTokenDeletes(userId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    return;
+  }
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_DELETE_STORAGE_KEY);
+    if (!raw) {
+      return;
+    }
+    const list = JSON.parse(raw) as PersistedPushRegistration[];
+    if (!Array.isArray(list) || list.length === 0) {
+      return;
+    }
+    const remaining: PersistedPushRegistration[] = [];
+    for (const item of list) {
+      if (item.userId !== userId) {
+        remaining.push(item);
+        continue;
+      }
+      const { error } = await supabase
+        .from("device_push_tokens")
+        .delete()
+        .eq("user_id", item.userId)
+        .eq("expo_push_token", item.token);
+      if (error) {
+        remaining.push(item);
+      }
+    }
+    if (remaining.length === 0) {
+      await AsyncStorage.removeItem(PENDING_DELETE_STORAGE_KEY).catch(() => undefined);
+    } else {
+      await AsyncStorage.setItem(PENDING_DELETE_STORAGE_KEY, JSON.stringify(remaining)).catch(
+        () => undefined,
+      );
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+}
+
 export function configureForegroundNotifications(): void {
   if (handlerConfigured || Platform.OS === "web") {
     return;
@@ -69,7 +133,10 @@ export function configureForegroundNotifications(): void {
   });
 }
 
-export async function registerForPushNotificationsAsync(userId: string): Promise<string | null> {
+export async function registerForPushNotificationsAsync(
+  userId: string,
+  options?: { promptIfUndetermined?: boolean },
+): Promise<string | null> {
   if (Platform.OS === "web" || !Device.isDevice) {
     return null;
   }
@@ -96,7 +163,7 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
 
       const existing = await Notifications.getPermissionsAsync();
       let finalStatus = existing.status;
-      if (finalStatus !== "granted") {
+      if (finalStatus !== "granted" && options?.promptIfUndetermined) {
         const requested = await Notifications.requestPermissionsAsync();
         finalStatus = requested.status;
       }
@@ -118,15 +185,10 @@ export async function registerForPushNotificationsAsync(userId: string): Promise
       }
 
       const platform = Platform.OS === "ios" ? "ios" : "android";
-      const { error } = await supabase.from("device_push_tokens").upsert(
-        {
-          user_id: userId,
-          expo_push_token: parsedToken.data,
-          platform,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,expo_push_token" },
-      );
+      const { error } = await supabase.rpc("register_device_push_token", {
+        p_expo_push_token: parsedToken.data,
+        p_platform: platform,
+      });
 
       if (error) {
         return null;
@@ -168,21 +230,37 @@ export async function unregisterPushTokenAsync(userId: string): Promise<void> {
 
     const supabase = getSupabaseClient();
     const tokenToDelete = await readPersistedToken(userId);
-    if (!supabase || !tokenToDelete) {
+    if (!tokenToDelete) {
       return;
     }
 
-    const { error } = await supabase
+    await clearPersistedToken(userId);
+
+    if (!supabase) {
+      await queuePendingDelete({ userId, token: tokenToDelete });
+      return;
+    }
+
+    const deletePromise = supabase
       .from("device_push_tokens")
       .delete()
       .eq("user_id", userId)
       .eq("expo_push_token", tokenToDelete);
 
-    if (error) {
-      throw new Error(error.message);
-    }
+    const timeoutPromise = new Promise<{ error: { message: string } }>((resolve) => {
+      setTimeout(
+        () => resolve({ error: { message: "Push token cleanup timed out." } }),
+        UNREGISTER_TIMEOUT_MS,
+      );
+    });
 
-    await clearPersistedToken(userId);
+    const { error } = await Promise.race([deletePromise, timeoutPromise]).catch(() => ({
+      error: { message: "Push token cleanup failed." },
+    }));
+
+    if (error) {
+      await queuePendingDelete({ userId, token: tokenToDelete });
+    }
   })();
 
   pendingUnregistration = run;
