@@ -72,6 +72,29 @@ async function queuePendingDelete(entry: PersistedPushRegistration): Promise<voi
   }
 }
 
+async function clearPendingDeleteForToken(userId: string, token: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_DELETE_STORAGE_KEY);
+    if (!raw) {
+      return;
+    }
+    const list = JSON.parse(raw) as PersistedPushRegistration[];
+    if (!Array.isArray(list)) {
+      return;
+    }
+    const remaining = list.filter((item) => !(item.userId === userId && item.token === token));
+    if (remaining.length === 0) {
+      await AsyncStorage.removeItem(PENDING_DELETE_STORAGE_KEY).catch(() => undefined);
+    } else if (remaining.length !== list.length) {
+      await AsyncStorage.setItem(PENDING_DELETE_STORAGE_KEY, JSON.stringify(remaining)).catch(
+        () => undefined,
+      );
+    }
+  } catch {
+    // Ignore storage parse errors
+  }
+}
+
 export async function hasPersistedPushTokenForUser(userId: string): Promise<boolean> {
   const token = await readPersistedToken(userId);
   return token !== null;
@@ -146,11 +169,14 @@ export async function registerForPushNotificationsAsync(
     return null;
   }
 
+  const myGen = registrationGeneration;
   if (pendingUnregistration) {
     await pendingUnregistration.catch(() => undefined);
+    if (myGen !== registrationGeneration) {
+      return null;
+    }
   }
 
-  const myGen = registrationGeneration;
   const run = (async (): Promise<string | null> => {
     try {
       if (Platform.OS === "android") {
@@ -184,6 +210,13 @@ export async function registerForPushNotificationsAsync(
         return null;
       }
 
+      const { data: authData } = await supabase.auth
+        .getUser()
+        .catch(() => ({ data: { user: null } }));
+      if (authData.user?.id !== userId || myGen !== registrationGeneration) {
+        return null;
+      }
+
       const platform = Platform.OS === "ios" ? "ios" : "android";
       const { error } = await supabase.rpc("register_device_push_token", {
         p_expo_push_token: parsedToken.data,
@@ -193,6 +226,8 @@ export async function registerForPushNotificationsAsync(
       if (error) {
         return null;
       }
+
+      await clearPendingDeleteForToken(userId, parsedToken.data);
 
       if (myGen !== registrationGeneration) {
         // Logout/unregistration started while upsert was in-flight; remove the stale row.
@@ -234,13 +269,16 @@ export async function unregisterPushTokenAsync(userId: string): Promise<void> {
     const supabase = getSupabaseClient();
     const tokenToDelete = await readPersistedToken(userId);
 
-    const doCleanup = async () => {
+    const doCleanup = async (signal: AbortSignal, isTimedOut: () => boolean) => {
       if (pendingRegistration) {
         await pendingRegistration.catch(() => null);
       }
+      if (isTimedOut()) {
+        return;
+      }
 
       const resolvedToken = tokenToDelete ?? (await readPersistedToken(userId));
-      if (!resolvedToken) {
+      if (!resolvedToken || isTimedOut()) {
         return;
       }
 
@@ -255,18 +293,31 @@ export async function unregisterPushTokenAsync(userId: string): Promise<void> {
         .from("device_push_tokens")
         .delete()
         .eq("user_id", userId)
-        .eq("expo_push_token", resolvedToken);
+        .eq("expo_push_token", resolvedToken)
+        .abortSignal(signal);
 
-      if (error) {
+      if (error || isTimedOut()) {
         await queuePendingDelete({ userId, token: resolvedToken });
       }
     };
 
+    const controller = new AbortController();
+    let timedOut = false;
     const timeoutPromise = new Promise<void>((resolve) => {
-      setTimeout(resolve, UNREGISTER_TIMEOUT_MS);
+      setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        if (tokenToDelete) {
+          void queuePendingDelete({ userId, token: tokenToDelete });
+        }
+        resolve();
+      }, UNREGISTER_TIMEOUT_MS);
     });
 
-    await Promise.race([doCleanup().catch(() => undefined), timeoutPromise]);
+    await Promise.race([
+      doCleanup(controller.signal, () => timedOut).catch(() => undefined),
+      timeoutPromise,
+    ]);
   })();
 
   pendingUnregistration = run;

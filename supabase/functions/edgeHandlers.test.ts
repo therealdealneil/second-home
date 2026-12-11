@@ -3053,9 +3053,9 @@ describe("notify-connection-event handler", () => {
         }),
       });
 
-    // First call fails to push -> releases claim so a retry can succeed.
+    // First call fails to push -> releases claim and returns 503 so a retry can succeed.
     const r1 = await handler(makeReq());
-    expect(r1.status).toBe(200);
+    expect(r1.status).toBe(503);
     expect(sendCount).toBe(1);
     expect(claimed.size).toBe(0);
 

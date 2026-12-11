@@ -120,13 +120,16 @@ export function createNotifyConnectionEventHandler(deps: NotifyConnectionEventDe
       pushSucceeded = false;
     }
 
-    if (!pushSucceeded && deps.releaseNotificationDispatch) {
-      await deps
-        .releaseNotificationDispatch({
-          connectionId: parsed.data.connectionId,
-          event: parsed.data.event,
-        })
-        .catch(() => undefined);
+    if (!pushSucceeded) {
+      if (deps.releaseNotificationDispatch) {
+        await deps
+          .releaseNotificationDispatch({
+            connectionId: parsed.data.connectionId,
+            event: parsed.data.event,
+          })
+          .catch(() => undefined);
+      }
+      return errorResponse(503, "notification_failed", "Unable to deliver notification.");
     }
 
     return jsonResponse({ ok: true }, 200);
