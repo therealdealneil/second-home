@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { buildHouseholdInviteWhatsappUrl } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
-import * as Linking from "expo-linking";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -15,7 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { dismissOrReturnHome } from "@/lib/navigation";
+import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -297,11 +296,11 @@ export default function AccountSheet() {
       </Pressable>
 
       <View style={styles.legalLinksRow}>
-        <Pressable onPress={() => void Linking.openURL(privacyUrl)}>
+        <Pressable onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}>
           <Text style={styles.legalLink}>Privacy Policy</Text>
         </Pressable>
         <Text style={styles.legalDivider}>·</Text>
-        <Pressable onPress={() => void Linking.openURL(termsUrl)}>
+        <Pressable onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}>
           <Text style={styles.legalLink}>Terms of Service</Text>
         </Pressable>
       </View>
