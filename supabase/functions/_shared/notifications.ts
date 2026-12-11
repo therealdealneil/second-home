@@ -21,6 +21,15 @@ export type ExpoPushSendResult = {
   invalidTokens: string[];
 };
 
+export type StoredPushToken = {
+  token: string;
+  updatedAt: string;
+};
+
+const REQUEST_TIMEOUT_MS = 5_000;
+const MATCH_DISPATCH_DEADLINE_MS = 25_000;
+const MATCH_DISPATCH_CONCURRENCY = 5;
+
 export function scheduleEdgeBackgroundTask(task: Promise<unknown>): void {
   const safeTask = Promise.resolve(task).catch(() => undefined);
   const edgeRuntime = (
@@ -31,20 +40,18 @@ export function scheduleEdgeBackgroundTask(task: Promise<unknown>): void {
   }
 }
 
-const REQUEST_TIMEOUT_MS = 5_000;
-const MATCH_DISPATCH_DEADLINE_MS = 25_000;
-const MATCH_DISPATCH_CONCURRENCY = 5;
-
-async function fetchWithTimeout(
+async function fetchWithTimeout<T>(
   url: string,
   init: RequestInit,
   fetchImpl: typeof fetch,
+  consumeResponse: (res: Response) => Promise<T>,
   timeoutMs = REQUEST_TIMEOUT_MS,
-): Promise<Response> {
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal });
+    const res = await fetchImpl(url, { ...init, signal: controller.signal });
+    return await consumeResponse(res);
   } finally {
     clearTimeout(timer);
   }
@@ -67,7 +74,7 @@ export async function sendExpoPushMessages(
     headers.Authorization = `Bearer ${expoAccessToken.trim()}`;
   }
 
-  const res = await fetchWithTimeout(
+  return await fetchWithTimeout(
     "https://exp.host/--/api/v2/push/send",
     {
       method: "POST",
@@ -75,42 +82,43 @@ export async function sendExpoPushMessages(
       body: JSON.stringify(messages),
     },
     fetchImpl,
-  );
-
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => undefined);
-    return { ok: false, acceptedTicketIds: [], invalidTokens: [] };
-  }
-
-  const body = (await res.json().catch(() => null)) as {
-    data?: Array<{ status?: unknown; id?: unknown; details?: { error?: unknown } }>;
-  } | null;
-  const tickets = Array.isArray(body?.data) ? body.data : null;
-  if (!tickets || tickets.length === 0) {
-    return { ok: false, acceptedTicketIds: [], invalidTokens: [] };
-  }
-
-  const acceptedTicketIds: string[] = [];
-  const invalidTokens: string[] = [];
-  let allOk = true;
-  for (let i = 0; i < tickets.length; i += 1) {
-    const ticket = tickets[i];
-    if (ticket?.status === "ok") {
-      if (typeof ticket.id === "string" && ticket.id.length > 0) {
-        acceptedTicketIds.push(ticket.id);
+    async (res) => {
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        return { ok: false, acceptedTicketIds: [], invalidTokens: [] };
       }
-    } else {
-      allOk = false;
-      if (ticket?.details?.error === "DeviceNotRegistered") {
-        const invalidToken = messages[i]?.to;
-        if (invalidToken) {
-          invalidTokens.push(invalidToken);
+
+      const body = (await res.json().catch(() => null)) as {
+        data?: Array<{ status?: unknown; id?: unknown; details?: { error?: unknown } }>;
+      } | null;
+      const tickets = Array.isArray(body?.data) ? body.data : null;
+      if (!tickets || tickets.length === 0) {
+        return { ok: false, acceptedTicketIds: [], invalidTokens: [] };
+      }
+
+      const acceptedTicketIds: string[] = [];
+      const invalidTokens: string[] = [];
+      let allOk = true;
+      for (let i = 0; i < tickets.length; i += 1) {
+        const ticket = tickets[i];
+        if (ticket?.status === "ok") {
+          if (typeof ticket.id === "string" && ticket.id.length > 0) {
+            acceptedTicketIds.push(ticket.id);
+          }
+        } else {
+          allOk = false;
+          if (ticket?.details?.error === "DeviceNotRegistered") {
+            const invalidToken = messages[i]?.to;
+            if (invalidToken) {
+              invalidTokens.push(invalidToken);
+            }
+          }
         }
       }
-    }
-  }
 
-  return { ok: allOk && acceptedTicketIds.length > 0, acceptedTicketIds, invalidTokens };
+      return { ok: allOk && acceptedTicketIds.length > 0, acceptedTicketIds, invalidTokens };
+    },
+  );
 }
 
 export async function sendWhatsappBusinessMatchAlert(
@@ -126,7 +134,7 @@ export async function sendWhatsappBusinessMatchAlert(
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
   const digits = params.recipientPhoneE164.replace(/^\+/, "");
-  const res = await fetchWithTimeout(
+  return await fetchWithTimeout(
     `https://graph.facebook.com/v21.0/${encodeURIComponent(params.phoneNumberId)}/messages`,
     {
       method: "POST",
@@ -155,9 +163,11 @@ export async function sendWhatsappBusinessMatchAlert(
       }),
     },
     fetchImpl,
+    async (res) => {
+      await res.body?.cancel().catch(() => undefined);
+      return res.ok;
+    },
   );
-  await res.body?.cancel().catch(() => undefined);
-  return res.ok;
 }
 
 type MinimalAdminClient = {
@@ -171,14 +181,14 @@ type MinimalAdminClient = {
 export async function fetchUserPushTokens(
   adminClient: MinimalAdminClient,
   userIds: readonly string[],
-): Promise<Map<string, string[]>> {
-  const result = new Map<string, string[]>();
+): Promise<Map<string, StoredPushToken[]>> {
+  const result = new Map<string, StoredPushToken[]>();
   if (userIds.length === 0) {
     return result;
   }
   const { data, error } = await adminClient
     .from("device_push_tokens")
-    .select("user_id, expo_push_token")
+    .select("user_id, expo_push_token, updated_at")
     .in("user_id", [...userIds]);
 
   if (error || !data) {
@@ -188,9 +198,16 @@ export async function fetchUserPushTokens(
         : "Unable to fetch push tokens.",
     );
   }
-  for (const row of data as Array<{ user_id: string; expo_push_token: string }>) {
+  for (const row of data as Array<{
+    user_id: string;
+    expo_push_token: string;
+    updated_at?: string;
+  }>) {
     const existing = result.get(row.user_id) ?? [];
-    existing.push(row.expo_push_token);
+    existing.push({
+      token: row.expo_push_token,
+      updatedAt: row.updated_at ?? new Date().toISOString(),
+    });
     result.set(row.user_id, existing);
   }
   return result;
@@ -213,7 +230,7 @@ export async function notifyUserPush(params: {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  let tokenMap: Map<string, string[]>;
+  let tokenMap: Map<string, StoredPushToken[]>;
   try {
     tokenMap = await fetchUserPushTokens(adminClient, [params.recipientUserId]);
   } catch {
@@ -226,8 +243,8 @@ export async function notifyUserPush(params: {
 
   const expoToken = Deno.env.get("EXPO_ACCESS_TOKEN");
   const result = await sendExpoPushMessages(
-    tokens.map((to) => ({
-      to,
+    tokens.map((entry) => ({
+      to: entry.token,
       title: params.title,
       body: params.body,
       data: params.data,
@@ -235,17 +252,28 @@ export async function notifyUserPush(params: {
     })),
     expoToken,
   );
+
   if (result.invalidTokens.length > 0) {
-    try {
-      await adminClient
-        .from("device_push_tokens")
-        .delete()
-        .in("expo_push_token", result.invalidTokens);
-    } catch {
-      // Best-effort stale token cleanup
+    const tokenTimestamps = new Map(tokens.map((t) => [t.token, t.updatedAt]));
+    for (const invalidToken of result.invalidTokens) {
+      const updatedAt = tokenTimestamps.get(invalidToken);
+      if (!updatedAt) {
+        continue;
+      }
+      try {
+        await adminClient
+          .from("device_push_tokens")
+          .delete()
+          .eq("user_id", params.recipientUserId)
+          .eq("expo_push_token", invalidToken)
+          .lte("updated_at", updatedAt);
+      } catch {
+        // Best-effort stale token cleanup
+      }
     }
   }
-  return result.ok;
+
+  return result.ok || result.acceptedTicketIds.length > 0;
 }
 
 export async function dispatchNewHouseholdMatchAlerts(householdId: string): Promise<void> {
@@ -260,186 +288,301 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const startedAt = Date.now();
-  const expoToken = Deno.env.get("EXPO_ACCESS_TOKEN");
-  const waAccessToken = Deno.env.get("WHATSAPP_BUSINESS_ACCESS_TOKEN");
-  const waPhoneNumberId = Deno.env.get("WHATSAPP_BUSINESS_PHONE_NUMBER_ID");
-  const waTemplateName =
-    Deno.env.get("WHATSAPP_MATCH_ALERT_TEMPLATE_NAME") ?? "new_gujarati_neighbor_match";
+  const lockOwner = crypto.randomUUID();
+  const { data: claimed, error: claimErr } = await adminClient.rpc("claim_match_alert_dispatch", {
+    p_household_id: householdId,
+    p_lock_owner: lockOwner,
+    p_ttl_seconds: 60,
+  });
+  if (claimErr || claimed !== true) {
+    return;
+  }
 
-  const { data: stateRow } = await adminClient
-    .from("match_alert_dispatch_state")
-    .select("last_cursor_user_id, primary_completed_at")
-    .eq("trigger_household_id", householdId)
-    .maybeSingle();
+  try {
+    const startedAt = Date.now();
+    const expoToken = Deno.env.get("EXPO_ACCESS_TOKEN");
+    const waAccessToken = Deno.env.get("WHATSAPP_BUSINESS_ACCESS_TOKEN");
+    const waPhoneNumberId = Deno.env.get("WHATSAPP_BUSINESS_PHONE_NUMBER_ID");
+    const waTemplateName =
+      Deno.env.get("WHATSAPP_MATCH_ALERT_TEMPLATE_NAME") ?? "new_gujarati_neighbor_match";
 
-  let afterUserId =
-    typeof stateRow?.last_cursor_user_id === "string" ? stateRow.last_cursor_user_id : null;
-  let primaryCompleted = Boolean(stateRow?.primary_completed_at);
-  let hitDeadline = false;
+    const { data: stateRow, error: stateErr } = await adminClient
+      .from("match_alert_dispatch_state")
+      .select("last_cursor_user_id, primary_completed_at")
+      .eq("trigger_household_id", householdId)
+      .maybeSingle();
 
-  async function processRecipients(
-    recipients: MatchAlertRecipient[],
-    retryFailed: boolean,
-  ): Promise<void> {
-    let tokenMap: Map<string, string[]>;
-    try {
-      tokenMap = await fetchUserPushTokens(
-        adminClient,
-        recipients.map((r) => r.user_id),
-      );
-    } catch {
+    if (stateErr) {
       return;
     }
 
-    let cursor = 0;
-    const workerCount = Math.min(MATCH_DISPATCH_CONCURRENCY, recipients.length);
-    await Promise.all(
-      Array.from({ length: workerCount }, async () => {
-        while (Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
-          const idx = cursor++;
-          if (idx >= recipients.length) {
-            return;
-          }
-          const recipient = recipients[idx];
-          if (!recipient) {
-            return;
-          }
+    let afterUserId =
+      typeof stateRow?.last_cursor_user_id === "string" ? stateRow.last_cursor_user_id : null;
+    let primaryCompleted = Boolean(stateRow?.primary_completed_at);
+    let hitDeadline = false;
 
-          const pushTokens = tokenMap.get(recipient.user_id) ?? [];
-          if (pushTokens.length > 0) {
-            const pushResult = await sendExpoPushMessages(
-              pushTokens.map((to) => ({
-                to,
-                title: `New ${recipient.hometown_district} neighbor nearby`,
-                body: `A family from ${recipient.hometown_district} just joined near ${recipient.neighborhood_name}.`,
-                data: { type: "new_match", householdId },
-                sound: "default" as const,
-              })),
-              expoToken,
-            ).catch(() => ({ ok: false, acceptedTicketIds: [], invalidTokens: [] }));
+    async function processRecipients(
+      recipients: MatchAlertRecipient[],
+      retryFailed: boolean,
+    ): Promise<{ ok: boolean; lastCompletedIdx: number }> {
+      let tokenMap: Map<string, StoredPushToken[]>;
+      try {
+        tokenMap = await fetchUserPushTokens(
+          adminClient,
+          recipients.map((r) => r.user_id),
+        );
+      } catch {
+        return { ok: false, lastCompletedIdx: -1 };
+      }
 
-            if (pushResult.invalidTokens.length > 0) {
-              try {
-                await adminClient
-                  .from("device_push_tokens")
-                  .delete()
-                  .in("expo_push_token", pushResult.invalidTokens);
-              } catch {
-                // Best-effort stale token cleanup
+      const sentChannelsByUser = new Map<string, Set<string>>();
+      if (retryFailed && recipients.length > 0) {
+        const { data: existingRows, error: existingErr } = await adminClient
+          .from("match_alert_deliveries")
+          .select("recipient_user_id, channel")
+          .eq("trigger_household_id", householdId)
+          .eq("status", "sent")
+          .in(
+            "recipient_user_id",
+            recipients.map((r) => r.user_id),
+          );
+        if (existingErr) {
+          return { ok: false, lastCompletedIdx: -1 };
+        }
+        for (const row of (existingRows ?? []) as Array<{
+          recipient_user_id: string;
+          channel: string;
+        }>) {
+          const set = sentChannelsByUser.get(row.recipient_user_id) ?? new Set<string>();
+          set.add(row.channel);
+          sentChannelsByUser.set(row.recipient_user_id, set);
+        }
+      }
+
+      const completed = new Array<boolean>(recipients.length).fill(false);
+      let cursor = 0;
+      const workerCount = Math.min(MATCH_DISPATCH_CONCURRENCY, recipients.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
+            const idx = cursor++;
+            if (idx >= recipients.length) {
+              return;
+            }
+            const recipient = recipients[idx];
+            if (!recipient) {
+              return;
+            }
+
+            const alreadySent = sentChannelsByUser.get(recipient.user_id);
+            let recipientOk = true;
+
+            const pushTokens = tokenMap.get(recipient.user_id) ?? [];
+            if (pushTokens.length > 0 && !alreadySent?.has("push")) {
+              const pushResult = await sendExpoPushMessages(
+                pushTokens.map((entry) => ({
+                  to: entry.token,
+                  title: `New ${recipient.hometown_district} neighbor nearby`,
+                  body: `A family from ${recipient.hometown_district} just joined near ${recipient.neighborhood_name}.`,
+                  data: { type: "new_match", householdId },
+                  sound: "default" as const,
+                })),
+                expoToken,
+              ).catch(() => ({ ok: false, acceptedTicketIds: [], invalidTokens: [] }));
+
+              if (pushResult.invalidTokens.length > 0) {
+                const tokenTimestamps = new Map(pushTokens.map((t) => [t.token, t.updatedAt]));
+                for (const invalidToken of pushResult.invalidTokens) {
+                  const updatedAt = tokenTimestamps.get(invalidToken);
+                  if (!updatedAt) {
+                    continue;
+                  }
+                  try {
+                    await adminClient
+                      .from("device_push_tokens")
+                      .delete()
+                      .eq("user_id", recipient.user_id)
+                      .eq("expo_push_token", invalidToken)
+                      .lte("updated_at", updatedAt);
+                  } catch {
+                    // Best-effort stale token cleanup
+                  }
+                }
+              }
+
+              const pushSentOrPartial = pushResult.ok || pushResult.acceptedTicketIds.length > 0;
+              const { error: pushLogErr } = await adminClient.from("match_alert_deliveries").upsert(
+                {
+                  recipient_user_id: recipient.user_id,
+                  trigger_household_id: householdId,
+                  channel: "push",
+                  status: pushSentOrPartial ? "sent" : "failed",
+                },
+                { onConflict: "recipient_user_id,trigger_household_id,channel" },
+              );
+              if (pushLogErr) {
+                recipientOk = false;
               }
             }
 
-            await adminClient.from("match_alert_deliveries").upsert(
-              {
-                recipient_user_id: recipient.user_id,
-                trigger_household_id: householdId,
-                channel: "push",
-                status: pushResult.ok ? "sent" : "failed",
-              },
-              { onConflict: "recipient_user_id,trigger_household_id,channel" },
-            );
+            if (
+              recipient.whatsapp_alerts_opt_in &&
+              waAccessToken &&
+              waPhoneNumberId &&
+              !alreadySent?.has("whatsapp")
+            ) {
+              const waOk = await sendWhatsappBusinessMatchAlert({
+                phoneNumberId: waPhoneNumberId,
+                accessToken: waAccessToken,
+                templateName: waTemplateName,
+                recipientPhoneE164: recipient.phone_e164,
+                recipientFirstName: recipient.first_name,
+                hometownDistrict: recipient.hometown_district,
+                neighborhoodName: recipient.neighborhood_name,
+              }).catch(() => false);
+
+              const { error: waLogErr } = await adminClient.from("match_alert_deliveries").upsert(
+                {
+                  recipient_user_id: recipient.user_id,
+                  trigger_household_id: householdId,
+                  channel: "whatsapp",
+                  status: waOk ? "sent" : "failed",
+                },
+                { onConflict: "recipient_user_id,trigger_household_id,channel" },
+              );
+              if (waLogErr) {
+                recipientOk = false;
+              }
+            }
+
+            completed[idx] = recipientOk;
           }
-
-          if (recipient.whatsapp_alerts_opt_in && waAccessToken && waPhoneNumberId) {
-            const waOk = await sendWhatsappBusinessMatchAlert({
-              phoneNumberId: waPhoneNumberId,
-              accessToken: waAccessToken,
-              templateName: waTemplateName,
-              recipientPhoneE164: recipient.phone_e164,
-              recipientFirstName: recipient.first_name,
-              hometownDistrict: recipient.hometown_district,
-              neighborhoodName: recipient.neighborhood_name,
-            }).catch(() => false);
-
-            await adminClient.from("match_alert_deliveries").upsert(
-              {
-                recipient_user_id: recipient.user_id,
-                trigger_household_id: householdId,
-                channel: "whatsapp",
-                status: waOk ? "sent" : "failed",
-              },
-              { onConflict: "recipient_user_id,trigger_household_id,channel" },
-            );
+          if (cursor < recipients.length) {
+            hitDeadline = true;
           }
-        }
-        if (cursor < recipients.length) {
-          hitDeadline = true;
-        }
-      }),
-    );
+        }),
+      );
 
-    const lastUserId = recipients[recipients.length - 1]?.user_id ?? null;
-    if (!retryFailed && lastUserId) {
-      await adminClient.from("match_alert_dispatch_state").upsert(
+      let lastCompletedIdx = -1;
+      while (lastCompletedIdx + 1 < completed.length && completed[lastCompletedIdx + 1] === true) {
+        lastCompletedIdx += 1;
+      }
+
+      if (!retryFailed && lastCompletedIdx >= 0) {
+        const savedCursorId = recipients[lastCompletedIdx]?.user_id ?? afterUserId;
+        const pageFinished = recipients.length < 100 && lastCompletedIdx === recipients.length - 1;
+        await adminClient.from("match_alert_dispatch_state").upsert(
+          {
+            trigger_household_id: householdId,
+            last_cursor_user_id: savedCursorId,
+            primary_completed_at: pageFinished ? new Date().toISOString() : null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "trigger_household_id" },
+        );
+      }
+
+      return { ok: true, lastCompletedIdx };
+    }
+
+    while (!primaryCompleted) {
+      if (Date.now() - startedAt >= MATCH_DISPATCH_DEADLINE_MS) {
+        hitDeadline = true;
+        break;
+      }
+
+      const { data, error } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
+        p_household_id: householdId,
+        p_after_user_id: afterUserId,
+        p_retry_failed: false,
+      });
+
+      if (error) {
+        break;
+      }
+
+      if (!Array.isArray(data) || data.length === 0) {
+        primaryCompleted = true;
+        await adminClient.from("match_alert_dispatch_state").upsert(
+          {
+            trigger_household_id: householdId,
+            last_cursor_user_id: afterUserId,
+            primary_completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "trigger_household_id" },
+        );
+        break;
+      }
+
+      const recipients = data as MatchAlertRecipient[];
+      const pageResult = await processRecipients(recipients, false);
+      if (!pageResult.ok || pageResult.lastCompletedIdx < recipients.length - 1) {
+        break;
+      }
+
+      afterUserId = recipients[pageResult.lastCompletedIdx]?.user_id ?? afterUserId;
+      if (recipients.length < 100) {
+        primaryCompleted = true;
+        break;
+      }
+    }
+
+    let retryAfterUserId: string | null = null;
+    while (
+      primaryCompleted &&
+      !hitDeadline &&
+      Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS
+    ) {
+      const { data: failedData, error: failedErr } = await adminClient.rpc(
+        "find_whatsapp_match_alert_recipients",
         {
-          trigger_household_id: householdId,
-          last_cursor_user_id: lastUserId,
-          primary_completed_at: recipients.length < 100 ? new Date().toISOString() : null,
-          updated_at: new Date().toISOString(),
+          p_household_id: householdId,
+          p_after_user_id: retryAfterUserId,
+          p_retry_failed: true,
         },
-        { onConflict: "trigger_household_id" },
+      );
+      if (failedErr || !Array.isArray(failedData) || failedData.length === 0) {
+        break;
+      }
+      const failedRecipients = failedData as MatchAlertRecipient[];
+      const retryResult = await processRecipients(failedRecipients, true);
+      if (!retryResult.ok || retryResult.lastCompletedIdx < failedRecipients.length - 1) {
+        break;
+      }
+      retryAfterUserId =
+        failedRecipients[retryResult.lastCompletedIdx]?.user_id ?? retryAfterUserId;
+      if (failedRecipients.length < 100) {
+        break;
+      }
+    }
+
+    if (hitDeadline) {
+      scheduleEdgeBackgroundTask(
+        fetchWithTimeout(
+          `${supabaseUrl}/functions/v1/dispatch-match-alerts`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${serviceRoleKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ householdId }),
+          },
+          fetch,
+          async (res) => {
+            await res.body?.cancel().catch(() => undefined);
+            if (!res.ok) {
+              console.error(`dispatch-match-alerts continuation returned HTTP ${res.status}`);
+            }
+          },
+        ),
       );
     }
-  }
-
-  while (!primaryCompleted) {
-    if (Date.now() - startedAt >= MATCH_DISPATCH_DEADLINE_MS) {
-      hitDeadline = true;
-      break;
-    }
-
-    const { data, error } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
+  } finally {
+    await adminClient.rpc("release_match_alert_dispatch", {
       p_household_id: householdId,
-      p_after_user_id: afterUserId,
-      p_retry_failed: false,
+      p_lock_owner: lockOwner,
     });
-
-    if (error || !Array.isArray(data) || data.length === 0) {
-      primaryCompleted = true;
-      await adminClient.from("match_alert_dispatch_state").upsert(
-        {
-          trigger_household_id: householdId,
-          last_cursor_user_id: afterUserId,
-          primary_completed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "trigger_household_id" },
-      );
-      break;
-    }
-
-    const recipients = data as MatchAlertRecipient[];
-    await processRecipients(recipients, false);
-
-    if (recipients.length < 100) {
-      primaryCompleted = true;
-      break;
-    }
-    afterUserId = recipients[recipients.length - 1]?.user_id ?? null;
-  }
-
-  if (primaryCompleted && !hitDeadline && Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
-    const { data: failedData } = await adminClient.rpc("find_whatsapp_match_alert_recipients", {
-      p_household_id: householdId,
-      p_after_user_id: null,
-      p_retry_failed: true,
-    });
-    if (Array.isArray(failedData) && failedData.length > 0) {
-      await processRecipients(failedData as MatchAlertRecipient[], true);
-    }
-  }
-
-  if (hitDeadline) {
-    scheduleEdgeBackgroundTask(
-      fetch(`${supabaseUrl}/functions/v1/dispatch-match-alerts`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${serviceRoleKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ householdId }),
-      }),
-    );
   }
 }

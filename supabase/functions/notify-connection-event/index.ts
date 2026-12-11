@@ -20,7 +20,7 @@ Deno.serve(
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const redis = createUpstashRedisClient({ url: redisUrl, token: redisToken });
+    const redis = createUpstashRedisClient(redisUrl, redisToken);
     const claimToken = crypto.randomUUID();
 
     const handler = createNotifyConnectionEventHandler({
