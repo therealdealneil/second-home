@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -23,7 +22,7 @@ import {
   signInWithGoogle,
   verifyTwilioPhoneOtp,
 } from "@/lib/auth";
-import { dismissOrReturnHome } from "@/lib/navigation";
+import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -225,11 +224,17 @@ export default function SoftAuthSheet() {
 
             <Text style={styles.legalText}>
               By continuing, you agree to our{" "}
-              <Text style={styles.legalLink} onPress={() => void Linking.openURL(termsUrl)}>
+              <Text
+                style={styles.legalLink}
+                onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setAuthError)}
+              >
                 Terms of Service
               </Text>{" "}
               and{" "}
-              <Text style={styles.legalLink} onPress={() => void Linking.openURL(privacyUrl)}>
+              <Text
+                style={styles.legalLink}
+                onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
+              >
                 Privacy Policy
               </Text>
               .
@@ -262,7 +267,10 @@ export default function SoftAuthSheet() {
                 <Text style={styles.legalText}>
                   By tapping Send SMS Code, you agree to receive a one-time SMS verification code
                   (message &amp; data rates may apply) and our{" "}
-                  <Text style={styles.legalLink} onPress={() => void Linking.openURL(privacyUrl)}>
+                  <Text
+                    style={styles.legalLink}
+                    onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
+                  >
                     Privacy Policy
                   </Text>
                   .

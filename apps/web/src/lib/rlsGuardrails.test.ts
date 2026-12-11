@@ -50,12 +50,48 @@ describe("Supabase migration RLS and privacy guardrails", () => {
         expect(cols).not.toContain("invite_code");
       }
     }
+
+    // Also verify no unrevoked table-level SELECT/ALL grant exists on sensitive tables.
+    for (const sensitiveTable of ["households", "users"] as const) {
+      const tableGrantPattern = new RegExp(
+        `grant\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?public\\.${sensitiveTable}\\s+to\\s+([^;]+);`,
+        "gi",
+      );
+      const tableRevokePattern = new RegExp(
+        `revoke\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?public\\.${sensitiveTable}\\s+from\\s+([^;]+);`,
+        "gi",
+      );
+      let hasAnonOrAuthTableGrant = false;
+      for (const { sql } of migrations) {
+        for (const grant of sql.matchAll(tableGrantPattern)) {
+          const roles = (grant[1] ?? "").toLowerCase();
+          if (roles.includes("anon") || roles.includes("authenticated")) {
+            hasAnonOrAuthTableGrant = true;
+          }
+        }
+        for (const revoke of sql.matchAll(tableRevokePattern)) {
+          const roles = (revoke[1] ?? "").toLowerCase();
+          if (roles.includes("anon") && roles.includes("authenticated")) {
+            hasAnonOrAuthTableGrant = false;
+          }
+        }
+      }
+      expect(
+        hasAnonOrAuthTableGrant,
+        `public.${sensitiveTable} must not have an unrevoked table-level SELECT/ALL grant to anon/authenticated`,
+      ).toBe(false);
+    }
   });
 
   it("enforces k-anonymity >= 2 in web_h3_density_view and sets search_path on SECURITY DEFINER functions", () => {
-    expect(combinedSql).toMatch(
-      /web_h3_density_view[\s\S]*having\s+count\s*\(\s*distinct\s+h\.id\s*\)\s*>=\s*2/i,
-    );
+    const viewDefinitions = [
+      ...combinedSql.matchAll(
+        /create\s+(?:or\s+replace\s+)?view\s+public\.web_h3_density_view\s+as\s+([\s\S]*?);/gi,
+      ),
+    ];
+    expect(viewDefinitions.length).toBeGreaterThan(0);
+    const finalViewDefinition = viewDefinitions[viewDefinitions.length - 1]?.[1] ?? "";
+    expect(finalViewDefinition).toMatch(/having\s+count\s*\(\s*distinct\s+h\.id\s*\)\s*>=\s*2/i);
 
     const securityDefinerBlocks = [
       ...combinedSql.matchAll(
@@ -84,20 +120,23 @@ describe.runIf(Boolean(LIVE_URL && LIVE_ANON_KEY && LIVE_JWT))(
         Authorization: `Bearer ${LIVE_JWT!}`,
       };
 
+      const controlRes = await fetch(`${LIVE_URL!}/rest/v1/households?select=id&limit=1`, {
+        headers,
+      });
+      expect(controlRes.ok).toBe(true);
+
       const hhRes = await fetch(
         `${LIVE_URL!}/rest/v1/households?select=exact_current_geog&limit=1`,
         {
           headers,
         },
       );
-      expect(hhRes.ok).toBe(false);
-      expect([401, 403]).toContain(hhRes.status);
+      expect(hhRes.status).toBe(403);
 
       const userRes = await fetch(`${LIVE_URL!}/rest/v1/users?select=phone_e164&limit=1`, {
         headers,
       });
-      expect(userRes.ok).toBe(false);
-      expect([401, 403]).toContain(userRes.status);
+      expect(userRes.status).toBe(403);
     });
   },
 );
