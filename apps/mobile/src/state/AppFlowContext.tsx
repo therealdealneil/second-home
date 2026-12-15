@@ -675,11 +675,24 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       if (!userId || !getSupabaseClient()) {
         return;
       }
-      await updateWhatsappAlertsOptIn(userId, enabled);
-      if (currentUserIdRef.current !== userId) {
-        return;
+      let previousValue: boolean | undefined;
+      setMyHousehold((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        previousValue = prev.whatsappAlertsOptIn;
+        return { ...prev, whatsappAlertsOptIn: enabled };
+      });
+      try {
+        await updateWhatsappAlertsOptIn(userId, enabled);
+      } catch (err) {
+        if (currentUserIdRef.current === userId && previousValue !== undefined) {
+          setMyHousehold((prev) =>
+            prev ? { ...prev, whatsappAlertsOptIn: previousValue! } : prev,
+          );
+        }
+        throw err;
       }
-      setMyHousehold((prev) => (prev ? { ...prev, whatsappAlertsOptIn: enabled } : prev));
     },
     [authSession?.user?.id],
   );
