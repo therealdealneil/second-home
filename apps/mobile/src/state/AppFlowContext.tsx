@@ -244,7 +244,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
               const hasToken = await hasPersistedPushTokenForUser(sessionUserId);
               if (!hasToken && !cancelled && generation === authSyncGenerationRef.current) {
                 void registerForPushNotificationsAsync(sessionUserId, {
-                  promptIfUndetermined: false,
+                  promptIfUndetermined: true,
                 });
               }
             });
