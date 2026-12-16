@@ -27,16 +27,27 @@ export function useForegroundGpsHeartbeat({
   onHeartbeatResult,
 }: UseForegroundGpsHeartbeatOptions): void {
   const inFlightRef = useRef(false);
+  const inFlightUserIdRef = useRef<string | null>(null);
+  const pendingRetryRef = useRef(false);
   const lastSuccessAtMsRef = useRef<number | null>(null);
   const lastFailureAtMsRef = useRef<number | null>(null);
   const activeUserIdRef = useRef<string | null>(userId);
+  const enabledRef = useRef(enabled);
   const mountedRef = useRef(true);
   const appStateRef = useRef<string>(AppState.currentState ?? "active");
   const onResultRef = useRef(onHeartbeatResult);
+  const maybeSendRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     onResultRef.current = onHeartbeatResult;
   }, [onHeartbeatResult]);
+
+  useEffect(() => {
+    enabledRef.current = enabled;
+    if (!enabled) {
+      pendingRetryRef.current = false;
+    }
+  }, [enabled]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -50,11 +61,28 @@ export function useForegroundGpsHeartbeat({
       activeUserIdRef.current = userId;
       lastSuccessAtMsRef.current = null;
       lastFailureAtMsRef.current = null;
+      pendingRetryRef.current = false;
     }
   }, [userId]);
 
+  const isStillEligible = useCallback((targetUserId: string): boolean => {
+    return (
+      mountedRef.current &&
+      enabledRef.current &&
+      activeUserIdRef.current === targetUserId &&
+      appStateRef.current === "active"
+    );
+  }, []);
+
   const maybeSendHeartbeat = useCallback(async () => {
-    if (Platform.OS === "web" || !enabled || !userId || inFlightRef.current) {
+    if (Platform.OS === "web" || !enabled || !userId || appStateRef.current !== "active") {
+      return;
+    }
+
+    if (inFlightRef.current) {
+      if (inFlightUserIdRef.current !== userId) {
+        pendingRetryRef.current = true;
+      }
       return;
     }
 
@@ -81,12 +109,13 @@ export function useForegroundGpsHeartbeat({
 
     const targetUserId = userId;
     inFlightRef.current = true;
+    inFlightUserIdRef.current = targetUserId;
+    pendingRetryRef.current = false;
 
     try {
       const permission = await Location.getForegroundPermissionsAsync();
       if (
-        !mountedRef.current ||
-        activeUserIdRef.current !== targetUserId ||
+        !isStillEligible(targetUserId) ||
         permission.status !== Location.PermissionStatus.GRANTED
       ) {
         return;
@@ -95,7 +124,7 @@ export function useForegroundGpsHeartbeat({
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      if (!mountedRef.current || activeUserIdRef.current !== targetUserId) {
+      if (!isStillEligible(targetUserId)) {
         return;
       }
 
@@ -111,7 +140,7 @@ export function useForegroundGpsHeartbeat({
         mocked: position.mocked,
       });
 
-      if (!mountedRef.current || activeUserIdRef.current !== targetUserId) {
+      if (!mountedRef.current || !enabledRef.current || activeUserIdRef.current !== targetUserId) {
         return;
       }
 
@@ -124,8 +153,23 @@ export function useForegroundGpsHeartbeat({
       }
     } finally {
       inFlightRef.current = false;
+      inFlightUserIdRef.current = null;
+      if (
+        pendingRetryRef.current &&
+        mountedRef.current &&
+        enabledRef.current &&
+        activeUserIdRef.current &&
+        appStateRef.current === "active"
+      ) {
+        pendingRetryRef.current = false;
+        void maybeSendRef.current?.();
+      }
     }
-  }, [enabled, userId]);
+  }, [enabled, isStillEligible, userId]);
+
+  useEffect(() => {
+    maybeSendRef.current = maybeSendHeartbeat;
+  }, [maybeSendHeartbeat]);
 
   useEffect(() => {
     if (!enabled || !userId || Platform.OS === "web") {
