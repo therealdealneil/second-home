@@ -4,6 +4,7 @@ import {
   CreateHouseholdResponseSchema,
   LiveConnectionRecordSchema,
   MapQueryResponseSchema,
+  RegisterAppleKeyResponseSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcHouseholdToPin,
 } from "./liveApi";
@@ -100,5 +101,18 @@ describe("liveApi schemas and mappers", () => {
         respondedAt: null,
       }).success,
     ).toBe(true);
+
+    expect(
+      RegisterAppleKeyResponseSchema.safeParse({
+        registered: true,
+        keyId: "key-123",
+      }).success,
+    ).toBe(true);
+    expect(
+      RegisterAppleKeyResponseSchema.safeParse({
+        registered: false,
+        keyId: "key-123",
+      }).success,
+    ).toBe(false);
   });
 });

@@ -1079,6 +1079,7 @@ async function verifyGooglePlayIntegrity(
         requestDetails?: {
           requestPackageName?: string;
           nonce?: string;
+          requestHash?: string;
         };
         appIntegrity?: {
           appRecognitionVerdict?: string;
@@ -1094,9 +1095,9 @@ async function verifyGooglePlayIntegrity(
       await sha256Bytes(`${attestation.nonce}:${attestation.payloadHash.toLowerCase()}`),
     );
     const pkgMatch = details?.requestDetails?.requestPackageName === deps.googlePackageName;
+    const tokenBinding = details?.requestDetails?.requestHash ?? details?.requestDetails?.nonce;
     const nonceMatch =
-      typeof details?.requestDetails?.nonce === "string" &&
-      constantTimeEqualStrings(details.requestDetails.nonce, expectedNonce);
+      typeof tokenBinding === "string" && constantTimeEqualStrings(tokenBinding, expectedNonce);
     const appRecognized = details?.appIntegrity?.appRecognitionVerdict === "PLAY_RECOGNIZED";
     const deviceMeetsIntegrity =
       Array.isArray(details?.deviceIntegrity?.deviceRecognitionVerdict) &&

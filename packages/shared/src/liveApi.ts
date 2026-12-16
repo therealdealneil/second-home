@@ -113,6 +113,12 @@ export const AuthChallengeResponseSchema = z.object({
 });
 export type AuthChallengeResponse = z.infer<typeof AuthChallengeResponseSchema>;
 
+export const RegisterAppleKeyResponseSchema = z.object({
+  registered: z.literal(true),
+  keyId: z.string().trim().min(1),
+});
+export type RegisterAppleKeyResponse = z.infer<typeof RegisterAppleKeyResponseSchema>;
+
 export const RawConnectionRowSchema = z.object({
   id: z.string().uuid(),
   requester_id: z.string().uuid(),

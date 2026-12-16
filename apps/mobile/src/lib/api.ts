@@ -29,7 +29,7 @@ import {
   type SendConnectionResponse,
   type WaitlistMetro,
 } from "@second-home/shared";
-import { buildSignedAttestation } from "./attestation";
+import { buildSignedAttestation, clearStoredAppleAttestKey } from "./attestation";
 import { extractFunctionErrorMessage, requireSupabase } from "./auth";
 import { getSupabaseClient } from "./supabase";
 
@@ -55,6 +55,9 @@ async function invokeEdgeFunction<T>(
 
   if (error) {
     const message = await extractFunctionErrorMessage(error, fallbackError);
+    if (message.toLowerCase().includes("attestation key is not registered")) {
+      await clearStoredAppleAttestKey();
+    }
     throw new Error(message);
   }
 
@@ -449,6 +452,9 @@ export async function sendLiveGpsHeartbeat(gps: {
   });
   if (error) {
     const message = await extractFunctionErrorMessage(error, "Unable to record GPS heartbeat.");
+    if (message.toLowerCase().includes("attestation key is not registered")) {
+      await clearStoredAppleAttestKey();
+    }
     throw new Error(message);
   }
 }

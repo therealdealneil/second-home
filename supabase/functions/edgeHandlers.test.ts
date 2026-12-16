@@ -959,6 +959,123 @@ describe("Edge Function handlers", () => {
     expect(okRes.status).toBe(201);
     expect(connections.length).toBe(1);
 
+    // Standard Play Integrity API returns requestDetails.requestHash instead of requestDetails.nonce
+    connections.length = 0;
+    const stdRedis = createInMemoryRedis();
+    const stdNonce = "fedcba9876543210fedcba9876543210";
+    const stdConnBody = {
+      recipientId: USER_B,
+      icebreakerText: "Kem cho! Also from Ahmedabad.",
+    };
+    await stdRedis.client.setEx(`auth_nonce:${USER_A}:${stdNonce}`, 60, "1");
+    const stdPayloadHash = await sha256Hex(canonicalizeAttestationPayload(stdConnBody));
+    const expectedStandardHash = base64UrlEncode(
+      await sha256Bytes(`${stdNonce}:${stdPayloadHash}`),
+    );
+
+    const stdHandler = createSendConnectionRequestHandler({
+      db,
+      redis: stdRedis.client,
+      attestation: {
+        redis: stdRedis.client,
+        mode: "enforce",
+        googlePackageName: "app.secondhome.mobile",
+        googleServiceAccountJson: JSON.stringify({
+          client_email: "play@secondhome.iam.gserviceaccount.com",
+          private_key: pem,
+        }),
+        fetchImpl: async (input) => {
+          const url = typeof input === "string" ? input : input.toString();
+          if (url.includes("oauth2.googleapis.com")) {
+            return new Response(JSON.stringify({ access_token: "ya29.mock" }), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              tokenPayloadExternal: {
+                requestDetails: {
+                  requestPackageName: "app.secondhome.mobile",
+                  requestHash: expectedStandardHash,
+                },
+                appIntegrity: { appRecognitionVerdict: "PLAY_RECOGNIZED" },
+                deviceIntegrity: { deviceRecognitionVerdict: ["MEETS_DEVICE_INTEGRITY"] },
+              },
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    });
+
+    const stdOkRes = await stdHandler(
+      new Request("https://edge.local/send-connection-request", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attestation: {
+            platform: "android",
+            nonce: stdNonce,
+            token: "play-integrity-standard-token",
+            payloadHash: stdPayloadHash,
+          },
+          ...stdConnBody,
+        }),
+      }),
+    );
+    expect(stdOkRes.status).toBe(201);
+
+    // Mismatched requestDetails.requestHash must be rejected with 403
+    const badStdNonce = "abcdef0123456789abcdef0123456789";
+    await stdRedis.client.setEx(`auth_nonce:${USER_A}:${badStdNonce}`, 60, "1");
+    const badStdHandler = createSendConnectionRequestHandler({
+      db,
+      redis: stdRedis.client,
+      attestation: {
+        redis: stdRedis.client,
+        mode: "enforce",
+        googlePackageName: "app.secondhome.mobile",
+        googleServiceAccountJson: JSON.stringify({
+          client_email: "play@secondhome.iam.gserviceaccount.com",
+          private_key: pem,
+        }),
+        fetchImpl: async (input) => {
+          const url = typeof input === "string" ? input : input.toString();
+          if (url.includes("oauth2.googleapis.com")) {
+            return new Response(JSON.stringify({ access_token: "ya29.mock" }), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              tokenPayloadExternal: {
+                requestDetails: {
+                  requestPackageName: "app.secondhome.mobile",
+                  requestHash: "wrong-request-hash",
+                },
+                appIntegrity: { appRecognitionVerdict: "PLAY_RECOGNIZED" },
+                deviceIntegrity: { deviceRecognitionVerdict: ["MEETS_DEVICE_INTEGRITY"] },
+              },
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    });
+
+    const badStdRes = await badStdHandler(
+      new Request("https://edge.local/send-connection-request", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attestation: {
+            platform: "android",
+            nonce: badStdNonce,
+            token: "play-integrity-standard-token",
+            payloadHash: stdPayloadHash,
+          },
+          ...stdConnBody,
+        }),
+      }),
+    );
+    expect(badStdRes.status).toBe(403);
+
     // Rate limit test: 10/24h for non-Verified Local -> 11th returns 429
     const rlHandler = createSendConnectionRequestHandler({
       db,
