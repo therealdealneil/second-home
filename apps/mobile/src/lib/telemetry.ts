@@ -24,8 +24,11 @@ function sanitizeContextValue(value: unknown, key?: string, depth = 0): unknown 
   if (typeof value === "string") {
     return scrubSensitiveText(value);
   }
-  if (depth >= 4 || value === null || typeof value !== "object") {
+  if (value === null || typeof value !== "object") {
     return value;
+  }
+  if (depth >= 4) {
+    return "[TRUNCATED]";
   }
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeContextValue(item, undefined, depth + 1));

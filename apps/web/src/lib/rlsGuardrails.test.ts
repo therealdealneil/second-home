@@ -43,8 +43,15 @@ describe("Supabase migration RLS and privacy guardrails", () => {
     ];
     for (const match of grantSelectStatements) {
       const cols = (match[1] ?? "").toLowerCase();
-      const targetRole = (match[3] ?? "").toLowerCase();
-      if (targetRole.includes("anon") || targetRole.includes("authenticated")) {
+      const targetRoles = (match[3] ?? "")
+        .toLowerCase()
+        .split(",")
+        .map((r) => r.trim());
+      if (
+        targetRoles.includes("anon") ||
+        targetRoles.includes("authenticated") ||
+        targetRoles.includes("public")
+      ) {
         expect(cols).not.toContain("exact_current_geog");
         expect(cols).not.toContain("phone_e164");
         expect(cols).not.toContain("invite_code");
@@ -53,33 +60,35 @@ describe("Supabase migration RLS and privacy guardrails", () => {
 
     // Also verify no unrevoked table-level SELECT/ALL grant exists on sensitive tables.
     for (const sensitiveTable of ["households", "users"] as const) {
-      const tableGrantPattern = new RegExp(
-        `grant\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?public\\.${sensitiveTable}\\s+to\\s+([^;]+);`,
+      const stmtPattern = new RegExp(
+        `(grant|revoke)\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?public\\.${sensitiveTable}\\s+(?:to|from)\\s+([^;]+);`,
         "gi",
       );
-      const tableRevokePattern = new RegExp(
-        `revoke\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?public\\.${sensitiveTable}\\s+from\\s+([^;]+);`,
-        "gi",
-      );
-      let hasAnonOrAuthTableGrant = false;
+      const grantedRoles = new Set<string>();
       for (const { sql } of migrations) {
-        for (const grant of sql.matchAll(tableGrantPattern)) {
-          const roles = (grant[1] ?? "").toLowerCase();
-          if (roles.includes("anon") || roles.includes("authenticated")) {
-            hasAnonOrAuthTableGrant = true;
-          }
-        }
-        for (const revoke of sql.matchAll(tableRevokePattern)) {
-          const roles = (revoke[1] ?? "").toLowerCase();
-          if (roles.includes("anon") && roles.includes("authenticated")) {
-            hasAnonOrAuthTableGrant = false;
+        for (const stmt of sql.matchAll(stmtPattern)) {
+          const action = (stmt[1] ?? "").toLowerCase();
+          const roles = (stmt[2] ?? "")
+            .toLowerCase()
+            .split(",")
+            .map((r) => r.trim())
+            .filter(Boolean);
+          for (const role of roles) {
+            if (role !== "anon" && role !== "authenticated" && role !== "public") {
+              continue;
+            }
+            if (action === "grant") {
+              grantedRoles.add(role);
+            } else {
+              grantedRoles.delete(role);
+            }
           }
         }
       }
       expect(
-        hasAnonOrAuthTableGrant,
-        `public.${sensitiveTable} must not have an unrevoked table-level SELECT/ALL grant to anon/authenticated`,
-      ).toBe(false);
+        [...grantedRoles],
+        `public.${sensitiveTable} must not have an unrevoked table-level SELECT/ALL grant to anon/authenticated/public`,
+      ).toEqual([]);
     }
   });
 
