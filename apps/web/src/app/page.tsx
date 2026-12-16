@@ -1,15 +1,22 @@
 import { MIN_HOUSEHOLDS_PER_HEX } from "@second-home/shared";
 import { Suspense } from "react";
 import { WebPreviewExplorer } from "@/components/WebPreviewExplorer";
+import { fetchWebCommunityPins } from "@/lib/communityPins";
 import { fetchWebH3Density } from "@/lib/h3Density";
 
 async function MapWorkspaceSection() {
-  const density = await fetchWebH3Density();
+  const [density, communityPins] = await Promise.all([
+    fetchWebH3Density(),
+    fetchWebCommunityPins(),
+  ]);
   return (
     <WebPreviewExplorer
       initialCells={density.cells}
       initialSource={density.source}
       initialError={density.error}
+      initialCommunityPins={communityPins.pins}
+      initialPinsSource={communityPins.source}
+      initialPinsError={communityPins.error}
     />
   );
 }

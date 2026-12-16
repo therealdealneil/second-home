@@ -1,0 +1,421 @@
+import { Ionicons } from "@expo/vector-icons";
+import {
+  COMMUNITY_PIN_CATEGORY_META,
+  COMMUNITY_PIN_REPORT_REASON_OPTIONS,
+  METERS_PER_MILE,
+  type CommunityPinReportReason,
+} from "@second-home/shared";
+import * as Haptics from "expo-haptics";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useMemo, useState, type ComponentProps } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useAppFlow } from "@/state/AppFlowContext";
+
+export default function CommunityPinDetailSheet() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id?: string | string[] }>();
+  const pinId = Array.isArray(id) ? id[0] : id;
+
+  const { communityPins, endorseCommunityPin, reportCommunityPin } = useAppFlow();
+  const pin = useMemo(
+    () => communityPins.find((item) => item.id === pinId) ?? null,
+    [communityPins, pinId],
+  );
+
+  const [isEndorsing, setIsEndorsing] = useState(false);
+  const [showReportPicker, setShowReportPicker] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
+  const [reportedDone, setReportedDone] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  if (!pin) {
+    return (
+      <View style={styles.emptyWrap}>
+        <Ionicons name="location-outline" size={32} color="#64748B" />
+        <Text style={styles.emptyTitle}>Spot unavailable</Text>
+        <Text style={styles.emptyBody}>
+          This community spot may have been removed or is outside your current filter radius.
+        </Text>
+        <Pressable style={styles.closeBtn} onPress={() => router.back()}>
+          <Text style={styles.closeBtnText}>Close</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
+  const distanceMiles =
+    typeof pin.distanceMeters === "number"
+      ? `${(pin.distanceMeters / METERS_PER_MILE).toFixed(1)} mi away`
+      : null;
+
+  async function handleToggleEndorse() {
+    if (!pin || isEndorsing) return;
+    setErrorMessage(null);
+    setIsEndorsing(true);
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await endorseCommunityPin(pin.id);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Unable to update endorsement.");
+    } finally {
+      setIsEndorsing(false);
+    }
+  }
+
+  async function handleOpenMaps() {
+    if (!pin) return;
+    const label = encodeURIComponent(pin.name);
+    const url =
+      Platform.OS === "ios"
+        ? `https://maps.apple.com/?ll=${pin.lat},${pin.lng}&q=${label}`
+        : `https://www.google.com/maps/search/?api=1&query=${pin.lat},${pin.lng}`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert("Maps unavailable", "Could not open your maps app for this location.");
+    }
+  }
+
+  async function handleReport(reasonCode: CommunityPinReportReason) {
+    if (!pin || isReporting) return;
+    setErrorMessage(null);
+    setIsReporting(true);
+    try {
+      await reportCommunityPin({ pinId: pin.id, reasonCode });
+      setReportedDone(true);
+      setShowReportPicker(false);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Unable to submit report.");
+    } finally {
+      setIsReporting(false);
+    }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <View style={styles.headerRow}>
+        <View style={[styles.categoryBadge, { backgroundColor: meta.color }]}>
+          <Ionicons
+            name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
+            size={13}
+            color="#FFFFFF"
+          />
+          <Text style={styles.categoryBadgeText}>{meta.label}</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close spot details"
+          onPress={() => router.back()}
+          style={styles.iconCloseBtn}
+        >
+          <Ionicons name="close" size={20} color="#475569" />
+        </Pressable>
+      </View>
+
+      <Text style={styles.title}>{pin.name}</Text>
+      <Text style={styles.subtitle}>
+        {pin.neighborhoodName}
+        {distanceMiles ? ` · ${distanceMiles}` : ""}
+      </Text>
+      {pin.addressLine ? <Text style={styles.address}>{pin.addressLine}</Text> : null}
+
+      <View style={styles.noteCard}>
+        <Text style={styles.noteLabel}>NEIGHBOR TIP</Text>
+        <Text style={styles.noteText}>{pin.notes}</Text>
+        {pin.createdByFirstName ? (
+          <View style={styles.contributorRow}>
+            <Text style={styles.contributorText}>Pinned by {pin.createdByFirstName}</Text>
+            {pin.createdByVerifiedLocal ? (
+              <View style={styles.verifiedBadge}>
+                <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                <Text style={styles.verifiedBadgeText}>Verified Local</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
+
+      <View style={styles.actionsRow}>
+        <Pressable
+          style={[styles.endorseBtn, pin.viewerHasEndorsed && styles.endorseBtnActive]}
+          onPress={() => void handleToggleEndorse()}
+          disabled={isEndorsing}
+        >
+          {isEndorsing ? (
+            <ActivityIndicator size="small" color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"} />
+          ) : (
+            <Ionicons
+              name={pin.viewerHasEndorsed ? "thumbs-up" : "thumbs-up-outline"}
+              size={16}
+              color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"}
+            />
+          )}
+          <Text
+            style={[styles.endorseBtnText, pin.viewerHasEndorsed && styles.endorseBtnTextActive]}
+          >
+            Trusted by {pin.endorsementCount}{" "}
+            {pin.endorsementCount === 1 ? "neighbor" : "neighbors"}
+          </Text>
+        </Pressable>
+
+        <Pressable style={styles.mapsBtn} onPress={() => void handleOpenMaps()}>
+          <Ionicons name="navigate-outline" size={16} color="#0F172A" />
+          <Text style={styles.mapsBtnText}>Open in Maps</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.reportSection}>
+        {reportedDone ? (
+          <Text style={styles.reportedConfirmation}>
+            Thanks — your report has been recorded for community review.
+          </Text>
+        ) : (
+          <>
+            <Pressable
+              style={styles.reportTrigger}
+              onPress={() => setShowReportPicker((prev) => !prev)}
+            >
+              <Ionicons name="flag-outline" size={14} color="#64748B" />
+              <Text style={styles.reportTriggerText}>
+                {showReportPicker ? "Cancel report" : "Report outdated or wrong spot"}
+              </Text>
+            </Pressable>
+
+            {showReportPicker ? (
+              <View style={styles.reportList}>
+                {COMMUNITY_PIN_REPORT_REASON_OPTIONS.map((opt) => (
+                  <Pressable
+                    key={opt.code}
+                    style={styles.reportOption}
+                    onPress={() => void handleReport(opt.code)}
+                    disabled={isReporting}
+                  >
+                    <Text style={styles.reportOptionText}>{opt.label}</Text>
+                    <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    padding: 20,
+    gap: 12,
+  },
+  emptyWrap: {
+    flex: 1,
+    padding: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  emptyBody: {
+    fontSize: 14,
+    color: "#64748B",
+    textAlign: "center",
+  },
+  closeBtn: {
+    marginTop: 8,
+    borderRadius: 12,
+    backgroundColor: "#0F172A",
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  closeBtnText: {
+    color: "#FFFFFF",
+    fontWeight: "600",
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  categoryBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  categoryBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  iconCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  subtitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  address: {
+    fontSize: 13,
+    color: "#64748B",
+  },
+  noteCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#CCFBF1",
+    backgroundColor: "#F0FDFA",
+    padding: 14,
+    gap: 8,
+  },
+  noteLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    color: "#0F766E",
+  },
+  noteText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: "#1E293B",
+  },
+  contributorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
+  contributorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  verifiedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 999,
+    backgroundColor: "#CCFBF1",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  verifiedBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
+  errorText: {
+    fontSize: 13,
+    color: "#B91C1C",
+    fontWeight: "600",
+  },
+  actionsRow: {
+    gap: 10,
+    marginTop: 4,
+  },
+  endorseBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#0F766E",
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 13,
+  },
+  endorseBtnActive: {
+    backgroundColor: "#0F766E",
+  },
+  endorseBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
+  endorseBtnTextActive: {
+    color: "#FFFFFF",
+  },
+  mapsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderRadius: 14,
+    backgroundColor: "#F1F5F9",
+    paddingVertical: 12,
+  },
+  mapsBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  reportSection: {
+    marginTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#E2E8F0",
+    paddingTop: 12,
+  },
+  reportTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  reportTriggerText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#64748B",
+  },
+  reportList: {
+    marginTop: 10,
+    gap: 8,
+  },
+  reportOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  reportOptionText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  reportedConfirmation: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#0F766E",
+  },
+});

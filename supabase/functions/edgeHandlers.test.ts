@@ -28,7 +28,9 @@ import {
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
 import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
+import { createWebCommunityPinsHandler } from "./web-community-pins/handler.ts";
 import { createWebH3DensityHandler } from "./web-h3-density/handler.ts";
+import { createCreateCommunityPinHandler } from "./create-community-pin/handler.ts";
 
 function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
   client: UpstashRedisClient;
@@ -521,6 +523,49 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
     },
     async createWaitlistSignup() {
       return { id: "wl-1", alreadySignedUp: false };
+    },
+    async createCommunityPin(input) {
+      return {
+        id: "20000000-0000-4000-8000-000000000099",
+        name: input.name,
+        category: input.category,
+        neighborhood_name: input.neighborhoodName,
+        address_line: input.addressLine,
+        notes: input.notes,
+        lat: input.lat,
+        lng: input.lng,
+        endorsement_count: 1,
+        created_at: "2026-12-16T00:00:00.000Z",
+      };
+    },
+    async getWebCommunityPins(options) {
+      const sample = [
+        {
+          id: "20000000-0000-4000-8000-000000000001",
+          name: "Wurzbach Indian Grocery",
+          category: "grocery",
+          neighborhood_name: "Medical Center",
+          address_line: "8420 Wurzbach Rd",
+          notes: "Fresh methi and weekend khaman-dhokla trays.",
+          lat: 29.5142,
+          lng: -98.5731,
+          endorsement_count: 12,
+          created_at: "2026-12-15T10:00:00.000Z",
+        },
+        {
+          id: "20000000-0000-4000-8000-000000000002",
+          name: "BAPS Mandir San Antonio",
+          category: "temple",
+          neighborhood_name: "Northeast Corridor",
+          address_line: "12800 Nacogdoches Rd",
+          notes: "Weekly sabha and festive Annakut gatherings.",
+          lat: 29.5582,
+          lng: -98.4048,
+          endorsement_count: 18,
+          created_at: "2026-12-15T10:00:00.000Z",
+        },
+      ];
+      return options?.category ? sample.filter((pin) => pin.category === options.category) : sample;
     },
   };
 
@@ -3948,5 +3993,216 @@ describe("notify-connection-event handler", () => {
       { householdId: "hh-1", deadlineAtMs: 1_700_000_025_000 },
       { householdId: "hh-2", deadlineAtMs: 1_700_000_025_000 },
     ]);
+  });
+});
+
+describe("F-16 community pins edge handlers", () => {
+  const USER_A = "10000000-0000-4000-8000-000000000001";
+  const authUsers: Record<string, AuthUser> = {
+    "jwt-a": { id: USER_A, phone: "+12105550101" },
+  };
+
+  it("create-community-pin enforces auth, attestation, active status, SA geofence, duplicate check, and 5/24h rate limit", async () => {
+    const redis = createInMemoryRedis();
+    const { db, users } = createInMemoryDb(authUsers);
+    users.set(USER_A, {
+      id: USER_A,
+      household_id: "00000000-0000-4000-8000-000000000001",
+      status: "quarantined",
+      last_verified_at: null,
+    });
+
+    const handler = createCreateCommunityPinHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+    });
+
+    // 1. Unauthenticated -> 401
+    const unauth = await handler(
+      new Request("https://edge.local/create-community-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(unauth.status).toBe(401);
+
+    // 2. Quarantined account -> 403 account_not_active
+    const payload = {
+      name: "Wurzbach Indian Grocery",
+      category: "grocery",
+      notes: "Fresh methi, valor, and weekend khaman-dhokla trays.",
+      lat: 29.5142,
+      lng: -98.5731,
+    };
+    const nonce1 = "pin_nonce_1234567890";
+    await redis.client.setEx(`auth_nonce:${USER_A}:${nonce1}`, 60, "1");
+    const hash1 = await sha256Hex(canonicalizeAttestationPayload(payload));
+    const quarantinedRes = await handler(
+      new Request("https://edge.local/create-community-pin", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...payload,
+          attestation: {
+            platform: "ios",
+            nonce: nonce1,
+            token: `client-attested:${nonce1}`,
+            payloadHash: hash1,
+          },
+        }),
+      }),
+    );
+    expect(quarantinedRes.status).toBe(403);
+
+    // Activate user
+    users.set(USER_A, {
+      id: USER_A,
+      household_id: "00000000-0000-4000-8000-000000000001",
+      status: "active",
+      last_verified_at: "2026-12-15T10:00:00.000Z",
+    });
+
+    // 3. Outside San Antonio -> 422
+    const outsidePayload = {
+      name: "Houston Spice Mart",
+      category: "grocery",
+      notes: "Fresh spices and Gujarati snacks in Houston.",
+      lat: 29.7604,
+      lng: -95.3698,
+    };
+    const nonce2 = "pin_nonce_2234567890";
+    await redis.client.setEx(`auth_nonce:${USER_A}:${nonce2}`, 60, "1");
+    const hash2 = await sha256Hex(canonicalizeAttestationPayload(outsidePayload));
+    const outsideRes = await handler(
+      new Request("https://edge.local/create-community-pin", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...outsidePayload,
+          attestation: {
+            platform: "ios",
+            nonce: nonce2,
+            token: `client-attested:${nonce2}`,
+            payloadHash: hash2,
+          },
+        }),
+      }),
+    );
+    expect(outsideRes.status).toBe(422);
+
+    // 4. Happy path -> 201 and 5/24h rate limit -> 429 on 6th
+    for (let i = 0; i < 6; i++) {
+      const nonce = `pin_nonce_happy_${i}_123456`;
+      await redis.client.setEx(`auth_nonce:${USER_A}:${nonce}`, 60, "1");
+      const res = await handler(
+        new Request("https://edge.local/create-community-pin", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...payload,
+            attestation: {
+              platform: "ios",
+              nonce,
+              token: `client-attested:${nonce}`,
+              payloadHash: hash1,
+            },
+          }),
+        }),
+      );
+      if (i < 5) {
+        expect(res.status).toBe(201);
+      } else {
+        expect(res.status).toBe(429);
+      }
+    }
+
+    // 5. Duplicate spot -> 409
+    const dupRedis = createInMemoryRedis();
+    const dupHandler = createCreateCommunityPinHandler({
+      db: {
+        ...db,
+        async createCommunityPin() {
+          throw new Error("duplicate_community_pin");
+        },
+      },
+      redis: dupRedis.client,
+      attestation: { redis: dupRedis.client, mode: "dev_bypass" },
+    });
+    const dupNonce = "pin_nonce_dup_12345678";
+    await dupRedis.client.setEx(`auth_nonce:${USER_A}:${dupNonce}`, 60, "1");
+    const dupRes = await dupHandler(
+      new Request("https://edge.local/create-community-pin", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...payload,
+          attestation: {
+            platform: "ios",
+            nonce: dupNonce,
+            token: `client-attested:${dupNonce}`,
+            payloadHash: hash1,
+          },
+        }),
+      }),
+    );
+    expect(dupRes.status).toBe(409);
+  });
+
+  it("web-community-pins filters by category, rejects invalid category, and enforces 10/min IP rate limit", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb(authUsers);
+    const handler = createWebCommunityPinsHandler({
+      db,
+      redis: redis.client,
+      trustedProxySecret: "proxy-secret",
+    });
+
+    const badRes = await handler(
+      new Request("https://edge.local/web-community-pins?category=invalid_cat", {
+        headers: {
+          "x-secondhome-proxy-secret": "proxy-secret",
+          "x-secondhome-client-ip": "1.2.3.4",
+        },
+      }),
+    );
+    expect(badRes.status).toBe(400);
+
+    const catRes = await handler(
+      new Request("https://edge.local/web-community-pins?category=temple", {
+        headers: {
+          "x-secondhome-proxy-secret": "proxy-secret",
+          "x-secondhome-client-ip": "1.2.3.4",
+        },
+      }),
+    );
+    expect(catRes.status).toBe(200);
+    const catBody = (await catRes.json()) as { pins: Array<{ category: string }>; count: number };
+    expect(catBody.count).toBe(1);
+    expect(catBody.pins[0]?.category).toBe("temple");
+
+    // Exhaust remaining 8 of 10 requests, then 11th returns 429
+    for (let i = 0; i < 8; i++) {
+      const r = await handler(
+        new Request("https://edge.local/web-community-pins", {
+          headers: {
+            "x-secondhome-proxy-secret": "proxy-secret",
+            "x-secondhome-client-ip": "1.2.3.4",
+          },
+        }),
+      );
+      expect(r.status).toBe(200);
+    }
+
+    const throttled = await handler(
+      new Request("https://edge.local/web-community-pins", {
+        headers: {
+          "x-secondhome-proxy-secret": "proxy-secret",
+          "x-secondhome-client-ip": "1.2.3.4",
+        },
+      }),
+    );
+    expect(throttled.status).toBe(429);
   });
 });

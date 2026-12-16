@@ -10,7 +10,11 @@ import {
   type AppFlowAction,
   type AppFlowState,
   type AppleRevocationStatus,
+  type CommunityPin,
+  type CommunityPinCategory,
+  type CommunityPinReportReason,
   type ConfirmedNeighborhood,
+  type CreateCommunityPinPayload,
   type DiscoveryFilters,
   type LiveConnectionRecord,
   type MapRegion,
@@ -37,18 +41,22 @@ import type { RawGpsFix } from "@/hooks/useSanAntonioLocation";
 import { useForegroundGpsHeartbeat } from "@/hooks/useForegroundGpsHeartbeat";
 import {
   blockLiveUser,
+  createLiveCommunityPin,
   createLiveHousehold,
   fetchCurrentUserProfileAndHousehold,
+  fetchLiveCommunityPins,
   fetchLiveConnections,
   fetchLiveMatchingHouseholds,
   fetchLiveWhatsappHandoffLink,
   fetchMyVouchedUserIds,
   joinLiveHousehold,
   notifyConnectionAccepted,
+  reportLiveCommunityPin,
   reportLiveUser,
   respondToLiveConnectionRequest,
   sendLiveConnectionRequest,
   setLiveGhostMode,
+  toggleLiveCommunityPinEndorsement,
   updateWhatsappAlertsOptIn,
   vouchLiveUser,
 } from "@/lib/api";
@@ -102,6 +110,11 @@ type AppFlowContextValue = {
   vouchClockMs: number;
   isLoadingDiscovery: boolean;
   discoveryError: string | null;
+  communityPins: CommunityPin[];
+  showCommunityPins: boolean;
+  communityPinCategory: CommunityPinCategory | null;
+  isLoadingCommunityPins: boolean;
+  communityPinsError: string | null;
   dispatch: React.Dispatch<AppFlowAction>;
   confirmNeighborhood: (neighborhood: ConfirmedNeighborhood) => void;
   openAuthForIntent: (intent: PendingAuthIntent) => void;
@@ -136,6 +149,16 @@ type AppFlowContextValue = {
   reportMember: (userId: string, reasonCode: ReportReasonCode) => Promise<void>;
   setWhatsappAlertsOptIn: (enabled: boolean) => Promise<void>;
   applyTrustFlags: (flags: { isVerifiedLocal: boolean; isHometownVisitVerified: boolean }) => void;
+  refreshCommunityPins: (categoryOverride?: CommunityPinCategory | null) => Promise<void>;
+  toggleShowCommunityPins: () => void;
+  setCommunityPinCategory: (category: CommunityPinCategory | null) => void;
+  endorseCommunityPin: (pinId: string) => Promise<void>;
+  reportCommunityPin: (params: {
+    pinId: string;
+    reasonCode: CommunityPinReportReason;
+    details?: string;
+  }) => Promise<void>;
+  addCommunityPin: (payload: CreateCommunityPinPayload) => Promise<CommunityPin>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<{ appleRevocation?: AppleRevocationStatus }>;
   resetPrototypeFlow: () => void;
@@ -170,6 +193,13 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const [pendingVouchSyncTick, setPendingVouchSyncTick] = useState(0);
   const [isLoadingDiscovery, setIsLoadingDiscovery] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [communityPins, setCommunityPins] = useState<CommunityPin[]>([]);
+  const [showCommunityPins, setShowCommunityPins] = useState(true);
+  const [communityPinCategory, setCommunityPinCategory] = useState<CommunityPinCategory | null>(
+    null,
+  );
+  const [isLoadingCommunityPins, setIsLoadingCommunityPins] = useState(false);
+  const [communityPinsError, setCommunityPinsError] = useState<string | null>(null);
 
   const userMutatedBeforeHydrationRef = useRef(false);
   const authSyncGenerationRef = useRef(0);
@@ -178,6 +208,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const discoveryRequestGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
+  const communityPinsGenRef = useRef(0);
 
   const accountStatus: ActivationStatus | null =
     authSession?.user && scopedAccountStatus?.userId === authSession.user.id
@@ -452,6 +483,102 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [refreshLiveDiscovery, state.isAuthenticated, state.phase]);
+
+  const refreshCommunityPins = useCallback(
+    async (categoryOverride?: CommunityPinCategory | null) => {
+      if (state.phase !== "discovery" || !state.isAuthenticated || !getSupabaseClient()) {
+        return;
+      }
+      const gen = ++communityPinsGenRef.current;
+      const activeCategory =
+        categoryOverride !== undefined ? categoryOverride : communityPinCategory;
+      setIsLoadingCommunityPins(true);
+      setCommunityPinsError(null);
+      try {
+        const pins = await fetchLiveCommunityPins({
+          category: activeCategory,
+          center: state.confirmedNeighborhood?.fuzzedCenter ?? null,
+          radiusMeters: state.filters.radiusMiles * 1609.344,
+        });
+        if (gen === communityPinsGenRef.current) {
+          setCommunityPins(pins);
+        }
+      } catch (err) {
+        if (gen === communityPinsGenRef.current) {
+          setCommunityPinsError(
+            err instanceof Error ? err.message : "Unable to load community spots.",
+          );
+        }
+      } finally {
+        if (gen === communityPinsGenRef.current) {
+          setIsLoadingCommunityPins(false);
+        }
+      }
+    },
+    [
+      communityPinCategory,
+      state.confirmedNeighborhood,
+      state.filters.radiusMiles,
+      state.isAuthenticated,
+      state.phase,
+    ],
+  );
+
+  useEffect(() => {
+    if (state.phase !== "discovery" || !state.isAuthenticated || !showCommunityPins) {
+      return;
+    }
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return refreshCommunityPins();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshCommunityPins, showCommunityPins, state.isAuthenticated, state.phase]);
+
+  const toggleShowCommunityPins = useCallback(() => {
+    setShowCommunityPins((prev) => !prev);
+  }, []);
+
+  const endorseCommunityPin = useCallback(async (pinId: string) => {
+    const result = await toggleLiveCommunityPinEndorsement(pinId);
+    setCommunityPins((prev) =>
+      prev.map((pin) =>
+        pin.id === pinId
+          ? {
+              ...pin,
+              viewerHasEndorsed: result.endorsed,
+              endorsementCount: result.endorsement_count,
+            }
+          : pin,
+      ),
+    );
+  }, []);
+
+  const reportCommunityPin = useCallback(
+    async (params: { pinId: string; reasonCode: CommunityPinReportReason; details?: string }) => {
+      await reportLiveCommunityPin(params);
+    },
+    [],
+  );
+
+  const addCommunityPin = useCallback(
+    async (payload: CreateCommunityPinPayload): Promise<CommunityPin> => {
+      const created = await createLiveCommunityPin(payload);
+      const enriched: CommunityPin = {
+        ...created,
+        createdByVerifiedLocal: myHousehold?.isVerifiedLocal ?? false,
+      };
+      setCommunityPins((prev) => [enriched, ...prev.filter((pin) => pin.id !== enriched.id)]);
+      setShowCommunityPins(true);
+      void refreshCommunityPins();
+      return enriched;
+    },
+    [myHousehold?.isVerifiedLocal, refreshCommunityPins],
+  );
 
   const confirmNeighborhood = useCallback(
     (neighborhood: ConfirmedNeighborhood) => {
@@ -741,10 +868,15 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const clearLocalSessionAndFlow = useCallback(() => {
     authSyncGenerationRef.current += 1;
     discoveryRequestGenRef.current += 1;
+    communityPinsGenRef.current += 1;
     currentUserIdRef.current = null;
     accountLifetimeIdRef.current += 1;
     setIsLoadingDiscovery(false);
     setDiscoveryError(null);
+    setIsLoadingCommunityPins(false);
+    setCommunityPinsError(null);
+    setCommunityPins([]);
+    setCommunityPinCategory(null);
     setCanPersist(true);
     setAuthSession(null);
     setScopedAccountStatus(null);
@@ -924,6 +1056,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchClockMs,
       isLoadingDiscovery,
       discoveryError,
+      communityPins,
+      showCommunityPins,
+      communityPinCategory,
+      isLoadingCommunityPins,
+      communityPinsError,
       dispatch: trackedDispatch,
       confirmNeighborhood,
       openAuthForIntent,
@@ -944,6 +1081,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       reportMember,
       setWhatsappAlertsOptIn,
       applyTrustFlags,
+      refreshCommunityPins,
+      toggleShowCommunityPins,
+      setCommunityPinCategory,
+      endorseCommunityPin,
+      reportCommunityPin,
+      addCommunityPin,
       signOut,
       deleteAccount,
       resetPrototypeFlow,
@@ -961,6 +1104,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchClockMs,
       isLoadingDiscovery,
       discoveryError,
+      communityPins,
+      showCommunityPins,
+      communityPinCategory,
+      isLoadingCommunityPins,
+      communityPinsError,
       trackedDispatch,
       confirmNeighborhood,
       openAuthForIntent,
@@ -981,6 +1129,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       reportMember,
       setWhatsappAlertsOptIn,
       applyTrustFlags,
+      refreshCommunityPins,
+      toggleShowCommunityPins,
+      setCommunityPinCategory,
+      endorseCommunityPin,
+      reportCommunityPin,
+      addCommunityPin,
       signOut,
       deleteAccount,
       resetPrototypeFlow,

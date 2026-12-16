@@ -94,6 +94,21 @@ export type UserTrustFlags = {
   isHometownVisitVerified: boolean;
 };
 
+export type WebCommunityPinRecord = {
+  id: string;
+  name: string;
+  category: string;
+  neighborhood_name: string;
+  address_line: string | null;
+  notes: string;
+  lat: number;
+  lng: number;
+  endorsement_count: number;
+  created_at: string;
+};
+
+export type CreatedCommunityPinRecord = WebCommunityPinRecord;
+
 export type TriggerPhoneOtpResult =
   | { ok: true }
   | {
@@ -207,6 +222,17 @@ export interface EdgeDbAdapter {
     source: "mobile" | "web";
     userId: string | null;
   }): Promise<{ id: string; alreadySignedUp: boolean }>;
+  createCommunityPin(input: {
+    createdBy: string;
+    name: string;
+    category: string;
+    neighborhoodName: string;
+    addressLine: string | null;
+    notes: string;
+    lat: number;
+    lng: number;
+  }): Promise<CreatedCommunityPinRecord>;
+  getWebCommunityPins(options?: { category?: string }): Promise<WebCommunityPinRecord[]>;
 }
 
 export function normalizeE164Phone(raw: string | undefined | null): string | null {
@@ -780,6 +806,54 @@ export function createEdgeDbAdapter(
       }
 
       throw new Error(`createWaitlistSignup failed: ${error?.code ?? "unknown"}`);
+    },
+
+    async createCommunityPin(input): Promise<CreatedCommunityPinRecord> {
+      const { data, error } = await client.rpc("create_community_pin_record", {
+        p_created_by: input.createdBy,
+        p_name: input.name,
+        p_category: input.category,
+        p_neighborhood_name: input.neighborhoodName,
+        p_address_line: input.addressLine,
+        p_notes: input.notes,
+        p_lat: input.lat,
+        p_lng: input.lng,
+      });
+
+      if (error) {
+        if (error.message.includes("duplicate_community_pin")) {
+          throw new Error("duplicate_community_pin");
+        }
+        throw new Error(`createCommunityPin failed: ${error.code ?? "unknown"}`);
+      }
+
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) {
+        throw new Error("createCommunityPin returned empty result");
+      }
+      return row as CreatedCommunityPinRecord;
+    },
+
+    async getWebCommunityPins(options?: { category?: string }): Promise<WebCommunityPinRecord[]> {
+      let query = client
+        .from("web_community_pins_view")
+        .select(
+          "id, name, category, neighborhood_name, address_line, notes, lat, lng, endorsement_count, created_at",
+        )
+        .order("endorsement_count", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (options?.category) {
+        query = query.eq("category", options.category);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        throw new Error(`getWebCommunityPins failed: ${error.code ?? "unknown"}`);
+      }
+
+      return (data ?? []) as WebCommunityPinRecord[];
     },
   };
 }

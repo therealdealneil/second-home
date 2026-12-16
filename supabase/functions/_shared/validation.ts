@@ -307,3 +307,46 @@ export const DeleteAccountRequestSchema = z
   })
   .strict();
 export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
+
+export const COMMUNITY_PIN_CATEGORIES = [
+  "grocery",
+  "temple",
+  "garba_venue",
+  "restaurant_sweets",
+  "doctor_clinic",
+  "cultural_org",
+] as const;
+
+export const COMMUNITY_PIN_DAILY_LIMIT = 5;
+export const COMMUNITY_PIN_WINDOW_SECONDS = 86_400;
+
+export const CreateCommunityPinRequestSchema = z.object({
+  attestation: AttestationPayloadSchema,
+  name: z
+    .string()
+    .trim()
+    .min(2, "Spot name must be at least 2 characters.")
+    .max(80, "Spot name must be under 80 characters."),
+  category: z.enum(COMMUNITY_PIN_CATEGORIES),
+  neighborhoodName: z.string().trim().min(2).max(80).optional(),
+  addressLine: z.string().trim().max(120).optional(),
+  notes: z
+    .string()
+    .trim()
+    .min(10, "Share a helpful tip (10-240 characters).")
+    .max(240, "Keep spot tips under 240 characters.")
+    .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+      message: "Links (http, wa.me, t.me) are not allowed in community spot tips.",
+    })
+    .refine((text) => !hasBlockedPhoneNumber(text), {
+      message: "Phone numbers are not allowed in community spot tips.",
+    }),
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
+});
+export type CreateCommunityPinRequest = z.infer<typeof CreateCommunityPinRequestSchema>;
+
+export const WebCommunityPinsQuerySchema = z.object({
+  category: z.enum(COMMUNITY_PIN_CATEGORIES).optional(),
+});
+export type WebCommunityPinsQuery = z.infer<typeof WebCommunityPinsQuerySchema>;
