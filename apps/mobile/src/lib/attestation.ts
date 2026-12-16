@@ -16,6 +16,7 @@ type ExpoAppIntegrityModule = typeof import("@expo/app-integrity");
 
 const APPLE_ATTEST_KEY_PREFIX = "second_home.app_attest_key.";
 const inFlightAppleEnrollments = new Map<string, Promise<string>>();
+const appleKeyRequestQueues = new Map<string, Promise<void>>();
 let androidPreparePromise: Promise<void> | null = null;
 
 function loadNativeAppIntegrity(): ExpoAppIntegrityModule | null {
@@ -142,8 +143,12 @@ async function enrollAppleAppAttestKey(
 /**
  * Clears the locally stored Apple App Attest key for the given user (or the
  * current authenticated user) so the next protected write re-enrolls cleanly.
+ * When `expectedKeyId` is provided, only deletes the stored key if it still matches.
  */
-export async function clearStoredAppleAttestKey(userId?: string): Promise<void> {
+export async function clearStoredAppleAttestKey(
+  userId?: string,
+  expectedKeyId?: string,
+): Promise<void> {
   if (Platform.OS !== "ios") {
     return;
   }
@@ -159,7 +164,30 @@ export async function clearStoredAppleAttestKey(userId?: string): Promise<void> 
   if (!targetUserId) {
     return;
   }
-  await SecureStore.deleteItemAsync(getAppleKeyStoreKey(targetUserId)).catch(() => undefined);
+  const storeKey = getAppleKeyStoreKey(targetUserId);
+  if (expectedKeyId) {
+    const current = await SecureStore.getItemAsync(storeKey).catch(() => null);
+    if (current !== expectedKeyId) {
+      return;
+    }
+  }
+  await SecureStore.deleteItemAsync(storeKey).catch(() => undefined);
+}
+
+function enqueueAppleKeyRequest<T>(keyId: string, task: () => Promise<T>): Promise<T> {
+  const previous = appleKeyRequestQueues.get(keyId) ?? Promise.resolve();
+  const result = previous.then(task);
+  const nextTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  appleKeyRequestQueues.set(keyId, nextTail);
+  void nextTail.finally(() => {
+    if (appleKeyRequestQueues.get(keyId) === nextTail) {
+      appleKeyRequestQueues.delete(keyId);
+    }
+  });
+  return result;
 }
 
 /**
@@ -214,7 +242,7 @@ export async function buildSignedAttestation(
       } catch (error) {
         const msg = error instanceof Error ? error.message.toLowerCase() : "";
         if (msg.includes("invalid key") || msg.includes("invalidkey")) {
-          await clearStoredAppleAttestKey(userId);
+          await clearStoredAppleAttestKey(userId, keyId);
         }
         throw error;
       }
@@ -290,4 +318,31 @@ export async function buildSignedAttestation(
     token: `client-attested:${nonce}`,
     payloadHash,
   };
+}
+
+/**
+ * Signs `payloadWithoutAttestation` and executes `runRequest` while holding a
+ * per-key queue on iOS App Attest so monotonic `signCount` assertions never
+ * arrive at the server out of order.
+ */
+export async function runWithAttestedRequest<T>(
+  payloadWithoutAttestation: Record<string, unknown>,
+  runRequest: (attestation: AttestationPayload, initiatingUserId: string | null) => Promise<T>,
+): Promise<T> {
+  const appIntegrity = loadNativeAppIntegrity();
+  if (Platform.OS === "ios" && appIntegrity?.isSupported) {
+    const userId = await getCurrentAuthUserId();
+    const keyId = await enrollAppleAppAttestKey(appIntegrity, userId);
+    return enqueueAppleKeyRequest(keyId, async () => {
+      const attestation = await buildSignedAttestation(payloadWithoutAttestation);
+      return runRequest(attestation, userId);
+    });
+  }
+
+  const supabase = getSupabaseClient();
+  const initiatingUserId = supabase
+    ? ((await supabase.auth.getSession()).data.session?.user?.id ?? null)
+    : null;
+  const attestation = await buildSignedAttestation(payloadWithoutAttestation);
+  return runRequest(attestation, initiatingUserId);
 }

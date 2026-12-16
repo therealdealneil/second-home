@@ -1022,6 +1022,7 @@ describe("Edge Function handlers", () => {
       }),
     );
     expect(stdOkRes.status).toBe(201);
+    expect(connections.length).toBe(1);
 
     // Mismatched requestDetails.requestHash must be rejected with 403
     const badStdNonce = "abcdef0123456789abcdef0123456789";
@@ -1075,6 +1076,16 @@ describe("Edge Function handlers", () => {
       }),
     );
     expect(badStdRes.status).toBe(403);
+    const badStdJson = (await badStdRes.json()) as { error?: string };
+    expect(badStdJson.error).toBe("attestation_failed");
+    expect(connections.length).toBe(1);
+
+    // Verify client challenge helpers match server sha256Bytes/base64UrlEncode computation
+    const { buildAttestationChallengeInput, hexToBase64Url } =
+      await import("../../packages/shared/src/edgeSecurity.ts");
+    const clientInput = buildAttestationChallengeInput(stdNonce, stdPayloadHash.toUpperCase());
+    expect(clientInput).toBe(`${stdNonce}:${stdPayloadHash.toLowerCase()}`);
+    expect(hexToBase64Url(await sha256Hex(clientInput))).toBe(expectedStandardHash);
 
     // Rate limit test: 10/24h for non-Verified Local -> 11th returns 429
     const rlHandler = createSendConnectionRequestHandler({
