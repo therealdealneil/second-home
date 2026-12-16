@@ -8,10 +8,10 @@ const PHONE_PATTERN =
 const BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-_.]+/gi;
 const COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
 const SENSITIVE_KEY_PATTERN =
-  /(?:^|_)(?:lat|lng|latitude|longitude|coords|phone|phone_e164|authorization|token|password|secret)(?:$|_)/i;
+  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coords|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|jwt|session)(?:$|_)/i;
 
 function isSensitiveKey(key: string): boolean {
-  const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  const normalized = key.replace(/-/g, "_").replace(/([a-z0-9])([A-Z])/g, "$1_$2");
   return SENSITIVE_KEY_PATTERN.test(normalized);
 }
 

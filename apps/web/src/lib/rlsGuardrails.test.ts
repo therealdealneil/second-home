@@ -40,10 +40,10 @@ describe("Supabase migration RLS and privacy guardrails", () => {
     expect(totalTablesChecked).toBeGreaterThan(0);
   });
 
-  it("never grants SELECT on exact_current_geog, phone_e164, or invite_code to anon/authenticated", () => {
+  it("never grants column or table-level SELECT/ALL privileges on exact_current_geog, phone_e164, or invite_code to anon/authenticated", () => {
     const grantColumnStatements = [
       ...combinedSql.matchAll(
-        /grant\s+(?:select|all(?:\s+privileges)?|update)\s*\(([\s\S]*?)\)\s*on\s+(?:table\s+)?(?:"?public"?\.)?"?([a-z0-9_]+)"?\s+to\s+([^;]+);/gi,
+        /grant\s+[^;]*?\(([^;()]*)\)\s*on\s+(?:table\s+)?(?:"?public"?\.)?"?([a-z0-9_]+)"?\s+to\s+([^;]+);/gi,
       ),
     ];
     for (const match of grantColumnStatements) {
@@ -63,10 +63,26 @@ describe("Supabase migration RLS and privacy guardrails", () => {
       }
     }
 
+    // Check schema-wide `grant ... on all tables in schema public` statements.
+    const schemaGrantMatches = [
+      ...combinedSql.matchAll(
+        /grant\s+(?:all(?:\s+privileges)?|select)\s+on\s+all\s+tables\s+in\s+schema\s+"?public"?\s+to\s+([^;]+);/gi,
+      ),
+    ];
+    for (const match of schemaGrantMatches) {
+      const roles = (match[1] ?? "")
+        .toLowerCase()
+        .split(",")
+        .map((r) => r.trim());
+      expect(roles).not.toContain("anon");
+      expect(roles).not.toContain("authenticated");
+      expect(roles).not.toContain("public");
+    }
+
     // Also verify no unrevoked table-level SELECT/ALL grant exists on sensitive tables.
     for (const sensitiveTable of ["households", "users"] as const) {
       const stmtPattern = new RegExp(
-        `(grant|revoke)\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?public\\.${sensitiveTable}\\s+(?:to|from)\\s+([^;]+);`,
+        `(grant|revoke)\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?(?:"?public"?\\.)?"?${sensitiveTable}"?\\s+(?:to|from)\\s+([^;]+);`,
         "gi",
       );
       const grantedRoles = new Set<string>();
@@ -145,12 +161,14 @@ describe.runIf(Boolean(LIVE_URL && LIVE_ANON_KEY && LIVE_JWT))(
           headers,
         },
       );
-      expect(hhRes.status).toBe(403);
+      expect(hhRes.status).toBeGreaterThanOrEqual(400);
+      expect(((await hhRes.json()) as { code?: string }).code).toBe("42501");
 
       const userRes = await fetch(`${LIVE_URL!}/rest/v1/users?select=phone_e164&limit=1`, {
         headers,
       });
-      expect(userRes.status).toBe(403);
+      expect(userRes.status).toBeGreaterThanOrEqual(400);
+      expect(((await userRes.json()) as { code?: string }).code).toBe("42501");
     });
   },
 );
