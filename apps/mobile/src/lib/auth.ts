@@ -5,10 +5,12 @@ import {
 } from "@react-native-google-signin/google-signin";
 import {
   ActivateAccountResponseSchema,
+  DeleteAccountResponseSchema,
   OtpCodeSchema,
   UserStatusRowSchema,
   normalizePhoneE164,
   type ActivationStatus,
+  type AppleRevocationStatus,
 } from "@second-home/shared";
 import type { Session, User } from "@supabase/supabase-js";
 import * as AppleAuthentication from "expo-apple-authentication";
@@ -38,7 +40,7 @@ function ensureGoogleConfigured() {
   googleConfigured = true;
 }
 
-function requireSupabase() {
+export function requireSupabase() {
   const client = getSupabaseClient();
   if (!client) {
     throw new Error(
@@ -167,17 +169,80 @@ export async function sendTwilioPhoneOtp(rawPhone: string): Promise<string> {
   return normalized;
 }
 
-async function extractFunctionErrorMessage(error: unknown, fallback: string): Promise<string> {
+type ErrorPayload = { message?: unknown; error?: unknown };
+
+function pickErrorText(payload: ErrorPayload): string | null {
+  if (typeof payload.message === "string" && payload.message.trim().length > 0) {
+    return payload.message.trim();
+  }
+  if (typeof payload.error === "string" && payload.error.trim().length > 0) {
+    return payload.error.trim();
+  }
+  return null;
+}
+
+async function readContextErrorMessage(context: Record<string, unknown>): Promise<string | null> {
+  let target: Record<string, unknown> = context;
+  if (typeof context.clone === "function") {
+    try {
+      const cloned = (context.clone as () => unknown)();
+      if (typeof cloned === "object" && cloned !== null) {
+        target = cloned as Record<string, unknown>;
+      }
+    } catch {
+      target = context;
+    }
+  }
+
+  if (typeof target.text === "function") {
+    try {
+      const raw = await (target.text as () => Promise<string>)();
+      const trimmed = raw.trim();
+      if (trimmed.length > 0) {
+        try {
+          const parsed = JSON.parse(trimmed) as ErrorPayload | null;
+          if (parsed && typeof parsed === "object") {
+            return pickErrorText(parsed) ?? trimmed;
+          }
+        } catch {
+          return trimmed;
+        }
+      }
+    } catch {
+      // Fall back to SDK error message
+    }
+    return null;
+  }
+
+  if (typeof target.json === "function") {
+    try {
+      const body = (await (target.json as () => Promise<unknown>)()) as ErrorPayload | null;
+      if (body && typeof body === "object") {
+        return pickErrorText(body);
+      }
+    } catch {
+      // Fall back to SDK error message
+    }
+    return null;
+  }
+
+  return pickErrorText(context as ErrorPayload);
+}
+
+/**
+ * Extracts a human-readable error message from Supabase Edge Function errors,
+ * tolerating React Native Response polyfills where `instanceof Response` or `.clone()` may fail.
+ */
+export async function extractFunctionErrorMessage(
+  error: unknown,
+  fallback: string,
+): Promise<string> {
   if (typeof error === "object" && error !== null && "context" in error) {
     const context = (error as { context?: unknown }).context;
-    if (context instanceof Response) {
-      try {
-        const body = (await context.clone().json()) as { error?: unknown };
-        if (typeof body.error === "string" && body.error.trim().length > 0) {
-          return body.error;
-        }
-      } catch {
-        // Fall back to SDK error message
+    if (typeof context === "object" && context !== null) {
+      const extracted = await readContextErrorMessage(context as Record<string, unknown>);
+      if (extracted) {
+        return extracted;
       }
     }
   }
@@ -268,4 +333,33 @@ export async function signOutAuthProviders(): Promise<void> {
     }
   }
   await GoogleSignin.signOut().catch(() => {});
+}
+
+export async function deleteCurrentAccount(): Promise<{
+  appleRevocation?: AppleRevocationStatus;
+}> {
+  const supabase = requireSupabase();
+  const { data: sessionData } = await supabase.auth.getSession();
+  const appleRefreshToken = sessionData.session?.provider_refresh_token ?? undefined;
+
+  const { data, error } = await supabase.functions.invoke("delete-account", {
+    method: "POST",
+    ...(appleRefreshToken ? { body: { appleRefreshToken } } : {}),
+  });
+
+  if (error) {
+    const message = await extractFunctionErrorMessage(
+      error,
+      "Unable to delete your account right now.",
+    );
+    throw new Error(message);
+  }
+
+  const parsed = DeleteAccountResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error("Unexpected response while deleting your account.");
+  }
+
+  await signOutAuthProviders();
+  return { appleRevocation: parsed.data.appleRevocation };
 }

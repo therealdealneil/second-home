@@ -1,0 +1,516 @@
+import { Ionicons } from "@expo/vector-icons";
+import { buildHouseholdInviteWhatsappUrl } from "@second-home/shared";
+import * as Haptics from "expo-haptics";
+import { Redirect, useRouter } from "expo-router";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from "react-native";
+import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
+import { openWhatsappUrl } from "@/lib/whatsappHandoff";
+import { useAppFlow } from "@/state/AppFlowContext";
+
+function confirmDialog(
+  title: string,
+  message: string,
+  confirmLabel: string,
+  onConfirm: () => void,
+) {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) {
+      onConfirm();
+    }
+    return;
+  }
+
+  Alert.alert(title, message, [
+    { text: "Cancel", style: "cancel" },
+    {
+      text: confirmLabel,
+      style: "destructive",
+      onPress: onConfirm,
+    },
+  ]);
+}
+
+export default function AccountSheet() {
+  const router = useRouter();
+  const {
+    state,
+    isHydrated,
+    authSession,
+    accountStatus,
+    myHousehold,
+    setWhatsappAlertsOptIn,
+    signOut,
+    deleteAccount,
+  } = useAppFlow();
+  const [busyAction, setBusyAction] = useState<"sign_out" | "delete" | "alerts" | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  if (!isHydrated) {
+    return null;
+  }
+
+  if (!authSession?.user) {
+    return <Redirect href="/" />;
+  }
+
+  const isBusy = busyAction !== null;
+  const isPhoneVerified = Boolean(authSession.user.phone_confirmed_at);
+  const privacyUrl =
+    process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim() || "https://getsecondhome.com/privacy";
+  const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
+
+  const statusLabel = !isPhoneVerified
+    ? "Phone Verification Pending"
+    : accountStatus === "suspended"
+      ? "Account Blocked (Suspended)"
+      : accountStatus === "quarantined"
+        ? "Account Blocked (Under Review)"
+        : state.isGhostMode || accountStatus === "paused"
+          ? "Ghost Mode (Pin Paused)"
+          : accountStatus === "pending_household"
+            ? "Pending Household Setup"
+            : accountStatus === "active"
+              ? "Active"
+              : "Status Unresolved";
+
+  async function runSignOut() {
+    setErrorMessage(null);
+    setBusyAction("sign_out");
+    try {
+      await signOut();
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace("/");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to sign out right now.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function runDeleteAccount() {
+    setErrorMessage(null);
+    setBusyAction("delete");
+    try {
+      const result = await deleteAccount();
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      if (result.appleRevocation === "manual_required") {
+        const msg =
+          "Your Second Home account is deleted. To also revoke Sign in with Apple on your device, open Settings > [Your Name] > Sign-In & Security > Sign in with Apple > Second Home > Stop Using Apple ID.";
+        if (Platform.OS === "web") {
+          if (typeof window !== "undefined") {
+            window.alert(msg);
+          }
+          router.replace("/");
+        } else {
+          Alert.alert("Account Deleted", msg, [{ text: "OK", onPress: () => router.replace("/") }]);
+        }
+        return;
+      }
+      router.replace("/");
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Unable to delete your account right now.",
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      <Text style={styles.eyebrow}>ACCOUNT &amp; PRIVACY</Text>
+      <Text style={styles.title}>Your Account</Text>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Status</Text>
+          <View style={styles.statusPill}>
+            <Text style={styles.statusPillText}>{statusLabel}</Text>
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>WhatsApp Phone</Text>
+          <View style={styles.verifiedRow}>
+            <Ionicons
+              name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
+              size={15}
+              color={isPhoneVerified ? "#0F766E" : "#B45309"}
+            />
+            <Text style={styles.rowValue}>
+              {isPhoneVerified ? "Verified (private)" : "Pending verification"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>San Antonio Area</Text>
+          <Text style={styles.rowValue}>
+            {state.confirmedNeighborhood?.label ?? "Not confirmed"}
+          </Text>
+        </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Gujarat Origin</Text>
+          <Text style={styles.rowValue}>{state.selectedOrigin?.displayName ?? "Not selected"}</Text>
+        </View>
+
+        {myHousehold ? (
+          <View style={styles.row}>
+            <View style={styles.alertCol}>
+              <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
+              <Text style={styles.alertSub}>
+                Notify on WhatsApp when a neighbor from your district joins within 10 mi
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="WhatsApp Match Alerts"
+              disabled={isBusy}
+              value={myHousehold.whatsappAlertsOptIn}
+              trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+              onValueChange={(nextValue) => {
+                setErrorMessage(null);
+                setBusyAction("alerts");
+                void setWhatsappAlertsOptIn(nextValue)
+                  .catch((err) => {
+                    setErrorMessage(
+                      err instanceof Error
+                        ? err.message
+                        : "Unable to update WhatsApp alert preference.",
+                    );
+                  })
+                  .finally(() => setBusyAction(null));
+              }}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      {myHousehold?.inviteCode ? (
+        <View style={styles.inviteCard}>
+          <Text style={styles.inviteTitle}>Add Spouse / Family in Your Home</Text>
+          <Text style={styles.inviteBody}>
+            Share your household invite code ({myHousehold.inviteCode}) so family at your address
+            join your shared pin.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.inviteBtn}
+            onPress={() => {
+              const code = myHousehold.inviteCode;
+              if (!code) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
+                setInviteNotice(
+                  opened ? "WhatsApp invite opened." : `WhatsApp unavailable — share code: ${code}`,
+                );
+              });
+            }}
+          >
+            <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
+            <Text style={styles.inviteBtnText}>Invite via WhatsApp</Text>
+          </Pressable>
+          {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
+        </View>
+      ) : null}
+
+      {errorMessage ? (
+        <View style={styles.errorBanner}>
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      <Pressable
+        accessibilityRole="button"
+        style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
+        disabled={isBusy}
+        onPress={() =>
+          confirmDialog(
+            "Sign out?",
+            "You can sign back in anytime with Apple or Google.",
+            "Sign Out",
+            () => void runSignOut(),
+          )
+        }
+      >
+        {busyAction === "sign_out" ? (
+          <ActivityIndicator size="small" color="#0F172A" />
+        ) : (
+          <Ionicons name="log-out-outline" size={18} color="#0F172A" />
+        )}
+        <Text style={styles.signOutButtonText}>Sign Out</Text>
+      </Pressable>
+
+      <View style={styles.dangerCard}>
+        <Text style={styles.dangerTitle}>Danger Zone</Text>
+        <Text style={styles.dangerBody}>
+          Permanently deletes your account, connections, and household pin if no other family
+          members remain. This cannot be undone.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() =>
+            confirmDialog(
+              "Delete account permanently?",
+              "Permanently deletes your account, connections, and household pin if no other family members remain. This cannot be undone.",
+              "Delete Account",
+              () => void runDeleteAccount(),
+            )
+          }
+        >
+          {busyAction === "delete" ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="trash-outline" size={17} color="#FFFFFF" />
+          )}
+          <Text style={styles.deleteButtonText}>Delete Account</Text>
+        </Pressable>
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        style={styles.closeButton}
+        disabled={isBusy}
+        onPress={() => dismissOrReturnHome(router)}
+      >
+        <Text style={styles.closeButtonText}>Close</Text>
+      </Pressable>
+
+      <View style={styles.legalLinksRow}>
+        <Pressable onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}>
+          <Text style={styles.legalLink}>Privacy Policy</Text>
+        </Pressable>
+        <Text style={styles.legalDivider}>·</Text>
+        <Pressable onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}>
+          <Text style={styles.legalLink}>Terms of Service</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  scrollContent: {
+    padding: 24,
+    paddingBottom: 36,
+    gap: 14,
+  },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    color: "#0F766E",
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  card: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  rowLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  rowValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  verifiedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  alertCol: {
+    flex: 1,
+    gap: 2,
+  },
+  alertSub: {
+    fontSize: 11,
+    color: "#64748B",
+    lineHeight: 15,
+  },
+  statusPill: {
+    backgroundColor: "#CCFBF1",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  statusPillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#115E59",
+  },
+  inviteCard: {
+    backgroundColor: "#F0FDF4",
+    borderRadius: 16,
+    padding: 16,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+  },
+  inviteTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#14532D",
+  },
+  inviteBody: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#166534",
+  },
+  inviteBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#DCFCE7",
+    borderRadius: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+  },
+  inviteBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#15803D",
+  },
+  inviteNotice: {
+    fontSize: 11,
+    color: "#166534",
+  },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  signOutButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#F1F5F9",
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  signOutButtonText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  dangerCard: {
+    backgroundColor: "#FEF2F2",
+    borderRadius: 16,
+    padding: 16,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  dangerTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#991B1B",
+  },
+  dangerBody: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#7F1D1D",
+  },
+  deleteButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#B91C1C",
+    paddingVertical: 13,
+    borderRadius: 12,
+  },
+  deleteButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  closeButton: {
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  closeButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  legalLinksRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+  legalLink: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0F766E",
+    textDecorationLine: "underline",
+  },
+  legalDivider: {
+    fontSize: 12,
+    color: "#94A3B8",
+  },
+});

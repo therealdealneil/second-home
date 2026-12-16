@@ -54,6 +54,7 @@ export function extractBearerToken(req: Request): string | null {
 export async function parseJsonBody(
   req: Request,
   maxBytes = 65_536,
+  options?: { allowEmpty?: boolean },
 ): Promise<{ ok: true; data: unknown } | { ok: false; response: Response }> {
   const contentLength = req.headers.get("content-length");
   if (contentLength) {
@@ -120,6 +121,10 @@ export async function parseJsonBody(
         response: errorResponse(413, "payload_too_large", "Request body is too large."),
       };
     }
+  }
+
+  if (options?.allowEmpty && rawText.trim().length === 0) {
+    return { ok: true, data: undefined };
   }
 
   try {

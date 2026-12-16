@@ -22,7 +22,7 @@ import {
   signInWithGoogle,
   verifyTwilioPhoneOtp,
 } from "@/lib/auth";
-import { dismissOrReturnHome } from "@/lib/navigation";
+import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -142,6 +142,9 @@ export default function SoftAuthSheet() {
 
   const isBusy = loadingAction !== null;
   const supabaseReady = isSupabaseConfigured();
+  const privacyUrl =
+    process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim() || "https://getsecondhome.com/privacy";
+  const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
 
   return (
     <KeyboardAvoidingView
@@ -218,6 +221,24 @@ export default function SoftAuthSheet() {
             >
               <Text style={styles.secondaryButtonText}>Back to Map Preview</Text>
             </Pressable>
+
+            <Text style={styles.legalText}>
+              By continuing, you agree to our{" "}
+              <Text
+                style={styles.legalLink}
+                onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setAuthError)}
+              >
+                Terms of Service
+              </Text>{" "}
+              and{" "}
+              <Text
+                style={styles.legalLink}
+                onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
+              >
+                Privacy Policy
+              </Text>
+              .
+            </Text>
           </View>
         ) : (
           <View style={styles.otpBox}>
@@ -242,17 +263,30 @@ export default function SoftAuthSheet() {
             />
 
             {!sentPhoneE164 ? (
-              <Pressable
-                style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
-                disabled={isBusy}
-                onPress={() => void handleSendOtp()}
-              >
-                {loadingAction === "send_otp" ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.primaryButtonText}>Send SMS Code</Text>
-                )}
-              </Pressable>
+              <>
+                <Text style={styles.legalText}>
+                  By tapping Send SMS Code, you agree to receive a one-time SMS verification code
+                  (message &amp; data rates may apply) and our{" "}
+                  <Text
+                    style={styles.legalLink}
+                    onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
+                  >
+                    Privacy Policy
+                  </Text>
+                  .
+                </Text>
+                <Pressable
+                  style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
+                  disabled={isBusy}
+                  onPress={() => void handleSendOtp()}
+                >
+                  {loadingAction === "send_otp" ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.primaryButtonText}>Send SMS Code</Text>
+                  )}
+                </Pressable>
+              </>
             ) : (
               <>
                 <View style={styles.otpHeader}>
@@ -309,6 +343,16 @@ export default function SoftAuthSheet() {
             >
               <Text style={styles.secondaryButtonText}>Back</Text>
             </Pressable>
+
+            {hasUnverifiedSession ? (
+              <Pressable
+                style={styles.secondaryButton}
+                disabled={isBusy}
+                onPress={() => router.push("/account")}
+              >
+                <Text style={styles.secondaryButtonText}>Manage or Delete Account</Text>
+              </Pressable>
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -448,5 +492,17 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.6,
+  },
+  legalText: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: "#64748B",
+    textAlign: "center",
+    marginTop: 4,
+  },
+  legalLink: {
+    color: "#0F766E",
+    fontWeight: "600",
+    textDecorationLine: "underline",
   },
 });

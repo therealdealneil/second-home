@@ -13,18 +13,33 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 
 type PersonalizeCardProps = {
   initialDraft: PersonalizationDraft;
   pendingInviteCode: string | null;
-  onComplete: (draft?: PersonalizationDraft) => void;
+  inviteCode?: string | null;
+  isSubmitting?: boolean;
+  submitError?: string | null;
+  onComplete: (draft?: PersonalizationDraft, whatsappAlertsOptIn?: boolean) => void;
 };
 
 export function PersonalizeCard({
   initialDraft,
   pendingInviteCode,
+  inviteCode = null,
+  isSubmitting = false,
+  submitError = null,
   onComplete,
 }: PersonalizeCardProps) {
   const { height: windowHeight } = useWindowDimensions();
@@ -33,6 +48,7 @@ export function PersonalizeCard({
   const [interests, setInterests] = useState<OnboardingInterest[]>(initialDraft.interests);
   const [interestNotice, setInterestNotice] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
+  const [whatsappAlertsOptIn, setWhatsappAlertsOptIn] = useState(false);
 
   function toggleInterest(item: OnboardingInterest) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -52,13 +68,16 @@ export function PersonalizeCard({
   }
 
   async function handleInviteFamily() {
+    if (!inviteCode) {
+      return;
+    }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const url = buildHouseholdInviteWhatsappUrl("mockinv0001");
+    const url = buildHouseholdInviteWhatsappUrl(inviteCode);
     const opened = await openWhatsappUrl(url);
     setInviteStatus(
       opened
         ? "WhatsApp invite opened."
-        : "WhatsApp unavailable on this simulator — invite link ready: /join-household?code=mockinv0001",
+        : `WhatsApp unavailable — share invite code: ${inviteCode}`,
     );
   }
 
@@ -156,27 +175,63 @@ export function PersonalizeCard({
           </Text>
         ) : null}
 
-        {!pendingInviteCode ? (
+        {!pendingInviteCode && inviteCode ? (
           <Pressable style={styles.whatsappInviteButton} onPress={() => void handleInviteFamily()}>
             <Ionicons name="logo-whatsapp" size={16} color="#15803D" />
             <Text style={styles.whatsappInviteText}>Add Spouse / Family in Your Home</Text>
           </Pressable>
+        ) : !pendingInviteCode ? (
+          <Text style={styles.inviteStatus}>
+            You can invite your spouse or family members from your Account sheet right after saving
+            your household pin.
+          </Text>
         ) : null}
 
         {inviteStatus ? <Text style={styles.inviteStatus}>{inviteStatus}</Text> : null}
+
+        <View style={styles.alertOptInRow}>
+          <View style={styles.alertOptInTextCol}>
+            <Text style={styles.alertOptInTitle}>WhatsApp Match Alerts</Text>
+            <Text style={styles.alertOptInSub}>
+              Get a WhatsApp alert when someone from your Gujarat district joins within 10 mi.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="WhatsApp Match Alerts"
+            disabled={isSubmitting}
+            value={whatsappAlertsOptIn}
+            onValueChange={setWhatsappAlertsOptIn}
+            trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+          />
+        </View>
       </ScrollView>
+
+      {submitError ? (
+        <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+          {submitError}
+        </Text>
+      ) : null}
 
       <View style={styles.actionsRow}>
         <Pressable
-          style={styles.primaryButton}
+          style={[styles.primaryButton, isSubmitting && styles.buttonDisabled]}
+          disabled={isSubmitting}
           onPress={() => {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            onComplete({ ageBracket, lifeStage, interests });
+            onComplete({ ageBracket, lifeStage, interests }, whatsappAlertsOptIn);
           }}
         >
-          <Text style={styles.primaryButtonText}>Save & Explore Map</Text>
+          {isSubmitting ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.primaryButtonText}>Save &amp; Explore Map</Text>
+          )}
         </Pressable>
-        <Pressable style={styles.secondaryButton} onPress={() => onComplete()}>
+        <Pressable
+          style={[styles.secondaryButton, isSubmitting && styles.buttonDisabled]}
+          disabled={isSubmitting}
+          onPress={() => onComplete(undefined, whatsappAlertsOptIn)}
+        >
           <Text style={styles.secondaryButtonText}>Skip</Text>
         </Pressable>
       </View>
@@ -278,6 +333,39 @@ const styles = StyleSheet.create({
   inviteStatus: {
     fontSize: 11,
     color: "#475569",
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  alertOptInRow: {
+    marginTop: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  alertOptInTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  alertOptInTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  alertOptInSub: {
+    fontSize: 11,
+    lineHeight: 15,
+    color: "#475569",
+  },
+  buttonDisabled: {
+    opacity: 0.65,
   },
   actionsRow: {
     flexDirection: "row",

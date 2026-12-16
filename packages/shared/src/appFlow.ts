@@ -33,17 +33,6 @@ export type AppFlowState = {
   connectionsByUserId: Record<string, ConnectionRecord>;
 };
 
-// Pre-seed 1 mutually accepted mock connection (Kunal from Shah Household)
-// matching supabase/seed/san_antonio_mock_households.sql so reviewers can test
-// WhatsApp handoff and peer vouching immediately in Flow C.
-const SEEDED_CONNECTIONS: Record<string, ConnectionRecord> = {
-  "10000000-0000-4000-8000-000000000003": {
-    status: "accepted",
-    icebreakerText: "Kem cho! Saw you are also from Ahmedabad and near Medical Center.",
-    updatedAt: "2026-11-20T12:00:00.000Z",
-  },
-};
-
 export const INITIAL_APP_FLOW_STATE: AppFlowState = {
   phase: "confirm_neighborhood",
   confirmedNeighborhood: null,
@@ -63,7 +52,7 @@ export const INITIAL_APP_FLOW_STATE: AppFlowState = {
   blockedHouseholdIds: [],
   vouchedUserIds: [],
   reportedUserIds: [],
-  connectionsByUserId: SEEDED_CONNECTIONS,
+  connectionsByUserId: {},
 };
 
 export type AppFlowAction =
@@ -91,7 +80,6 @@ export type AppFlowAction =
       icebreakerText: string;
       timestamp?: string;
     }
-  | { type: "ACCEPT_MOCK_CONNECTION"; userId: string; timestamp?: string }
   | { type: "VOUCH_MEMBER"; userId: string }
   | {
       type: "BLOCK_HOUSEHOLD";
@@ -357,24 +345,6 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
             status: "pending",
             icebreakerText: checked.text,
             updatedAt: action.timestamp ?? "1970-01-01T00:00:00.000Z",
-          },
-        },
-      };
-    }
-
-    case "ACCEPT_MOCK_CONNECTION": {
-      const existing = state.connectionsByUserId[action.userId];
-      if (!existing || existing.status !== "pending") {
-        return state;
-      }
-      return {
-        ...state,
-        connectionsByUserId: {
-          ...state.connectionsByUserId,
-          [action.userId]: {
-            ...existing,
-            status: "accepted",
-            updatedAt: action.timestamp ?? existing.updatedAt,
           },
         },
       };
