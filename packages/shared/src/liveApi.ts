@@ -108,6 +108,11 @@ export const WaitlistSignupResponseSchema = z.object({
 });
 export type WaitlistSignupResponse = z.infer<typeof WaitlistSignupResponseSchema>;
 
+export const SendSmsOtpResponseSchema = z.object({
+  sent: z.literal(true),
+});
+export type SendSmsOtpResponse = z.infer<typeof SendSmsOtpResponseSchema>;
+
 export const AuthChallengeResponseSchema = z.object({
   nonce: z.string().trim().min(16).max(128),
 });
