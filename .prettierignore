@@ -9,4 +9,5 @@ coverage
 supabase/migrations
 supabase/config.toml
 docs
+openwiki
 project_summary_antigravity_handoff.md

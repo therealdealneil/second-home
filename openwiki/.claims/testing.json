@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0cfbd1ad70233891c401f718c235b1eee5a59a2c20b51e48acef3c52b5a25d45",
+  "claims": [
+    {
+      "id": "claim_8c13e7c9fc734d56bb9a5e244e5473f5",
+      "statement": "packages/shared/vitest.config.ts runs both packages/shared/src/**/*.test.ts and supabase/functions/**/*.test.ts (edgeHandlers.test.ts) under Vitest using in-memory Redis and mock EdgeDbAdapter dependencies.",
+      "evidence": [
+        {
+          "resource": "repo://packages/shared/vitest.config.ts",
+          "version": "repo-file-v1:sha256:b2066b96d9b5b83a328f4849c969a16d94405a416e4975e249eb6697001ff4b3"
+        },
+        {
+          "resource": "repo://supabase/functions/edgeHandlers.test.ts",
+          "version": "repo-file-v1:sha256:95a5d428eddb33544a78386552b4046d4cb0db47d04c36bc0a1f525bcf97c74a"
+        }
+      ]
+    },
+    {
+      "id": "claim_59417de015834e76b65c7fae48d1af20",
+      "statement": "apps/web/src/lib/rlsGuardrails.test.ts statically audits all SQL migrations in supabase/migrations/ to verify RLS is enabled on every public table in its creation migration and sensitive columns (exact_current_geog, phone_e164, invite_code) are never granted to anon, authenticated, or public.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/lib/rlsGuardrails.test.ts",
+          "version": "repo-file-v1:sha256:f77108440d1d06a78bd311354cdd0031dcaabe88898a2857bb0fcaa86f4bd14a"
+        },
+        {
+          "resource": "repo://apps/web/vitest.config.ts",
+          "version": "repo-file-v1:sha256:40bb3eb2d60fa910de7dc506aa827a7ae40e8fdf13b25778957649d119a24979"
+        }
+      ]
+    },
+    {
+      "id": "claim_02508942cef240c190d80c5e64989f42",
+      "statement": "Root Turborepo scripts run pnpm typecheck, pnpm lint, pnpm test, pnpm build, and pnpm format:check across workspaces.",
+      "evidence": [
+        {
+          "resource": "repo://package.json",
+          "version": "repo-file-v1:sha256:c642dc1d4a3a1723518bffc041295235009a64cd1be0a8ee9afb6b235651a131"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}

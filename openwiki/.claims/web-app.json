@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:73245fad8997ac3d9da7cfe65450a7d751e1373c91dd5329293dfe2752da197d",
+  "claims": [
+    {
+      "id": "claim_9f183083ae9540a49c62bc9b77b9d634",
+      "statement": "apps/web/next.config.ts transpiles @second-home/shared, enables cacheComponents and partialPrefetching, and sets JSON + nosniff headers on /.well-known/apple-app-site-association and /.well-known/assetlinks.json.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/next.config.ts",
+          "version": "repo-file-v1:sha256:26d4f0d820f192f38140ee219c8e703345e7cbd81ac144467951ecc2fbb141f3"
+        }
+      ]
+    },
+    {
+      "id": "claim_7c69f8118f8a4113afde8a486502d21c",
+      "statement": "/api/h3-density validates optional district filters against GujaratDistrictSchema and delegates to fetchWebH3Density, forwarding x-secondhome-proxy-secret and x-secondhome-client-ip to the web-h3-density Edge Function or falling back to SAMPLE_WEB_H3_DENSITY_ROWS when Supabase env vars are absent.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/app/api/h3-density/route.ts",
+          "version": "repo-file-v1:sha256:48cd3f42a2836dad03f068d6f5bad65ced9636fc17552022fda821005b030b10"
+        },
+        {
+          "resource": "repo://apps/web/src/lib/h3Density.ts",
+          "version": "repo-file-v1:sha256:6dfd34299bac6a5cce9fac7f84cdccdd710957fb0eef16d5104d99486261dba3"
+        }
+      ]
+    },
+    {
+      "id": "claim_f219daa10c3a44909212276548d76f3e",
+      "statement": "The root page renders a read-only k-anonymous H3 preview map enforcing at least MIN_HOUSEHOLDS_PER_HEX (2) households per hex cell.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/app/page.tsx",
+          "version": "repo-file-v1:sha256:a8762035c763cafc7a11621b0ff24a4aebda5fbe8206012c0d65b1df1cd029d5"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}
