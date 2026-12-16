@@ -8,7 +8,7 @@ import {
 } from "../_shared/http.ts";
 import {
   buildRateLimitHeaders,
-  extractClientIp,
+  extractTrustedWebClientIp,
   rateLimitExceededResponse,
 } from "../_shared/rateLimit.ts";
 import type { SlidingWindowResult, UpstashRedisClient } from "../_shared/redis.ts";
@@ -23,6 +23,7 @@ import {
 export type WaitlistSignupDeps = {
   db: Pick<EdgeDbAdapter, "getAuthUser" | "createWaitlistSignup">;
   redis: Pick<UpstashRedisClient, "slidingWindowLimit">;
+  trustedProxySecret?: string;
   nowMs?: () => number;
 };
 
@@ -37,7 +38,7 @@ export function createWaitlistSignupHandler(deps: WaitlistSignupDeps) {
       return errorResponse(405, "method_not_allowed", "Method not allowed.");
     }
 
-    const clientIp = extractClientIp(req);
+    const clientIp = extractTrustedWebClientIp(req, deps.trustedProxySecret);
     const ipHash = await sha256Hex(clientIp);
     const nowMs = (deps.nowMs ?? Date.now)();
 
