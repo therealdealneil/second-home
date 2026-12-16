@@ -10,6 +10,11 @@ const COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
 const SENSITIVE_KEY_PATTERN =
   /(?:^|_)(?:lat|lng|latitude|longitude|coords|phone|phone_e164|authorization|token|password|secret)(?:$|_)/i;
 
+function isSensitiveKey(key: string): boolean {
+  const normalized = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  return SENSITIVE_KEY_PATTERN.test(normalized);
+}
+
 export function scrubSensitiveText(input: string): string {
   return input
     .replace(BEARER_PATTERN, "Bearer [REDACTED]")
@@ -18,7 +23,7 @@ export function scrubSensitiveText(input: string): string {
 }
 
 function sanitizeContextValue(value: unknown, key?: string, depth = 0): unknown {
-  if (key && SENSITIVE_KEY_PATTERN.test(key)) {
+  if (key && isSensitiveKey(key)) {
     return "[REDACTED]";
   }
   if (typeof value === "string") {

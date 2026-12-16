@@ -20,28 +20,33 @@ describe("Supabase migration RLS and privacy guardrails", () => {
   const combinedSql = migrations.map((m) => m.sql).join("\n");
 
   it("enables RLS on every public table in the same migration that creates it", () => {
+    let totalTablesChecked = 0;
     for (const { name, sql } of migrations) {
       const tableMatches = [
-        ...sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)/gi),
+        ...sql.matchAll(
+          /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([a-z0-9_]+)"?\s*\(/gi,
+        ),
       ];
       for (const match of tableMatches) {
+        totalTablesChecked += 1;
         const tableName = match[1];
         const rlsPattern = new RegExp(
-          `alter\\s+table\\s+public\\.${tableName}\\s+enable\\s+row\\s+level\\s+security`,
+          `alter\\s+table\\s+(?:"?public"?\\.)?"?${tableName}"?\\s+enable\\s+row\\s+level\\s+security`,
           "i",
         );
         expect(sql, `${name} must enable RLS on public.${tableName}`).toMatch(rlsPattern);
       }
     }
+    expect(totalTablesChecked).toBeGreaterThan(0);
   });
 
   it("never grants SELECT on exact_current_geog, phone_e164, or invite_code to anon/authenticated", () => {
-    const grantSelectStatements = [
+    const grantColumnStatements = [
       ...combinedSql.matchAll(
-        /grant\s+select\s*\(([^)]+)\)\s*on\s+public\.([a-z0-9_]+)\s+to\s+([^;]+);/gi,
+        /grant\s+(?:select|all(?:\s+privileges)?|update)\s*\(([\s\S]*?)\)\s*on\s+(?:table\s+)?(?:"?public"?\.)?"?([a-z0-9_]+)"?\s+to\s+([^;]+);/gi,
       ),
     ];
-    for (const match of grantSelectStatements) {
+    for (const match of grantColumnStatements) {
       const cols = (match[1] ?? "").toLowerCase();
       const targetRoles = (match[3] ?? "")
         .toLowerCase()
