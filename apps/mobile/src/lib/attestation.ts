@@ -16,7 +16,7 @@ type ExpoAppIntegrityModule = typeof import("@expo/app-integrity");
 
 const APPLE_ATTEST_KEY_PREFIX = "second_home.app_attest_key.";
 const inFlightAppleEnrollments = new Map<string, Promise<string>>();
-const appleKeyRequestQueues = new Map<string, Promise<void>>();
+const appleUserRequestQueues = new Map<string, Promise<void>>();
 let androidPreparePromise: Promise<void> | null = null;
 
 function loadNativeAppIntegrity(): ExpoAppIntegrityModule | null {
@@ -174,20 +174,60 @@ export async function clearStoredAppleAttestKey(
   await SecureStore.deleteItemAsync(storeKey).catch(() => undefined);
 }
 
-function enqueueAppleKeyRequest<T>(keyId: string, task: () => Promise<T>): Promise<T> {
-  const previous = appleKeyRequestQueues.get(keyId) ?? Promise.resolve();
+function enqueueAppleUserRequest<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const previous = appleUserRequestQueues.get(userId) ?? Promise.resolve();
   const result = previous.then(task);
   const nextTail = result.then(
     () => undefined,
     () => undefined,
   );
-  appleKeyRequestQueues.set(keyId, nextTail);
+  appleUserRequestQueues.set(userId, nextTail);
   void nextTail.finally(() => {
-    if (appleKeyRequestQueues.get(keyId) === nextTail) {
-      appleKeyRequestQueues.delete(keyId);
+    if (appleUserRequestQueues.get(userId) === nextTail) {
+      appleUserRequestQueues.delete(userId);
     }
   });
   return result;
+}
+
+async function signIosNativeAssertion(
+  appIntegrity: ExpoAppIntegrityModule,
+  expectedUserId: string,
+  payloadHash: string,
+): Promise<AttestationPayload> {
+  const currentUserId = await getCurrentAuthUserId();
+  if (currentUserId !== expectedUserId) {
+    throw new Error("Session changed before request completed.");
+  }
+
+  const keyId = await enrollAppleAppAttestKey(appIntegrity, expectedUserId);
+  const nonce = await fetchChallengeNonce();
+  // IntegrityModule.swift hashes `challenge.utf8` with SHA-256 internally,
+  // matching `verifyAppleAppAttest` which expects `SHA256("<nonce>:<payloadHash>")`.
+  const challengeInput = buildAttestationChallengeInput(nonce, payloadHash);
+  let token: string;
+  try {
+    token = await appIntegrity.generateAssertionAsync(keyId, challengeInput);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : "";
+    if (msg.includes("invalid key") || msg.includes("invalidkey")) {
+      await clearStoredAppleAttestKey(expectedUserId, keyId);
+    }
+    throw error;
+  }
+
+  const postSignUserId = await getCurrentAuthUserId();
+  if (postSignUserId !== expectedUserId) {
+    throw new Error("Session changed before request completed.");
+  }
+
+  return {
+    platform: "ios",
+    nonce,
+    token,
+    keyId,
+    payloadHash,
+  };
 }
 
 /**
@@ -231,28 +271,7 @@ export async function buildSignedAttestation(
   if (Platform.OS === "ios") {
     if (appIntegrity?.isSupported) {
       const userId = await getCurrentAuthUserId();
-      const keyId = await enrollAppleAppAttestKey(appIntegrity, userId);
-      const nonce = await fetchChallengeNonce();
-      // IntegrityModule.swift hashes `challenge.utf8` with SHA-256 internally,
-      // matching `verifyAppleAppAttest` which expects `SHA256("<nonce>:<payloadHash>")`.
-      const challengeInput = buildAttestationChallengeInput(nonce, payloadHash);
-      let token: string;
-      try {
-        token = await appIntegrity.generateAssertionAsync(keyId, challengeInput);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message.toLowerCase() : "";
-        if (msg.includes("invalid key") || msg.includes("invalidkey")) {
-          await clearStoredAppleAttestKey(userId, keyId);
-        }
-        throw error;
-      }
-      return {
-        platform: "ios",
-        nonce,
-        token,
-        keyId,
-        payloadHash,
-      };
+      return signIosNativeAssertion(appIntegrity, userId, payloadHash);
     }
 
     if (!__DEV__) {
@@ -322,8 +341,8 @@ export async function buildSignedAttestation(
 
 /**
  * Signs `payloadWithoutAttestation` and executes `runRequest` while holding a
- * per-key queue on iOS App Attest so monotonic `signCount` assertions never
- * arrive at the server out of order.
+ * per-user queue on iOS App Attest so key enrollment, monotonic `signCount`
+ * assertions, and replacement-key transitions never arrive at the server out of order.
  */
 export async function runWithAttestedRequest<T>(
   payloadWithoutAttestation: Record<string, unknown>,
@@ -332,9 +351,13 @@ export async function runWithAttestedRequest<T>(
   const appIntegrity = loadNativeAppIntegrity();
   if (Platform.OS === "ios" && appIntegrity?.isSupported) {
     const userId = await getCurrentAuthUserId();
-    const keyId = await enrollAppleAppAttestKey(appIntegrity, userId);
-    return enqueueAppleKeyRequest(keyId, async () => {
-      const attestation = await buildSignedAttestation(payloadWithoutAttestation);
+    const canonical = canonicalizeAttestationPayload(payloadWithoutAttestation);
+    const payloadHash = (
+      await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, canonical)
+    ).toLowerCase();
+
+    return enqueueAppleUserRequest(userId, async () => {
+      const attestation = await signIosNativeAssertion(appIntegrity, userId, payloadHash);
       return runRequest(attestation, userId);
     });
   }
