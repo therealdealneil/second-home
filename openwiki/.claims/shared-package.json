@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:f8975cdeb62f9f52c218ba277d2d4f7155ed6da51ed77fc06ca50f98e235fc29",
+  "claims": [
+    {
+      "id": "claim_149ba87770894c82a8c51effe869a6ce",
+      "statement": "packages/shared/src/enums.ts mirrors the Postgres enums (AGE_BRACKETS, LIFE_STAGES, ACCOUNT_STATUSES, CONNECTION_STATUSES) and defines H3_RESOLUTION = 7, MIN_HOUSEHOLDS_PER_HEX = 2, MAX_CURRENT_RADIUS_METERS = 40233, MAX_HOMETOWN_RADIUS_METERS = 80467, and ICEBREAKER_MAX_LENGTH = 140.",
+      "evidence": [
+        {
+          "resource": "repo://packages/shared/src/enums.ts",
+          "version": "repo-file-v1:sha256:c64a7924ba83013a3af79af9a9a33592bd18a46c135c25877e8c0a4c088e53f6"
+        }
+      ]
+    },
+    {
+      "id": "claim_756c45273834488791c2111fcfb228c3",
+      "statement": "packages/shared/src/spatial.ts implements Greater San Antonio polygon checks, static 0.5-1.5 mile coordinate fuzzing (computeStaticFuzzedPoint), F-12 dynamic zoom fallback (evaluateBlurredPreviewMatches), and Gujarat pin projection (projectGujaratDiscoveryPins).",
+      "evidence": [
+        {
+          "resource": "repo://packages/shared/src/spatial.ts",
+          "version": "repo-file-v1:sha256:d359ea46359aaf7aaafae80130c7c11d6e756078081cad50abe7e8213c4c6670"
+        }
+      ]
+    },
+    {
+      "id": "claim_d8f049f497eb4f56b3cd258f86a9ccd5",
+      "statement": "edgeSecurity.ts and discovery.ts define Zod schemas for Edge Function payloads, icebreaker URL/phone filtering, waitlist validation, and impossible-travel/precision-anomaly checks.",
+      "evidence": [
+        {
+          "resource": "repo://packages/shared/src/discovery.ts",
+          "version": "repo-file-v1:sha256:7545afadfb09e0e5815f9a9330814798b9d41774bcafd946f30734a49e8a71a3"
+        },
+        {
+          "resource": "repo://packages/shared/src/edgeSecurity.ts",
+          "version": "repo-file-v1:sha256:e75c3211f51749585c22950d45d8712d4d31faff5339d26c56461325e58853c4"
+        }
+      ]
+    },
+    {
+      "id": "claim_9c52abc829a94b00bee0a1108798dc39",
+      "statement": "packages/shared/src/index.ts re-exports 10 platform-agnostic TypeScript modules including appFlowReducer, h3, locations, navigation, notifications, and liveApi.",
+      "evidence": [
+        {
+          "resource": "repo://packages/shared/src/appFlow.ts",
+          "version": "repo-file-v1:sha256:a18b9fefc0552437f25bc612492d32543846108e60593e9dd6eed31b2b3d310d"
+        },
+        {
+          "resource": "repo://packages/shared/src/index.ts",
+          "version": "repo-file-v1:sha256:7b733cb417ece3007a74080ab5db5f1c6a816663beb5d8c3851f4cca8a0d8398"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}

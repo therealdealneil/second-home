@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:22d2e41ea45a86427af05cf0fd19605fc8050569cb522a61cf744291e47ed667",
+  "claims": [
+    {
+      "id": "claim_97aa1b5e84d24d359826b15281627542",
+      "statement": "Household creation, household joining, and connection requests pass through device attestation (Apple App Attest or Google Play Integrity) bound to a single-use 60-second nonce and SHA-256 payloadHash.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/_shared/attestation.ts",
+          "version": "repo-file-v1:sha256:f7e3614f1bbcd4a7e6e4fdc9fedc8571e9106bd79815443459ba394e53441398"
+        },
+        {
+          "resource": "repo://supabase/functions/_shared/gpsGate.ts",
+          "version": "repo-file-v1:sha256:6c85e06544711a78561d37c36b54b6294ffa9a84c115732f41dd40087395b113"
+        },
+        {
+          "resource": "repo://supabase/functions/_shared/validation.ts",
+          "version": "repo-file-v1:sha256:23e6944603038b7bd7d777481b838d0355eb2db59cb6e63b9fcb187cf7460e7e"
+        }
+      ]
+    },
+    {
+      "id": "claim_15e99011903c4bffbaccb89860a7e391",
+      "statement": "runHouseholdGpsAndAttestationGate rejects mocked GPS fixes, enforces the Greater San Antonio metro polygon (returning HTTP 422 outside_san_antonio), locks pin updates for 24 hours on >600 mph impossible travel, and quarantines coordinate precision anomalies.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/_shared/geo.ts",
+          "version": "repo-file-v1:sha256:cba9f453ed00378a72607f62e8a70fd428db08a9c817bb2a285e1050a50b46cb"
+        },
+        {
+          "resource": "repo://supabase/functions/_shared/gpsGate.ts",
+          "version": "repo-file-v1:sha256:6c85e06544711a78561d37c36b54b6294ffa9a84c115732f41dd40087395b113"
+        }
+      ]
+    },
+    {
+      "id": "claim_41c3c5d3b20946f8ad2fb1efc6b4cb46",
+      "statement": "Public household coordinates are fuzzed once at creation using a 0.5 to 1.5 mile random offset rather than recomputed on read.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/_shared/geo.ts",
+          "version": "repo-file-v1:sha256:cba9f453ed00378a72607f62e8a70fd428db08a9c817bb2a285e1050a50b46cb"
+        }
+      ]
+    },
+    {
+      "id": "claim_941d397d041a4234bbb50851d0e515ce",
+      "statement": "Upstash Redis sliding-window rate limits enforce 10 req/min for web-h3-density, 30 req/min for map-query, 3 req/hr per phone/device for send-sms-otp, 12 req/hr for gps-heartbeat, 5 req/hr for waitlist-signup, and 10 or 25 requests per 24 hours for send-connection-request.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/_shared/rateLimit.ts",
+          "version": "repo-file-v1:sha256:f9d75ecab4b1adb77ebbe8efa0bd30790fe6092f23f7b22e6378cf97946354d7"
+        },
+        {
+          "resource": "repo://supabase/functions/_shared/validation.ts",
+          "version": "repo-file-v1:sha256:23e6944603038b7bd7d777481b838d0355eb2db59cb6e63b9fcb187cf7460e7e"
+        }
+      ]
+    },
+    {
+      "id": "claim_e811276655214ed882fa233ab4a95c58",
+      "statement": "Each Edge Function separates a dependency-injected create<Name>Handler(deps) factory in handler.ts from its Deno entrypoint in index.ts.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/auth-challenge/handler.ts",
+          "version": "repo-file-v1:sha256:0ee993b9087d3f74ace3dd3ceaa5a9e2b92b37c87e0a1f7beb4fa56928236d7d"
+        },
+        {
+          "resource": "repo://supabase/functions/create-household/handler.ts",
+          "version": "repo-file-v1:sha256:c0f1b4295270cffa7a0561a12a27b4a88684345964abeac9fbb43e06cc5a3af9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}

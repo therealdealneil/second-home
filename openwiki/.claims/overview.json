@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:8997b5c21257c92d5b4e4c6018c53cc58f4736b1d17f3cc62098c50e4c8a47e5",
+  "claims": [
+    {
+      "id": "claim_53c0cdf422a546abacf694902e42d0e8",
+      "statement": "The repository is a pnpm 10 workspace and Turborepo monorepo containing apps/mobile, apps/web, and packages/shared, alongside Deno-based supabase/functions and SQL supabase/migrations.",
+      "evidence": [
+        {
+          "resource": "repo://package.json",
+          "version": "repo-file-v1:sha256:c642dc1d4a3a1723518bffc041295235009a64cd1be0a8ee9afb6b235651a131"
+        },
+        {
+          "resource": "repo://pnpm-workspace.yaml",
+          "version": "repo-file-v1:sha256:1a857ccb12c56e0a1f29636f10cc136b8a7aefe3305b8913edc027ab1f6434b2"
+        },
+        {
+          "resource": "repo://turbo.json",
+          "version": "repo-file-v1:sha256:acd89dd5f8891d93cf426c5822b235367967b3f3368b4a0870b2d40534a78f07"
+        }
+      ]
+    },
+    {
+      "id": "claim_1f4175ffb5c14881b69389f305e1d630",
+      "statement": "@second-home/shared exports TypeScript source directly from src/index.ts with no separate build step.",
+      "evidence": [
+        {
+          "resource": "repo://packages/shared/package.json",
+          "version": "repo-file-v1:sha256:f3d31d3417b1dc9add9c72c2550302ace5e4b911b2047e565ab326cda00bde33"
+        }
+      ]
+    },
+    {
+      "id": "claim_9fd817b65ffb455b8b81cdec56a6fcc8",
+      "statement": "The web app is strictly read-only, while mobile registration and write mutations go through attested Supabase Edge Functions and accepted connections hand off exclusively to WhatsApp.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md",
+          "version": "repo-file-v1:sha256:95e27dc6cdd0f20ecbb686775a3a6b495f4796a8b5807b5b61a8814feea3aff1"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}

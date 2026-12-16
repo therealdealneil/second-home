@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:050253b3caa296b18118c2a33356c4ab6cf57c34fc743bff3c70e18deaf7c0f1",
+  "claims": [
+    {
+      "id": "claim_761f9c7ddc5549dba3de6bbbd6f82377",
+      "statement": "The monorepo targets Node >=22 (Node 24 LTS in .nvmrc) with pnpm@10.32.1 and exposes root scripts dev:web, dev:mobile, typecheck, lint, test, build, format, format:check, and supabase.",
+      "evidence": [
+        {
+          "resource": "repo://.nvmrc",
+          "version": "repo-file-v1:sha256:68ca3fba3b7e864770cb61aeb306d4bd4354b68ab4dd38450860c5d823e42a53"
+        },
+        {
+          "resource": "repo://package.json",
+          "version": "repo-file-v1:sha256:c642dc1d4a3a1723518bffc041295235009a64cd1be0a8ee9afb6b235651a131"
+        },
+        {
+          "resource": "repo://pnpm-workspace.yaml",
+          "version": "repo-file-v1:sha256:1a857ccb12c56e0a1f29636f10cc136b8a7aefe3305b8913edc027ab1f6434b2"
+        }
+      ]
+    },
+    {
+      "id": "claim_e662ea044b044bba9854ce64b8a9e041",
+      "statement": "Environment variable templates live in apps/web/.env.example, apps/mobile/.env.example, and supabase/functions/.env.example, keeping server and Edge Function secrets separate from NEXT_PUBLIC_* and EXPO_PUBLIC_* client variables.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/.env.example",
+          "version": "repo-file-v1:sha256:c0d35ca62b57d74f6edb91f4dfce120cee8844b8b6a043a5110a04a50f7e5d71"
+        },
+        {
+          "resource": "repo://apps/web/.env.example",
+          "version": "repo-file-v1:sha256:ea612a662d9c27e81f22968dfbf61c203597cde5bde706025f77c25941c54fb2"
+        },
+        {
+          "resource": "repo://supabase/functions/.env.example",
+          "version": "repo-file-v1:sha256:0fc5b597f42b299265ad6cc4cfcb7483064c69f9899e2bab831ea39f3b02add3"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:8d4741c501a58f1fd4e0a126dc7dc39124ddb769b10a521ca51a7c880c925dab",
+  "claims": [
+    {
+      "id": "claim_b463ffdc6e6b41848497543048ef0244",
+      "statement": "RootLayout configures Expo Router with full-screen index and join-household routes plus formSheet modal routes for auth, household/[id], filters, waitlist, account, and requests.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/src/app/_layout.tsx",
+          "version": "repo-file-v1:sha256:3e977aa73cc0f059e984e0f0f7d4bde71c8f5287c811508386a13fc721f4b3e5"
+        }
+      ]
+    },
+    {
+      "id": "claim_9f6bd5202737489b95b6732c0f7ae88b",
+      "statement": "AppFlowProvider persists flow snapshots in AsyncStorage under second_home.app_flow.v1 and coordinates Supabase auth sessions, live household discovery, connections, and push notification registration.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/src/state/AppFlowContext.tsx",
+          "version": "repo-file-v1:sha256:4c0c25ad91a97f2704128e41f6cda2e97b784d960840d626b9629c6102defb5d"
+        }
+      ]
+    },
+    {
+      "id": "claim_8d1aea9104a64912a3d8c1907e70f753",
+      "statement": "buildSignedAttestation fetches a 60-second nonce from GET /auth-challenge, computes a SHA-256 payloadHash with expo-crypto, and throws in release builds (!__DEV__) until native App Attest or Play Integrity modules are linked.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/src/lib/attestation.ts",
+          "version": "repo-file-v1:sha256:26994ce23e0fd7daedb97ec9a667c811da7f51db1caa273bb6fc24fd5ce7b5f4"
+        }
+      ]
+    },
+    {
+      "id": "claim_24098f0eab6e4995a1cba53be08a8024",
+      "statement": "useSanAntonioLocation validates hardware GPS fixes via validateCapturedGpsFix, rejects mock GPS or out-of-metro coordinates, and clamps manual pin adjustments.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/src/hooks/useSanAntonioLocation.ts",
+          "version": "repo-file-v1:sha256:0b66cc79b0e18ee2429910e2f1d6cc16f22d02b1abf55bf40949bb4eca070d10"
+        }
+      ]
+    },
+    {
+      "id": "claim_8d829c5cdc1e4d56b16f7ff61902d10b",
+      "statement": "openWhatsappUrl only opens URLs starting with https://wa.me/ via expo-linking.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/src/lib/whatsappHandoff.ts",
+          "version": "repo-file-v1:sha256:e608d89fb130ff6a1e26848bb7495a143e6ff3c694596016dc0086ed7c6fac65"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}

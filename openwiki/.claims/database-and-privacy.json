@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:011a55d316199ba1aa08a37f30d86324f58301e95058422c979406a02c51c646",
+  "claims": [
+    {
+      "id": "claim_ee9c9ed20ef543e59e3bd6ed37c25e11",
+      "statement": "All public tables enable Row Level Security in their creation migration, revoke table-level privileges from anon and authenticated, and grant SELECT or UPDATE only on explicit safe column lists omitting exact_current_geog, invite_code, and phone_e164.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/migrations/20261122171805_initial_schema.sql",
+          "version": "repo-file-v1:sha256:02901cd4c457c01959c6474a078d44f46071d6258e9c56813f8a9ac16642abc0"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-16T01:57:14.012Z"
+  }
+}
