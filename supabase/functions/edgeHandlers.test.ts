@@ -13,9 +13,13 @@ import { canonicalizeAttestationPayload } from "./_shared/validation.ts";
 import { createAuthChallengeHandler } from "./auth-challenge/handler.ts";
 import { createBlurredPreviewHandler } from "./blurred-preview/handler.ts";
 import { createCreateHouseholdHandler } from "./create-household/handler.ts";
+import { createDeleteAccountHandler } from "./delete-account/handler.ts";
 import { createGpsHeartbeatHandler } from "./gps-heartbeat/handler.ts";
 import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
+import { createNotifyConnectionEventHandler } from "./notify-connection-event/handler.ts";
+import { createDispatchMatchAlertsHandler } from "./dispatch-match-alerts/handler.ts";
+import { sendExpoPushMessages } from "./_shared/notifications.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
 import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
@@ -2741,5 +2745,418 @@ describe("Step 3.3 Edge Function handlers", () => {
       }),
     );
     expect(limitedRes.status).toBe(429);
+  });
+});
+
+describe("delete-account handler", () => {
+  it("rejects unauthenticated requests with 401", async () => {
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => null,
+      deleteAuthUser: async () => {},
+    });
+
+    const missingAuth = await handler(
+      new Request("https://edge.local/delete-account", { method: "POST" }),
+    );
+    expect(missingAuth.status).toBe(401);
+
+    const invalidAuth = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer bad-jwt" },
+      }),
+    );
+    expect(invalidAuth.status).toBe(401);
+  });
+
+  it("rejects malformed or invalid supplied JSON bodies with 400", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const malformed = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: "{not-json",
+      }),
+    );
+    expect(malformed.status).toBe(400);
+
+    const invalidField = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ appleRefreshToken: 123 }),
+      }),
+    );
+    expect(invalidField.status).toBe(400);
+    expect(deletedUsers).toEqual([]);
+  });
+
+  it("deletes authenticated user and invokes Apple revocation when provider is apple", async () => {
+    const deletedUsers: string[] = [];
+    const revokedTokens: Array<{
+      userId: string;
+      appleRefreshToken?: string;
+      appleAuthorizationCode?: string;
+    }> = [];
+
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: true }),
+      revokeAppleAuthorization: async (params) => {
+        revokedTokens.push(params);
+        return "revoked";
+      },
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ appleRefreshToken: "apple-refresh-123" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "revoked" });
+    expect(revokedTokens).toEqual([
+      {
+        userId: "user-1",
+        appleRefreshToken: "apple-refresh-123",
+        appleAuthorizationCode: undefined,
+      },
+    ]);
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
+
+  it("proceeds with deletion and returns manual_required if Apple revocation fails", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: true }),
+      revokeAppleAuthorization: async () => {
+        throw new Error("apple 503");
+      },
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "manual_required" });
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
+
+  it("treats an empty ReadableStream body without Content-Length: 0 as no payload", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const emptyStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+        body: emptyStream,
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
+
+  it("retries deleteAuthUser on Postgres deadlock (40P01) and succeeds", async () => {
+    let attempts = 0;
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async () => {
+        attempts += 1;
+        if (attempts < 2) {
+          const err = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+          throw err;
+        }
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(attempts).toBe(2);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+  });
+
+  it("returns 500 if deleteAuthUser fails", async () => {
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      deleteAuthUser: async () => {
+        throw new Error("db error");
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(500);
+  });
+});
+
+describe("notify-connection-event handler", () => {
+  const USER_A = "11111111-1111-4111-8111-111111111111";
+  const USER_B = "22222222-2222-4222-8222-222222222222";
+
+  it("notifies the original requester when the recipient accepts", async () => {
+    const sent: Array<{ recipientUserId: string; title: string; data: Record<string, unknown> }> =
+      [];
+
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async ({ connectionId, recipientUserId }) => {
+        expect(recipientUserId).toBe(USER_B);
+        return {
+          requesterId: USER_A,
+          recipientFirstName: "Meera",
+          recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+        };
+      },
+      sendPushToUser: async (msg) => {
+        sent.push(msg);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.recipientUserId).toBe(USER_A);
+    expect(sent[0]?.title).toContain("Meera");
+    expect(sent[0]?.data.type).toBe("connection_accepted");
+  });
+
+  it("returns 404 if accepted connection is not found for caller", async () => {
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => null,
+      sendPushToUser: async () => {},
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(404);
+  });
+
+  it("deduplicates concurrent/repeated accepted pushes and releases claim on send failure", async () => {
+    const claimed = new Set<string>();
+    let failFirstSend = true;
+    let sendCount = 0;
+
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      claimNotificationDispatch: async ({ connectionId, event }) => {
+        const key = `${connectionId}:${event}`;
+        if (claimed.has(key)) {
+          return false;
+        }
+        claimed.add(key);
+        return true;
+      },
+      releaseNotificationDispatch: async ({ connectionId, event }) => {
+        claimed.delete(`${connectionId}:${event}`);
+      },
+      sendPushToUser: async () => {
+        sendCount += 1;
+        if (failFirstSend) {
+          failFirstSend = false;
+          return false;
+        }
+        return true;
+      },
+    });
+
+    const makeReq = () =>
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      });
+
+    // First call fails to push -> releases claim and returns 503 so a retry can succeed.
+    const r1 = await handler(makeReq());
+    expect(r1.status).toBe(503);
+    expect(sendCount).toBe(1);
+    expect(claimed.size).toBe(0);
+
+    // Retry succeeds and retains claim.
+    const r2 = await handler(makeReq());
+    expect(r2.status).toBe(200);
+    expect(sendCount).toBe(2);
+    expect(claimed.size).toBe(1);
+
+    // Duplicate call is deduplicated without calling sendPushToUser again.
+    const r3 = await handler(makeReq());
+    expect(r3.status).toBe(200);
+    expect(await r3.json()).toEqual({ ok: true, deduplicated: true });
+    expect(sendCount).toBe(2);
+  });
+
+  it("returns 503 without sending if claimNotificationDispatch throws", async () => {
+    let sentCount = 0;
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      claimNotificationDispatch: async () => {
+        throw new Error("redis unavailable");
+      },
+      sendPushToUser: async () => {
+        sentCount += 1;
+        return true;
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(503);
+    expect(sentCount).toBe(0);
+  });
+
+  it("treats Expo error tickets as failed even on HTTP 200", async () => {
+    const result = await sendExpoPushMessages(
+      [{ to: "ExponentPushToken[abc]", title: "Hi", body: "Test" }],
+      undefined,
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ status: "error", details: { error: "DeviceNotRegistered" } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.acceptedTicketIds).toEqual([]);
+    expect(result.invalidTokens).toEqual(["ExponentPushToken[abc]"]);
+  });
+
+  it("dispatch-match-alerts requires service-role bearer token and schedules continuation", async () => {
+    const scheduledHouseholds: string[] = [];
+    const handler = createDispatchMatchAlertsHandler({
+      expectedServiceRoleKey: "service-role-secret",
+      dispatch: async (householdId) => {
+        scheduledHouseholds.push(householdId);
+      },
+      scheduleBackgroundTask: (task) => {
+        void task;
+      },
+    });
+
+    const unauth = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong", "Content-Type": "application/json" },
+        body: JSON.stringify({ householdId: "10000000-0000-4000-8000-000000000002" }),
+      }),
+    );
+    expect(unauth.status).toBe(401);
+
+    const ok = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer service-role-secret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ householdId: "10000000-0000-4000-8000-000000000002" }),
+      }),
+    );
+    expect(ok.status).toBe(202);
+    expect(scheduledHouseholds).toEqual(["10000000-0000-4000-8000-000000000002"]);
   });
 });

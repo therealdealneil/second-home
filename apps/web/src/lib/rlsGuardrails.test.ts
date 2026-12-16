@@ -1,0 +1,174 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const MIGRATIONS_DIR = path.resolve(__dirname, "../../../../supabase/migrations");
+
+function readAllMigrations(): Array<{ name: string; sql: string }> {
+  const files = fs
+    .readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  return files.map((name) => ({
+    name,
+    sql: fs.readFileSync(path.join(MIGRATIONS_DIR, name), "utf8"),
+  }));
+}
+
+describe("Supabase migration RLS and privacy guardrails", () => {
+  const migrations = readAllMigrations();
+  const combinedSql = migrations.map((m) => m.sql).join("\n");
+
+  it("enables RLS on every public table in the same migration that creates it", () => {
+    let totalTablesChecked = 0;
+    for (const { name, sql } of migrations) {
+      const tableMatches = [
+        ...sql.matchAll(
+          /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([a-z0-9_]+)"?\s*\(/gi,
+        ),
+      ];
+      for (const match of tableMatches) {
+        totalTablesChecked += 1;
+        const tableName = match[1];
+        const rlsPattern = new RegExp(
+          `alter\\s+table\\s+(?:"?public"?\\.)?"?${tableName}"?\\s+enable\\s+row\\s+level\\s+security`,
+          "i",
+        );
+        expect(sql, `${name} must enable RLS on public.${tableName}`).toMatch(rlsPattern);
+      }
+    }
+    expect(totalTablesChecked).toBeGreaterThan(0);
+  });
+
+  it("never grants column or table-level SELECT/ALL privileges on exact_current_geog, phone_e164, or invite_code to anon/authenticated", () => {
+    const grantColumnStatements = [
+      ...combinedSql.matchAll(
+        /grant\s+[^;]*?\(([^;()]*)\)\s*on\s+(?:table\s+)?(?:"?public"?\.)?"?([a-z0-9_]+)"?\s+to\s+([^;]+);/gi,
+      ),
+    ];
+    for (const match of grantColumnStatements) {
+      const cols = (match[1] ?? "").toLowerCase();
+      const targetRoles = (match[3] ?? "")
+        .toLowerCase()
+        .split(",")
+        .map((r) => r.trim());
+      if (
+        targetRoles.includes("anon") ||
+        targetRoles.includes("authenticated") ||
+        targetRoles.includes("public")
+      ) {
+        expect(cols).not.toContain("exact_current_geog");
+        expect(cols).not.toContain("phone_e164");
+        expect(cols).not.toContain("invite_code");
+      }
+    }
+
+    // Check schema-wide `grant ... on all tables in schema public` statements.
+    const schemaGrantMatches = [
+      ...combinedSql.matchAll(
+        /grant\s+(?:all(?:\s+privileges)?|select)\s+on\s+all\s+tables\s+in\s+schema\s+"?public"?\s+to\s+([^;]+);/gi,
+      ),
+    ];
+    for (const match of schemaGrantMatches) {
+      const roles = (match[1] ?? "")
+        .toLowerCase()
+        .split(",")
+        .map((r) => r.trim());
+      expect(roles).not.toContain("anon");
+      expect(roles).not.toContain("authenticated");
+      expect(roles).not.toContain("public");
+    }
+
+    // Also verify no unrevoked table-level SELECT/ALL grant exists on sensitive tables.
+    for (const sensitiveTable of ["households", "users"] as const) {
+      const stmtPattern = new RegExp(
+        `(grant|revoke)\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?(?:"?public"?\\.)?"?${sensitiveTable}"?\\s+(?:to|from)\\s+([^;]+);`,
+        "gi",
+      );
+      const grantedRoles = new Set<string>();
+      for (const { sql } of migrations) {
+        for (const stmt of sql.matchAll(stmtPattern)) {
+          const action = (stmt[1] ?? "").toLowerCase();
+          const roles = (stmt[2] ?? "")
+            .toLowerCase()
+            .split(",")
+            .map((r) => r.trim())
+            .filter(Boolean);
+          for (const role of roles) {
+            if (role !== "anon" && role !== "authenticated" && role !== "public") {
+              continue;
+            }
+            if (action === "grant") {
+              grantedRoles.add(role);
+            } else {
+              grantedRoles.delete(role);
+            }
+          }
+        }
+      }
+      expect(
+        [...grantedRoles],
+        `public.${sensitiveTable} must not have an unrevoked table-level SELECT/ALL grant to anon/authenticated/public`,
+      ).toEqual([]);
+    }
+  });
+
+  it("enforces k-anonymity >= 2 in web_h3_density_view and sets search_path on SECURITY DEFINER functions", () => {
+    const viewDefinitions = [
+      ...combinedSql.matchAll(
+        /create\s+(?:or\s+replace\s+)?view\s+public\.web_h3_density_view\s+as\s+([\s\S]*?);/gi,
+      ),
+    ];
+    expect(viewDefinitions.length).toBeGreaterThan(0);
+    const finalViewDefinition = viewDefinitions[viewDefinitions.length - 1]?.[1] ?? "";
+    expect(finalViewDefinition).toMatch(/having\s+count\s*\(\s*distinct\s+h\.id\s*\)\s*>=\s*2/i);
+
+    const securityDefinerBlocks = [
+      ...combinedSql.matchAll(
+        /create\s+(?:or\s+replace\s+)?function\s+public\.([a-z0-9_]+)[\s\S]{0,600}?security\s+definer[\s\S]{0,120}?as\s+\$\$/gi,
+      ),
+    ];
+    expect(securityDefinerBlocks.length).toBeGreaterThan(0);
+    for (const match of securityDefinerBlocks) {
+      expect(match[0], `SECURITY DEFINER function ${match[1]} must set search_path`).toMatch(
+        /set\s+search_path\s*=/i,
+      );
+    }
+  });
+});
+
+const LIVE_URL = process.env.SUPABASE_TEST_URL;
+const LIVE_ANON_KEY = process.env.SUPABASE_TEST_ANON_KEY;
+const LIVE_JWT = process.env.SUPABASE_TEST_JWT;
+
+describe.runIf(Boolean(LIVE_URL && LIVE_ANON_KEY && LIVE_JWT))(
+  "Live Supabase RLS column-lock verification",
+  () => {
+    it("denies client JWT SELECT on exact_current_geog and phone_e164", async () => {
+      const headers = {
+        apikey: LIVE_ANON_KEY!,
+        Authorization: `Bearer ${LIVE_JWT!}`,
+      };
+
+      const controlRes = await fetch(`${LIVE_URL!}/rest/v1/households?select=id&limit=1`, {
+        headers,
+      });
+      expect(controlRes.ok).toBe(true);
+
+      const hhRes = await fetch(
+        `${LIVE_URL!}/rest/v1/households?select=exact_current_geog&limit=1`,
+        {
+          headers,
+        },
+      );
+      expect(hhRes.status).toBeGreaterThanOrEqual(400);
+      expect(((await hhRes.json()) as { code?: string }).code).toBe("42501");
+
+      const userRes = await fetch(`${LIVE_URL!}/rest/v1/users?select=phone_e164&limit=1`, {
+        headers,
+      });
+      expect(userRes.status).toBeGreaterThanOrEqual(400);
+      expect(((await userRes.json()) as { code?: string }).code).toBe("42501");
+    });
+  },
+);

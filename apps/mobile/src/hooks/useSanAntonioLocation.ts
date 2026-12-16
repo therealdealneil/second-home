@@ -19,12 +19,20 @@ type UseSanAntonioLocationOptions = {
   onOutsideSanAntonio: () => void;
 };
 
+export type RawGpsFix = {
+  lat: number;
+  lng: number;
+  accuracyMeters: number | null;
+  mocked?: boolean;
+};
+
 type LocationHookState = {
   status: LocationCaptureStatus;
   explicitIdle: boolean;
   anchor: LatLng | null;
   candidate: ConfirmedNeighborhood | null;
   offsetMiles: number | null;
+  rawGpsFix: RawGpsFix | null;
   errorMessage: string | null;
 };
 
@@ -34,6 +42,7 @@ const INITIAL_STATE: LocationHookState = {
   anchor: null,
   candidate: null,
   offsetMiles: null,
+  rawGpsFix: null,
   errorMessage: null,
 };
 
@@ -65,7 +74,7 @@ export function useSanAntonioLocation({
   }, [effectiveAnchor]);
 
   const processRawFix = useCallback(
-    (input: { lat: number; lng: number; mocked?: boolean }) => {
+    (input: { lat: number; lng: number; accuracyMeters?: number | null; mocked?: boolean }) => {
       const validation = validateCapturedGpsFix(input);
       if (!validation.ok) {
         if (validation.reason === "mock_gps") {
@@ -76,6 +85,7 @@ export function useSanAntonioLocation({
             anchor: null,
             candidate: null,
             offsetMiles: null,
+            rawGpsFix: null,
             errorMessage:
               "Mock GPS providers are blocked. Please disable location spoofing apps and try again.",
           });
@@ -93,6 +103,7 @@ export function useSanAntonioLocation({
         setHookState((prev) => ({
           ...prev,
           status: "error",
+          rawGpsFix: null,
           errorMessage: "Unable to verify GPS coordinates. Please try again.",
         }));
         return;
@@ -105,6 +116,15 @@ export function useSanAntonioLocation({
         anchor: validation.neighborhood.fuzzedCenter,
         candidate: validation.neighborhood,
         offsetMiles: validation.offsetMiles,
+        rawGpsFix: {
+          lat: input.lat,
+          lng: input.lng,
+          accuracyMeters:
+            typeof input.accuracyMeters === "number" && Number.isFinite(input.accuracyMeters)
+              ? input.accuracyMeters
+              : null,
+          mocked: input.mocked,
+        },
         errorMessage: null,
       });
       onSnapped(validation.neighborhood);
@@ -146,6 +166,7 @@ export function useSanAntonioLocation({
       processRawFix({
         lat: position.coords.latitude,
         lng: position.coords.longitude,
+        accuracyMeters: position.coords.accuracy,
         mocked: position.mocked,
       });
     } catch {
@@ -219,7 +240,12 @@ export function useSanAntonioLocation({
         return;
       }
       requestIdRef.current += 1;
-      processRawFix({ lat: rawPoint.lat, lng: rawPoint.lng, mocked: false });
+      processRawFix({
+        lat: rawPoint.lat,
+        lng: rawPoint.lng,
+        accuracyMeters: 15,
+        mocked: false,
+      });
     },
     [processRawFix],
   );
@@ -229,6 +255,7 @@ export function useSanAntonioLocation({
     anchor: effectiveAnchor,
     candidate: effectiveCandidate,
     offsetMiles: hookState.offsetMiles,
+    rawGpsFix: hookState.rawGpsFix,
     errorMessage: hookState.errorMessage,
     captureHardwareGps,
     adjustCandidateCenter,

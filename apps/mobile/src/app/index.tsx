@@ -7,19 +7,20 @@ import {
   PRIVACY_RING_DISPLAY_RADIUS_MILES,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
-  evaluateBlurredPreviewMatches,
-  evaluateDiscoveryMatches,
   parseOriginDeepLinkParam,
   projectGujaratDiscoveryPins,
+  type BlurredPreviewResult,
   type ConfirmedNeighborhood,
   type DiscoveryRadiusMiles,
   type GujaratLocation,
+  type PersonalizationDraft,
 } from "@second-home/shared";
 import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MapCanvas, type MapCameraTarget, type MapSyncCamera } from "@/components/MapCanvas";
+import { StatusBanner } from "@/components/StatusBanner";
 import {
   DiscoveryBottomTray,
   DiscoveryTopControls,
@@ -29,8 +30,8 @@ import { BlurredPreviewCard } from "@/components/onboarding/BlurredPreviewCard";
 import { GujaratAutocompleteCard } from "@/components/onboarding/GujaratAutocompleteCard";
 import { NeighborhoodConfirmCard } from "@/components/onboarding/NeighborhoodConfirmCard";
 import { PersonalizeCard } from "@/components/onboarding/PersonalizeCard";
-import { MOCK_SAN_ANTONIO_HOUSEHOLDS } from "@/data/mockHouseholds";
 import { useSanAntonioLocation } from "@/hooks/useSanAntonioLocation";
+import { fetchLiveBlurredPreview, sendLiveGpsHeartbeat } from "@/lib/api";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 const DISCOVERY_ZOOM_BY_RADIUS: Record<DiscoveryRadiusMiles, number> = {
@@ -47,6 +48,12 @@ export default function MapHomeScreen() {
   const {
     state,
     isHydrated,
+    myHousehold,
+    liveHouseholds,
+    incomingPendingRequests,
+    isLoadingDiscovery,
+    discoveryError,
+    refreshLiveDiscovery,
     dispatch,
     confirmNeighborhood,
     openAuthForIntent,
@@ -58,6 +65,14 @@ export default function MapHomeScreen() {
   } = useAppFlow();
 
   const lastOriginParamRef = useRef<string | null>(null);
+  const lastHeartbeatFixRef = useRef<string | null>(null);
+  const [liveBlurredPreview, setLiveBlurredPreview] = useState<{
+    key: string;
+    result: BlurredPreviewResult;
+  } | null>(null);
+  const [isSubmittingPersonalization, setIsSubmittingPersonalization] = useState(false);
+  const isSubmittingPersonalizationRef = useRef(false);
+  const [personalizeError, setPersonalizeError] = useState<string | null>(null);
   const [cameraTarget, setCameraTarget] = useState<MapCameraTarget>({
     center: SAN_ANTONIO_DEFAULT_CENTER,
     zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
@@ -118,35 +133,74 @@ export default function MapHomeScreen() {
     }, [dispatch, router, state.pendingIntent, state.phase]),
   );
 
-  const blurredPreview = useMemo(() => {
-    if (!state.confirmedNeighborhood || !state.selectedOrigin) {
-      return null;
+  const previewKey =
+    state.confirmedNeighborhood && state.selectedOrigin
+      ? `${state.confirmedNeighborhood.fuzzedCenter.lat}:${state.confirmedNeighborhood.fuzzedCenter.lng}:${state.selectedOrigin.id}`
+      : null;
+
+  useEffect(() => {
+    if (
+      !state.confirmedNeighborhood ||
+      !state.selectedOrigin ||
+      !previewKey ||
+      state.phase !== "blurred_preview"
+    ) {
+      return;
     }
-    return evaluateBlurredPreviewMatches({
-      households: MOCK_SAN_ANTONIO_HOUSEHOLDS,
-      neighborhoodCenter: state.confirmedNeighborhood.fuzzedCenter,
+    let cancelled = false;
+    const requestKey = previewKey;
+    void fetchLiveBlurredPreview({
+      center: state.confirmedNeighborhood.fuzzedCenter,
       selectedOrigin: state.selectedOrigin,
-    });
-  }, [state.confirmedNeighborhood, state.selectedOrigin]);
+    })
+      .then((result) => {
+        if (!cancelled) {
+          setLiveBlurredPreview({ key: requestKey, result });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLiveBlurredPreview({
+            key: requestKey,
+            result: {
+              scope: "exact_hometown",
+              fallbackTriggered: false,
+              activeRadiusMiles: 10,
+              recommendedZoom: 11.4,
+              households: [],
+              exactMatchCount: 0,
+              withinTwoMilesCount: 0,
+            },
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewKey, state.confirmedNeighborhood, state.phase, state.selectedOrigin]);
+
+  useEffect(() => {
+    if (!state.isAuthenticated || !myHousehold || !location.rawGpsFix) {
+      return;
+    }
+    const key = `${location.rawGpsFix.lat.toFixed(5)}:${location.rawGpsFix.lng.toFixed(5)}`;
+    if (lastHeartbeatFixRef.current === key) {
+      return;
+    }
+    lastHeartbeatFixRef.current = key;
+    void sendLiveGpsHeartbeat(location.rawGpsFix).catch(() => undefined);
+  }, [location.rawGpsFix, myHousehold, state.isAuthenticated]);
+
+  const blurredPreview =
+    previewKey && liveBlurredPreview?.key === previewKey ? liveBlurredPreview.result : null;
 
   const discoveryMatches = useMemo(() => {
     if (state.phase !== "discovery" || !state.confirmedNeighborhood) {
       return [];
     }
-    return evaluateDiscoveryMatches({
-      households: MOCK_SAN_ANTONIO_HOUSEHOLDS,
-      neighborhoodCenter: state.confirmedNeighborhood.fuzzedCenter,
-      selectedOrigin: state.selectedOrigin,
-      filters: state.filters,
-      blockedHouseholdIds: new Set(state.blockedHouseholdIds),
-    });
-  }, [
-    state.blockedHouseholdIds,
-    state.confirmedNeighborhood,
-    state.filters,
-    state.phase,
-    state.selectedOrigin,
-  ]);
+    const blocked = new Set(state.blockedHouseholdIds);
+    return liveHouseholds.filter((h) => !blocked.has(h.householdId));
+  }, [liveHouseholds, state.blockedHouseholdIds, state.confirmedNeighborhood, state.phase]);
 
   const isGujaratView = state.phase === "discovery" && state.mapRegion === "gujarat";
 
@@ -221,16 +275,7 @@ export default function MapHomeScreen() {
   const handleConfirmNeighborhood = useCallback(
     (neighborhood: ConfirmedNeighborhood) => {
       confirmNeighborhood(neighborhood);
-      if (state.selectedOrigin) {
-        const nextPreview = evaluateBlurredPreviewMatches({
-          households: MOCK_SAN_ANTONIO_HOUSEHOLDS,
-          neighborhoodCenter: neighborhood.fuzzedCenter,
-          selectedOrigin: state.selectedOrigin,
-        });
-        moveCamera(neighborhood.fuzzedCenter, nextPreview.recommendedZoom);
-      } else {
-        moveCamera(neighborhood.fuzzedCenter, 12.6);
-      }
+      moveCamera(neighborhood.fuzzedCenter, state.selectedOrigin ? 11.4 : 12.6);
     },
     [confirmNeighborhood, moveCamera, state.selectedOrigin],
   );
@@ -239,15 +284,35 @@ export default function MapHomeScreen() {
     (origin: GujaratLocation) => {
       dispatch({ type: "SELECT_ORIGIN", origin });
       if (state.confirmedNeighborhood) {
-        const nextPreview = evaluateBlurredPreviewMatches({
-          households: MOCK_SAN_ANTONIO_HOUSEHOLDS,
-          neighborhoodCenter: state.confirmedNeighborhood.fuzzedCenter,
-          selectedOrigin: origin,
-        });
-        moveCamera(state.confirmedNeighborhood.fuzzedCenter, nextPreview.recommendedZoom);
+        moveCamera(state.confirmedNeighborhood.fuzzedCenter, 11.4);
       }
     },
     [dispatch, moveCamera, state.confirmedNeighborhood],
+  );
+
+  const handleCompletePersonalization = useCallback(
+    async (draft?: PersonalizationDraft, whatsappAlertsOptIn?: boolean) => {
+      if (isSubmittingPersonalizationRef.current) {
+        return;
+      }
+      isSubmittingPersonalizationRef.current = true;
+      setPersonalizeError(null);
+      setIsSubmittingPersonalization(true);
+      try {
+        await completePersonalization(draft, {
+          gps: location.rawGpsFix,
+          whatsappAlertsOptIn,
+        });
+      } catch (err) {
+        setPersonalizeError(
+          err instanceof Error ? err.message : "Unable to save your household right now.",
+        );
+      } finally {
+        isSubmittingPersonalizationRef.current = false;
+        setIsSubmittingPersonalization(false);
+      }
+    },
+    [completePersonalization, location.rawGpsFix],
   );
 
   const handleEditNeighborhood = useCallback(() => {
@@ -390,6 +455,7 @@ export default function MapHomeScreen() {
               filters={state.filters}
               selectedOrigin={state.selectedOrigin}
               isGhostMode={state.isGhostMode}
+              incomingRequestsCount={incomingPendingRequests.length}
               onToggleOriginMode={() =>
                 updateFilters({
                   originMode:
@@ -397,7 +463,9 @@ export default function MapHomeScreen() {
                 })
               }
               onOpenFilters={() => router.push("/filters")}
-              onToggleGhostMode={() => toggleGhostMode()}
+              onToggleGhostMode={() => void toggleGhostMode()}
+              onOpenRequests={() => router.push("/requests")}
+              onOpenAccount={() => router.push("/account")}
             />
           ) : null}
 
@@ -459,12 +527,23 @@ export default function MapHomeScreen() {
             <PersonalizeCard
               initialDraft={state.personalization}
               pendingInviteCode={state.pendingInviteCode}
-              onComplete={completePersonalization}
+              inviteCode={myHousehold?.inviteCode ?? null}
+              isSubmitting={isSubmittingPersonalization}
+              submitError={personalizeError}
+              onComplete={(draft, whatsappAlertsOptIn) =>
+                void handleCompletePersonalization(draft, whatsappAlertsOptIn)
+              }
             />
           ) : null}
 
           {state.phase === "discovery" ? (
             <>
+              <StatusBanner
+                loading={isLoadingDiscovery}
+                loadingLabel="Finding nearby Gujarat neighbors..."
+                error={discoveryError}
+                onRetry={() => void refreshLiveDiscovery()}
+              />
               <MapFlipButton mapRegion={state.mapRegion} onFlip={toggleMapRegion} />
               <DiscoveryBottomTray
                 households={discoveryMatches}
@@ -480,7 +559,7 @@ export default function MapHomeScreen() {
             </>
           ) : null}
 
-          {state.phase !== "confirm_neighborhood" || location.status === "snapped" ? (
+          {__DEV__ && (state.phase !== "confirm_neighborhood" || location.status === "snapped") ? (
             <Pressable style={styles.resetPill} onPress={handleReset}>
               <Text style={styles.resetPillText}>Reset prototype flow</Text>
             </Pressable>

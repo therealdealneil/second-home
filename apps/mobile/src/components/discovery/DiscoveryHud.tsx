@@ -14,18 +14,24 @@ type DiscoveryTopControlsProps = {
   filters: DiscoveryFilters;
   selectedOrigin: GujaratLocation | null;
   isGhostMode: boolean;
+  incomingRequestsCount?: number;
   onToggleOriginMode: () => void;
   onOpenFilters: () => void;
   onToggleGhostMode: () => void;
+  onOpenRequests?: () => void;
+  onOpenAccount: () => void;
 };
 
 export function DiscoveryTopControls({
   filters,
   selectedOrigin,
   isGhostMode,
+  incomingRequestsCount = 0,
   onToggleOriginMode,
   onOpenFilters,
   onToggleGhostMode,
+  onOpenRequests,
+  onOpenAccount,
 }: DiscoveryTopControlsProps) {
   const activeFilterCount = filters.ageBrackets.length + filters.lifeStages.length;
 
@@ -85,6 +91,45 @@ export function DiscoveryTopControls({
         <Text style={[styles.filterPillText, isGhostMode && styles.ghostPillText]}>
           {isGhostMode ? "Ghost Mode On" : "Visible"}
         </Text>
+      </Pressable>
+
+      {onOpenRequests ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Connection requests${incomingRequestsCount > 0 ? `, ${incomingRequestsCount} pending` : ""}`}
+          style={[styles.filterPill, incomingRequestsCount > 0 && styles.filterPillActive]}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onOpenRequests();
+          }}
+        >
+          <Ionicons
+            name="mail-unread-outline"
+            size={15}
+            color={incomingRequestsCount > 0 ? "#FFFFFF" : "#0F172A"}
+          />
+          <Text
+            style={[
+              styles.filterPillText,
+              incomingRequestsCount > 0 && styles.filterPillTextActive,
+            ]}
+          >
+            Requests{incomingRequestsCount > 0 ? ` (${incomingRequestsCount})` : ""}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Account settings"
+        style={styles.filterPill}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onOpenAccount();
+        }}
+      >
+        <Ionicons name="person-circle-outline" size={16} color="#0F172A" />
+        <Text style={styles.filterPillText}>Account</Text>
       </Pressable>
     </ScrollView>
   );

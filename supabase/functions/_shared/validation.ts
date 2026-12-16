@@ -299,3 +299,11 @@ function canonicalizeValue(value: unknown): unknown {
 export function canonicalizeAttestationPayload(payload: unknown): string {
   return JSON.stringify(canonicalizeValue(payload));
 }
+
+export const DeleteAccountRequestSchema = z
+  .object({
+    appleRefreshToken: z.string().trim().min(1).max(4096).optional(),
+    appleAuthorizationCode: z.string().trim().min(1).max(4096).optional(),
+  })
+  .strict();
+export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
