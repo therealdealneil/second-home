@@ -1,24 +1,35 @@
 import {
   BlurredPreviewResponseSchema,
+  CommunityPinSchema,
   CounterpartUserRowsSchema,
+  CreateCommunityPinResponseSchema,
   CreateHouseholdResponseSchema,
   EXACT_HOMETOWN_RADIUS_METERS,
   JoinHouseholdResponseSchema,
   MapQueryResponseSchema,
   RawConnectionRowsSchema,
   RespondConnectionRowsSchema,
+  RpcCommunityPinRowsSchema,
   SafeHouseholdRowSchema,
   SafeUserProfileRowSchema,
   SendConnectionResponseSchema,
+  ToggleCommunityPinEndorsementResponseSchema,
   WaitlistSignupResponseSchema,
   mapBlurredPreviewResponseToResult,
+  mapRpcCommunityPinRowToPin,
   mapRpcHouseholdToPin,
+  mapWebCommunityPinRowToPin,
   type AgeBracket,
   type BlurredPreviewResult,
+  type CommunityPin,
+  type CommunityPinCategory,
+  type CommunityPinReportReason,
+  type CreateCommunityPinPayload,
   type CreateHouseholdResponse,
   type DiscoveryFilters,
   type GujaratLocation,
   type JoinHouseholdResponse,
+  type LatLng,
   type LifeStage,
   type LiveConnectionRecord,
   type MatchedHouseholdPin,
@@ -27,6 +38,7 @@ import {
   type SafeUserProfileRow,
   type SchemaParser,
   type SendConnectionResponse,
+  type ToggleCommunityPinEndorsementResponse,
   type WaitlistMetro,
 } from "@second-home/shared";
 import { buildSignedAttestation } from "./attestation";
@@ -479,5 +491,91 @@ export async function updateWhatsappAlertsOptIn(userId: string, enabled: boolean
   }
   if (!data) {
     throw new Error("Unable to update WhatsApp alert preference.");
+  }
+}
+
+export async function fetchLiveCommunityPins(params?: {
+  category?: CommunityPinCategory | null;
+  center?: LatLng | null;
+  radiusMeters?: number | null;
+}): Promise<CommunityPin[]> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("list_community_pins", {
+    p_category: params?.category ?? null,
+    p_lat: params?.center?.lat ?? null,
+    p_lng: params?.center?.lng ?? null,
+    p_radius_meters: params?.radiusMeters ?? null,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const parsed = RpcCommunityPinRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new Error("Received an unexpected community spots format.");
+  }
+  return parsed.data.map(mapRpcCommunityPinRowToPin);
+}
+
+export async function createLiveCommunityPin(
+  payload: CreateCommunityPinPayload,
+): Promise<CommunityPin> {
+  const cleanPayload: Record<string, unknown> = {
+    name: payload.name.trim(),
+    category: payload.category,
+    notes: payload.notes.trim(),
+    lat: payload.lat,
+    lng: payload.lng,
+    ...(payload.neighborhoodName?.trim()
+      ? { neighborhoodName: payload.neighborhoodName.trim() }
+      : {}),
+    ...(payload.addressLine?.trim() ? { addressLine: payload.addressLine.trim() } : {}),
+  };
+
+  const attestation = await buildSignedAttestation(cleanPayload);
+  const response = await invokeEdgeFunction(
+    "create-community-pin",
+    { ...cleanPayload, attestation },
+    CreateCommunityPinResponseSchema,
+    "Unable to pin community spot right now.",
+  );
+
+  const pin = mapWebCommunityPinRowToPin(response.pin);
+  return CommunityPinSchema.parse({
+    ...pin,
+    viewerHasEndorsed: true,
+  });
+}
+
+export async function toggleLiveCommunityPinEndorsement(
+  pinId: string,
+): Promise<ToggleCommunityPinEndorsementResponse> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("toggle_community_pin_endorsement", {
+    p_pin_id: pinId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  const parsed = ToggleCommunityPinEndorsementResponseSchema.safeParse(row);
+  if (!parsed.success) {
+    throw new Error("Invalid endorsement response.");
+  }
+  return parsed.data;
+}
+
+export async function reportLiveCommunityPin(params: {
+  pinId: string;
+  reasonCode: CommunityPinReportReason;
+  details?: string;
+}): Promise<void> {
+  const supabase = requireSupabase();
+  const { error } = await supabase.rpc("report_community_pin", {
+    p_pin_id: params.pinId,
+    p_reason_code: params.reasonCode,
+    p_details: params.details?.trim() || null,
+  });
+  if (error) {
+    throw new Error(error.message);
   }
 }

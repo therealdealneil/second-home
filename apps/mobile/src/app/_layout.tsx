@@ -99,6 +99,29 @@ export default function RootLayout() {
                   sheetCornerRadius: 24,
                 }}
               />
+              <Stack.Screen
+                name="community-pin/[id]"
+                options={{
+                  presentation: "formSheet",
+                  headerShown: false,
+                  sheetAllowedDetents: [0.55, 0.85],
+                  sheetInitialDetentIndex: 0,
+                  sheetGrabberVisible: true,
+                  sheetLargestUndimmedDetentIndex: 0,
+                  sheetCornerRadius: 24,
+                }}
+              />
+              <Stack.Screen
+                name="add-community-pin"
+                options={{
+                  presentation: "formSheet",
+                  headerShown: false,
+                  sheetAllowedDetents: [0.75, 0.95],
+                  sheetInitialDetentIndex: 0,
+                  sheetGrabberVisible: true,
+                  sheetCornerRadius: 24,
+                }}
+              />
             </Stack>
           </AppFlowProvider>
         </SafeAreaProvider>

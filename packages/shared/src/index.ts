@@ -1,4 +1,5 @@
 export * from "./appFlow";
+export * from "./communityPins";
 export * from "./discovery";
 export * from "./edgeSecurity";
 export * from "./enums";
