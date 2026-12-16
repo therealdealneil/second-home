@@ -366,6 +366,12 @@ export default function HouseholdDrawerSheet() {
                       Vouched by {displayVouchCount} neighbor{displayVouchCount !== 1 ? "s" : ""}
                     </Text>
                   </View>
+                  {member.isHometownVisitVerified ? (
+                    <View style={styles.hometownVisitBadge}>
+                      <Ionicons name="airplane" size={11} color="#0369A1" />
+                      <Text style={styles.hometownVisitBadgeText}>Hometown Visit</Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 <Pressable
@@ -773,6 +779,22 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: "#92400E",
+  },
+  hometownVisitBadge: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#E0F2FE",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginTop: 2,
+  },
+  hometownVisitBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0369A1",
   },
   reportIconBtn: {
     padding: 6,

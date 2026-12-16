@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   BlurredPreviewResponseSchema,
   CreateHouseholdResponseSchema,
+  FOREGROUND_HEARTBEAT_MIN_INTERVAL_MS,
+  GpsHeartbeatResponseSchema,
   LiveConnectionRecordSchema,
   MapQueryResponseSchema,
   RegisterAppleKeyResponseSchema,
+  SafeUserProfileRowSchema,
   SendSmsOtpResponseSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcHouseholdToPin,
+  shouldSendForegroundHeartbeat,
 } from "./liveApi";
 
 describe("liveApi schemas and mappers", () => {
@@ -34,7 +38,20 @@ describe("liveApi schemas and mappers", () => {
               hometown_lat: 23.0365,
               hometown_lng: 72.5611,
               vouch_count: 2,
+              is_hometown_visit_verified: true,
               interests: ["Cricket", "Food & Chai"],
+            },
+            {
+              user_id: "20000000-0000-4000-8000-000000000002",
+              first_name: "Meera",
+              avatar_url: null,
+              age_bracket: "30s",
+              hometown_name: "Alkapuri, Vadodara",
+              hometown_district: "Vadodara",
+              hometown_lat: 22.3119,
+              hometown_lng: 73.1723,
+              vouch_count: 1,
+              interests: [],
             },
           ],
         },
@@ -48,6 +65,97 @@ describe("liveApi schemas and mappers", () => {
     expect(pin.distanceMiles).toBeCloseTo(1, 5);
     expect(pin.matchesExactHometown).toBe(true);
     expect(pin.members[0]?.firstName).toBe("Aarav");
+    expect(pin.members[0]?.isHometownVisitVerified).toBe(true);
+    expect(pin.members[1]?.isHometownVisitVerified).toBe(false);
+  });
+
+  it("validates GpsHeartbeatResponseSchema, SafeUserProfileRowSchema, and foreground heartbeat throttling", () => {
+    expect(
+      GpsHeartbeatResponseSchema.safeParse({
+        recorded: true,
+        heartbeatType: "san_antonio_local",
+        isVerifiedLocal: true,
+        isHometownVisitVerified: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      GpsHeartbeatResponseSchema.safeParse({
+        recorded: true,
+        heartbeatType: "hometown_visit",
+        isVerifiedLocal: false,
+        isHometownVisitVerified: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      GpsHeartbeatResponseSchema.safeParse({
+        recorded: false,
+        heartbeatType: "none",
+        isVerifiedLocal: false,
+        isHometownVisitVerified: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      GpsHeartbeatResponseSchema.safeParse({
+        recorded: true,
+        heartbeatType: "invalid_type",
+        isVerifiedLocal: true,
+        isHometownVisitVerified: false,
+      }).success,
+    ).toBe(false);
+
+    const parsedProfileWithDefault = SafeUserProfileRowSchema.parse({
+      id: "20000000-0000-4000-8000-000000000001",
+      household_id: "10000000-0000-4000-8000-000000000001",
+      is_household_admin: true,
+      first_name: "Aarav",
+      age_bracket: "30s",
+      hometown_name: "Navrangpura, Ahmedabad",
+      hometown_district: "Ahmedabad",
+      interests: ["Cricket"],
+      status: "active",
+      whatsapp_alerts_opt_in: false,
+    });
+    expect(parsedProfileWithDefault.is_hometown_visit_verified).toBe(false);
+
+    const parsedProfileVerified = SafeUserProfileRowSchema.parse({
+      id: "20000000-0000-4000-8000-000000000001",
+      household_id: "10000000-0000-4000-8000-000000000001",
+      is_household_admin: true,
+      first_name: "Aarav",
+      age_bracket: "30s",
+      hometown_name: "Navrangpura, Ahmedabad",
+      hometown_district: "Ahmedabad",
+      interests: ["Cricket"],
+      status: "active",
+      is_hometown_visit_verified: true,
+      whatsapp_alerts_opt_in: true,
+    });
+    expect(parsedProfileVerified.is_hometown_visit_verified).toBe(true);
+
+    expect(shouldSendForegroundHeartbeat({ lastSentAtMs: null, nowMs: 1_000 })).toBe(true);
+    expect(
+      shouldSendForegroundHeartbeat({
+        lastSentAtMs: 10_000,
+        nowMs: 10_000 + FOREGROUND_HEARTBEAT_MIN_INTERVAL_MS - 1,
+      }),
+    ).toBe(false);
+    expect(
+      shouldSendForegroundHeartbeat({
+        lastSentAtMs: 10_000,
+        nowMs: 10_000 + FOREGROUND_HEARTBEAT_MIN_INTERVAL_MS,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSendForegroundHeartbeat({
+        lastSentAtMs: 10_000,
+        nowMs: 10_000 + FOREGROUND_HEARTBEAT_MIN_INTERVAL_MS + 5_000,
+      }),
+    ).toBe(true);
+    // Clock skew backwards
+    expect(shouldSendForegroundHeartbeat({ lastSentAtMs: 50_000, nowMs: 40_000 })).toBe(true);
   });
 
   it("maps BlurredPreviewResponse into BlurredPreviewResult with dynamic zoom fallback", () => {

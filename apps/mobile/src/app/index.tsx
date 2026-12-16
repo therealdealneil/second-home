@@ -61,6 +61,7 @@ export default function MapHomeScreen() {
     updateFilters,
     toggleMapRegion,
     toggleGhostMode,
+    applyTrustFlags,
     resetPrototypeFlow,
   } = useAppFlow();
 
@@ -188,8 +189,12 @@ export default function MapHomeScreen() {
       return;
     }
     lastHeartbeatFixRef.current = key;
-    void sendLiveGpsHeartbeat(location.rawGpsFix).catch(() => undefined);
-  }, [location.rawGpsFix, myHousehold, state.isAuthenticated]);
+    void sendLiveGpsHeartbeat(location.rawGpsFix)
+      .then((result) => {
+        applyTrustFlags(result);
+      })
+      .catch(() => undefined);
+  }, [applyTrustFlags, location.rawGpsFix, myHousehold, state.isAuthenticated]);
 
   const blurredPreview =
     previewKey && liveBlurredPreview?.key === previewKey ? liveBlurredPreview.result : null;

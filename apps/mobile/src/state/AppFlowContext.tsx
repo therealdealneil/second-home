@@ -31,6 +31,7 @@ import {
   type ReactNode,
 } from "react";
 import type { RawGpsFix } from "@/hooks/useSanAntonioLocation";
+import { useForegroundGpsHeartbeat } from "@/hooks/useForegroundGpsHeartbeat";
 import {
   blockLiveUser,
   createLiveHousehold,
@@ -75,6 +76,7 @@ export type MyHouseholdSummary = {
   displayLabel: string | null;
   neighborhoodName: string | null;
   isVerifiedLocal: boolean;
+  isHometownVisitVerified: boolean;
   whatsappAlertsOptIn: boolean;
 };
 
@@ -126,6 +128,7 @@ type AppFlowContextValue = {
   }) => Promise<void>;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => Promise<void>;
   setWhatsappAlertsOptIn: (enabled: boolean) => Promise<void>;
+  applyTrustFlags: (flags: { isVerifiedLocal: boolean; isHometownVisitVerified: boolean }) => void;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<{ appleRevocation?: AppleRevocationStatus }>;
   resetPrototypeFlow: () => void;
@@ -186,6 +189,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         displayLabel: household.display_label,
         neighborhoodName: household.neighborhood_name,
         isVerifiedLocal: household.is_verified_local,
+        isHometownVisitVerified: profile.is_hometown_visit_verified,
         whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
       });
       dispatch({
@@ -486,6 +490,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             displayLabel: joined.displayLabel,
             neighborhoodName: joined.neighborhoodName,
             isVerifiedLocal: joined.isVerifiedLocal,
+            isHometownVisitVerified: false,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setScopedAccountStatus({ userId, status: joined.status });
@@ -513,6 +518,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             displayLabel: created.displayLabel,
             neighborhoodName: created.neighborhoodName,
             isVerifiedLocal: created.isVerifiedLocal,
+            isHometownVisitVerified: false,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setScopedAccountStatus({ userId, status: created.status });
@@ -697,6 +703,39 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     [authSession?.user?.id],
   );
 
+  const applyTrustFlags = useCallback(
+    (flags: { isVerifiedLocal: boolean; isHometownVisitVerified: boolean }) => {
+      setMyHousehold((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        if (
+          prev.isVerifiedLocal === flags.isVerifiedLocal &&
+          prev.isHometownVisitVerified === flags.isHometownVisitVerified
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          isVerifiedLocal: flags.isVerifiedLocal,
+          isHometownVisitVerified: flags.isHometownVisitVerified,
+        };
+      });
+    },
+    [],
+  );
+
+  useForegroundGpsHeartbeat({
+    enabled: Boolean(
+      isHydrated &&
+      authSession?.user &&
+      myHousehold &&
+      (accountStatus === "active" || accountStatus === "paused"),
+    ),
+    userId: authSession?.user?.id ?? null,
+    onHeartbeatResult: applyTrustFlags,
+  });
+
   const signOut = useCallback(async () => {
     const startingGeneration = authSyncGenerationRef.current;
     const userId = currentUserIdRef.current;
@@ -771,6 +810,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       blockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
+      applyTrustFlags,
       signOut,
       deleteAccount,
       resetPrototypeFlow,
@@ -804,6 +844,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       blockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
+      applyTrustFlags,
       signOut,
       deleteAccount,
       resetPrototypeFlow,
