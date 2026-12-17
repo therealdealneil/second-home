@@ -3,6 +3,7 @@ import { errorResponse } from "../_shared/http.ts";
 import {
   dispatchNewHouseholdMatchAlerts,
   scheduleEdgeBackgroundTask,
+  sweepPendingMatchAlerts,
 } from "../_shared/notifications.ts";
 import { createDispatchMatchAlertsHandler } from "./handler.ts";
 
@@ -16,6 +17,7 @@ Deno.serve(
     return createDispatchMatchAlertsHandler({
       expectedServiceRoleKey: serviceRoleKey,
       dispatch: dispatchNewHouseholdMatchAlerts,
+      sweep: sweepPendingMatchAlerts,
       scheduleBackgroundTask: scheduleEdgeBackgroundTask,
     })(req);
   }),

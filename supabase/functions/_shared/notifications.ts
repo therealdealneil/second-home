@@ -276,17 +276,44 @@ export async function notifyUserPush(params: {
   return result.ok || result.acceptedTicketIds.length > 0;
 }
 
-export async function dispatchNewHouseholdMatchAlerts(householdId: string): Promise<void> {
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !serviceRoleKey) {
-    return;
-  }
+export type DispatchMatchAlertsOptions = {
+  resetCursor?: boolean;
+  deadlineAtMs?: number;
+  nowMs?: () => number;
+  // Optional dependency overrides for unit testing
+  // deno-lint-ignore no-explicit-any
+  adminClient?: any;
+  expoToken?: string;
+  waAccessToken?: string;
+  waPhoneNumberId?: string;
+  waTemplateName?: string;
+  sendPush?: typeof sendExpoPushMessages;
+  sendWhatsapp?: typeof sendWhatsappBusinessMatchAlert;
+  scheduleContinuation?: (householdId: string) => void;
+};
 
-  const { createClient } = await import("jsr:@supabase/supabase-js@2");
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+function readEnv(name: string): string | undefined {
+  return typeof Deno !== "undefined" ? Deno.env.get(name) : undefined;
+}
+
+export async function dispatchNewHouseholdMatchAlerts(
+  householdId: string,
+  options: DispatchMatchAlertsOptions = {},
+): Promise<void> {
+  const nowMs = options.nowMs ?? (() => Date.now());
+  const supabaseUrl = readEnv("SUPABASE_URL");
+  const serviceRoleKey = readEnv("SUPABASE_SERVICE_ROLE_KEY");
+
+  let adminClient = options.adminClient;
+  if (!adminClient) {
+    if (!supabaseUrl || !serviceRoleKey) {
+      return;
+    }
+    const { createClient } = await import("jsr:@supabase/supabase-js@2");
+    adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
 
   const lockOwner = crypto.randomUUID();
   const { data: claimed, error: claimErr } = await adminClient.rpc("claim_match_alert_dispatch", {
@@ -295,20 +322,41 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     p_ttl_seconds: 60,
   });
   if (claimErr || claimed !== true) {
+    if (options.resetCursor) {
+      try {
+        await adminClient.rpc("request_match_alert_rescan", { p_household_id: householdId });
+      } catch {
+        // Best-effort rescan request
+      }
+    }
     return;
   }
 
   try {
-    const startedAt = Date.now();
-    const expoToken = Deno.env.get("EXPO_ACCESS_TOKEN");
-    const waAccessToken = Deno.env.get("WHATSAPP_BUSINESS_ACCESS_TOKEN");
-    const waPhoneNumberId = Deno.env.get("WHATSAPP_BUSINESS_PHONE_NUMBER_ID");
+    const effectiveDeadlineAtMs = options.deadlineAtMs ?? nowMs() + MATCH_DISPATCH_DEADLINE_MS;
+    const expoToken = options.expoToken ?? readEnv("EXPO_ACCESS_TOKEN");
+    const waAccessToken = options.waAccessToken ?? readEnv("WHATSAPP_BUSINESS_ACCESS_TOKEN");
+    const waPhoneNumberId = options.waPhoneNumberId ?? readEnv("WHATSAPP_BUSINESS_PHONE_NUMBER_ID");
     const waTemplateName =
-      Deno.env.get("WHATSAPP_MATCH_ALERT_TEMPLATE_NAME") ?? "new_gujarati_neighbor_match";
+      options.waTemplateName ??
+      readEnv("WHATSAPP_MATCH_ALERT_TEMPLATE_NAME") ??
+      "new_gujarati_neighbor_match";
+    const sendPushFn = options.sendPush ?? sendExpoPushMessages;
+    const sendWhatsappFn = options.sendWhatsapp ?? sendWhatsappBusinessMatchAlert;
+
+    if (options.resetCursor) {
+      const { error: resetErr } = await adminClient.rpc("reset_match_alert_dispatch_cursor", {
+        p_household_id: householdId,
+        p_lock_owner: lockOwner,
+      });
+      if (resetErr) {
+        return;
+      }
+    }
 
     const { data: stateRow, error: stateErr } = await adminClient
       .from("match_alert_dispatch_state")
-      .select("last_cursor_user_id, primary_completed_at")
+      .select("last_cursor_user_id, primary_completed_at, rescan_requested")
       .eq("trigger_household_id", householdId)
       .maybeSingle();
 
@@ -319,6 +367,19 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     let afterUserId =
       typeof stateRow?.last_cursor_user_id === "string" ? stateRow.last_cursor_user_id : null;
     let primaryCompleted = Boolean(stateRow?.primary_completed_at);
+
+    if (stateRow?.rescan_requested && !options.resetCursor) {
+      const { error: resetErr } = await adminClient.rpc("reset_match_alert_dispatch_cursor", {
+        p_household_id: householdId,
+        p_lock_owner: lockOwner,
+      });
+      if (resetErr) {
+        return;
+      }
+      afterUserId = null;
+      primaryCompleted = false;
+    }
+
     let hitDeadline = false;
 
     async function processRecipients(
@@ -335,13 +396,13 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
         return { ok: false, lastCompletedIdx: -1 };
       }
 
-      const sentChannelsByUser = new Map<string, Set<string>>();
-      if (retryFailed && recipients.length > 0) {
+      const skipChannelsByUser = new Map<string, Set<string>>();
+      const failedCreatedMsByUser = new Map<string, Map<string, number>>();
+      if (recipients.length > 0) {
         const { data: existingRows, error: existingErr } = await adminClient
           .from("match_alert_deliveries")
-          .select("recipient_user_id, channel")
+          .select("recipient_user_id, channel, status, attempt_count, created_at")
           .eq("trigger_household_id", householdId)
-          .eq("status", "sent")
           .in(
             "recipient_user_id",
             recipients.map((r) => r.user_id),
@@ -349,22 +410,47 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
         if (existingErr) {
           return { ok: false, lastCompletedIdx: -1 };
         }
+        const retryCutoffMs = nowMs() - 7 * 24 * 60 * 60 * 1000;
         for (const row of (existingRows ?? []) as Array<{
           recipient_user_id: string;
           channel: string;
+          status?: string;
+          attempt_count?: number;
+          created_at?: string;
         }>) {
-          const set = sentChannelsByUser.get(row.recipient_user_id) ?? new Set<string>();
-          set.add(row.channel);
-          sentChannelsByUser.set(row.recipient_user_id, set);
+          const createdMs = row.created_at ? Date.parse(row.created_at) : nowMs();
+          const isSent = row.status === "sent";
+          const isRetryExhausted =
+            row.status === "failed" &&
+            ((row.attempt_count ?? 1) >= 5 ||
+              (Number.isFinite(createdMs) && createdMs <= retryCutoffMs));
+          if (isSent || isRetryExhausted) {
+            const set = skipChannelsByUser.get(row.recipient_user_id) ?? new Set<string>();
+            set.add(row.channel);
+            skipChannelsByUser.set(row.recipient_user_id, set);
+          } else if (row.status === "failed" && Number.isFinite(createdMs)) {
+            const channelMap =
+              failedCreatedMsByUser.get(row.recipient_user_id) ?? new Map<string, number>();
+            channelMap.set(row.channel, createdMs);
+            failedCreatedMsByUser.set(row.recipient_user_id, channelMap);
+          }
         }
       }
+
+      const isChannelRetryExpired = (userId: string, channel: string): boolean => {
+        const createdMs = failedCreatedMsByUser.get(userId)?.get(channel);
+        if (createdMs === undefined) {
+          return false;
+        }
+        return createdMs <= nowMs() - 7 * 24 * 60 * 60 * 1000;
+      };
 
       const completed = new Array<boolean>(recipients.length).fill(false);
       let cursor = 0;
       const workerCount = Math.min(MATCH_DISPATCH_CONCURRENCY, recipients.length);
       await Promise.all(
         Array.from({ length: workerCount }, async () => {
-          while (Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS) {
+          while (nowMs() < effectiveDeadlineAtMs) {
             const idx = cursor++;
             if (idx >= recipients.length) {
               return;
@@ -374,12 +460,20 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
               return;
             }
 
-            const alreadySent = sentChannelsByUser.get(recipient.user_id);
+            const skippedChannels = skipChannelsByUser.get(recipient.user_id);
             let recipientOk = true;
 
             const pushTokens = tokenMap.get(recipient.user_id) ?? [];
-            if (pushTokens.length > 0 && !alreadySent?.has("push")) {
-              const pushResult = await sendExpoPushMessages(
+            if (
+              pushTokens.length > 0 &&
+              !skippedChannels?.has("push") &&
+              !isChannelRetryExpired(recipient.user_id, "push")
+            ) {
+              if (nowMs() >= effectiveDeadlineAtMs) {
+                hitDeadline = true;
+                return;
+              }
+              const pushResult = await sendPushFn(
                 pushTokens.map((entry) => ({
                   to: entry.token,
                   title: `New ${recipient.hometown_district} neighbor nearby`,
@@ -429,9 +523,10 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
               recipient.whatsapp_alerts_opt_in &&
               waAccessToken &&
               waPhoneNumberId &&
-              !alreadySent?.has("whatsapp")
+              !skippedChannels?.has("whatsapp") &&
+              !isChannelRetryExpired(recipient.user_id, "whatsapp")
             ) {
-              const waOk = await sendWhatsappBusinessMatchAlert({
+              const waOk = await sendWhatsappFn({
                 phoneNumberId: waPhoneNumberId,
                 accessToken: waAccessToken,
                 templateName: waTemplateName,
@@ -486,7 +581,7 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     }
 
     while (!primaryCompleted) {
-      if (Date.now() - startedAt >= MATCH_DISPATCH_DEADLINE_MS) {
+      if (nowMs() >= effectiveDeadlineAtMs) {
         hitDeadline = true;
         break;
       }
@@ -529,11 +624,7 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     }
 
     let retryAfterUserId: string | null = null;
-    while (
-      primaryCompleted &&
-      !hitDeadline &&
-      Date.now() - startedAt < MATCH_DISPATCH_DEADLINE_MS
-    ) {
+    while (primaryCompleted && !hitDeadline && nowMs() < effectiveDeadlineAtMs) {
       const { data: failedData, error: failedErr } = await adminClient.rpc(
         "find_whatsapp_match_alert_recipients",
         {
@@ -558,26 +649,30 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
     }
 
     if (hitDeadline) {
-      scheduleEdgeBackgroundTask(
-        fetchWithTimeout(
-          `${supabaseUrl}/functions/v1/dispatch-match-alerts`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${serviceRoleKey}`,
-              "Content-Type": "application/json",
+      if (options.scheduleContinuation) {
+        options.scheduleContinuation(householdId);
+      } else if (supabaseUrl && serviceRoleKey) {
+        scheduleEdgeBackgroundTask(
+          fetchWithTimeout(
+            `${supabaseUrl}/functions/v1/dispatch-match-alerts`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${serviceRoleKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ householdId }),
             },
-            body: JSON.stringify({ householdId }),
-          },
-          fetch,
-          async (res) => {
-            await res.body?.cancel().catch(() => undefined);
-            if (!res.ok) {
-              console.error(`dispatch-match-alerts continuation returned HTTP ${res.status}`);
-            }
-          },
-        ),
-      );
+            fetch,
+            async (res) => {
+              await res.body?.cancel().catch(() => undefined);
+              if (!res.ok) {
+                console.error(`dispatch-match-alerts continuation returned HTTP ${res.status}`);
+              }
+            },
+          ),
+        );
+      }
     }
   } finally {
     await adminClient.rpc("release_match_alert_dispatch", {
@@ -585,4 +680,61 @@ export async function dispatchNewHouseholdMatchAlerts(householdId: string): Prom
       p_lock_owner: lockOwner,
     });
   }
+}
+
+export type SweepMatchAlertsOptions = {
+  nowMs?: () => number;
+  // deno-lint-ignore no-explicit-any
+  adminClient?: any;
+  dispatchHousehold?: (householdId: string, options: DispatchMatchAlertsOptions) => Promise<void>;
+};
+
+export async function sweepPendingMatchAlerts(
+  limit = 25,
+  options: SweepMatchAlertsOptions = {},
+): Promise<{ sweptHouseholds: number }> {
+  const nowMs = options.nowMs ?? (() => Date.now());
+  let adminClient = options.adminClient;
+  if (!adminClient) {
+    const supabaseUrl = readEnv("SUPABASE_URL");
+    const serviceRoleKey = readEnv("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceRoleKey) {
+      return { sweptHouseholds: 0 };
+    }
+
+    const { createClient } = await import("jsr:@supabase/supabase-js@2");
+    adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+
+  const boundedLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+  const { data, error } = await adminClient.rpc("find_pending_match_alert_households", {
+    p_limit: boundedLimit,
+  });
+
+  if (error || !Array.isArray(data) || data.length === 0) {
+    return { sweptHouseholds: 0 };
+  }
+
+  const deadlineAtMs = nowMs() + MATCH_DISPATCH_DEADLINE_MS;
+  const dispatchFn = options.dispatchHousehold ?? dispatchNewHouseholdMatchAlerts;
+  let sweptHouseholds = 0;
+
+  for (const row of data as Array<{ household_id?: unknown }>) {
+    if (nowMs() >= deadlineAtMs) {
+      break;
+    }
+    if (typeof row.household_id !== "string") {
+      continue;
+    }
+    await dispatchFn(row.household_id, {
+      deadlineAtMs,
+      nowMs,
+      adminClient,
+    });
+    sweptHouseholds += 1;
+  }
+
+  return { sweptHouseholds };
 }
