@@ -49,6 +49,7 @@ export function CommunityPinsPanel({
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter spots by category">
         <button
           type="button"
+          aria-pressed={activeCategory === null}
           onClick={() => onSelectCategory(null)}
           className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
             activeCategory === null
@@ -65,6 +66,7 @@ export function CommunityPinsPanel({
             <button
               key={category}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelectCategory(isSelected ? null : category)}
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
                 isSelected
@@ -83,13 +85,16 @@ export function CommunityPinsPanel({
       </div>
 
       {error ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+        >
           {error}
         </div>
       ) : null}
 
       {isLoading ? (
-        <div className="space-y-2">
+        <div role="status" aria-busy="true" className="space-y-2">
           <div className="h-20 animate-pulse rounded-xl bg-slate-100" />
           <div className="h-14 animate-pulse rounded-xl bg-slate-100" />
         </div>
@@ -133,6 +138,7 @@ export function CommunityPinsPanel({
               <button
                 key={pin.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelectPin(pin)}
                 className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
                   isSelected

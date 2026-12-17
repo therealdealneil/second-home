@@ -326,15 +326,28 @@ export const CreateCommunityPinRequestSchema = z.object({
     .string()
     .trim()
     .min(2, "Spot name must be at least 2 characters.")
-    .max(80, "Spot name must be under 80 characters."),
+    .max(80, "Spot name must be under 80 characters.")
+    .refine((text) => !text.includes("\u0000"), "Spot name contains invalid characters."),
   category: z.enum(COMMUNITY_PIN_CATEGORIES),
-  neighborhoodName: z.string().trim().min(2).max(80).optional(),
-  addressLine: z.string().trim().max(120).optional(),
+  neighborhoodName: z
+    .string()
+    .trim()
+    .min(2)
+    .max(80)
+    .refine((text) => !text.includes("\u0000"), "Neighborhood contains invalid characters.")
+    .optional(),
+  addressLine: z
+    .string()
+    .trim()
+    .max(120)
+    .refine((text) => !text.includes("\u0000"), "Address contains invalid characters.")
+    .optional(),
   notes: z
     .string()
     .trim()
     .min(10, "Share a helpful tip (10-240 characters).")
     .max(240, "Keep spot tips under 240 characters.")
+    .refine((text) => !text.includes("\u0000"), "Spot tips cannot contain null characters.")
     .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
       message: "Links (http, wa.me, t.me) are not allowed in community spot tips.",
     })

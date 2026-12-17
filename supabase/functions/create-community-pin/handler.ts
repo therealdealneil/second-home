@@ -140,6 +140,15 @@ export function createCreateCommunityPinHandler(deps: CreateCommunityPinDeps) {
 
       return jsonResponse({ pin }, 201, rateHeaders);
     } catch (err) {
+      if (err instanceof Error && err.message === "account_not_active") {
+        return errorResponse(
+          403,
+          "account_not_active",
+          "Your account must be active before pinning community spots.",
+          {},
+          rateHeaders,
+        );
+      }
       if (err instanceof Error && err.message === "residential_address_not_allowed") {
         return errorResponse(
           422,
