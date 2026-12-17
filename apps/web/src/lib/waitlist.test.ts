@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/waitlist/route";
+import { extractVisitorIp } from "./requestIp";
 import { submitWebWaitlistSignup } from "./waitlist";
 
 afterEach(() => {
@@ -262,5 +263,34 @@ describe("POST /api/waitlist", () => {
     expect(limitedRes.status).toBe(429);
     expect(limitedRes.headers.get("Retry-After")).toBe("900");
     expect(limitedRes.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("extractVisitorIp", () => {
+  it("prefers Vercel-managed x-vercel-forwarded-for, then x-real-ip, then x-forwarded-for, and ignores cf-connecting-ip", () => {
+    const req1 = new Request("https://getsecondhome.com/api/waitlist", {
+      headers: {
+        "cf-connecting-ip": "192.0.2.99",
+        "x-forwarded-for": "198.51.100.1, 10.0.0.1",
+        "x-real-ip": "198.51.100.2",
+        "x-vercel-forwarded-for": "203.0.113.50, 10.0.0.2",
+      },
+    });
+    expect(extractVisitorIp(req1)).toBe("203.0.113.50");
+
+    const req2 = new Request("https://getsecondhome.com/api/waitlist", {
+      headers: {
+        "cf-connecting-ip": "192.0.2.99",
+        "x-real-ip": "198.51.100.2",
+      },
+    });
+    expect(extractVisitorIp(req2)).toBe("198.51.100.2");
+
+    const req3 = new Request("https://getsecondhome.com/api/waitlist", {
+      headers: {
+        "cf-connecting-ip": "192.0.2.99",
+      },
+    });
+    expect(extractVisitorIp(req3)).toBeUndefined();
   });
 });

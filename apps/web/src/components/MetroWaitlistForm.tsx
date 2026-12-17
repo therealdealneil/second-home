@@ -7,7 +7,7 @@ import {
   type WaitlistMetro,
 } from "@second-home/shared";
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 type ApiErrorPayload = {
   message?: unknown;
@@ -21,7 +21,27 @@ export function MetroWaitlistForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+  const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [submittedCity, setSubmittedCity] = useState<string | null>(null);
+
+  function handleMetroKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % WAITLIST_TARGET_METROS.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + WAITLIST_TARGET_METROS.length) % WAITLIST_TARGET_METROS.length;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextMetro = WAITLIST_TARGET_METROS[nextIndex];
+    if (nextMetro) {
+      setMetro(nextMetro);
+      setErrorMessage(null);
+      radioRefs.current[nextIndex]?.focus();
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,14 +143,19 @@ export function MetroWaitlistForm() {
           aria-labelledby="waitlist-metro-label"
           className="flex flex-wrap gap-2"
         >
-          {WAITLIST_TARGET_METROS.map((option) => {
+          {WAITLIST_TARGET_METROS.map((option, index) => {
             const selected = metro === option;
             return (
               <button
                 key={option}
+                ref={(el) => {
+                  radioRefs.current[index] = el;
+                }}
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                tabIndex={selected ? 0 : -1}
+                onKeyDown={(event) => handleMetroKeyDown(event, index)}
                 onClick={() => {
                   setMetro(option);
                   setErrorMessage(null);
