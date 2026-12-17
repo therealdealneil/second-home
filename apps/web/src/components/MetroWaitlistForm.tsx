@@ -25,6 +25,9 @@ export function MetroWaitlistForm() {
   const [submittedCity, setSubmittedCity] = useState<string | null>(null);
 
   function handleMetroKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (isSubmitting) {
+      return;
+    }
     let nextIndex: number | null = null;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       nextIndex = (index + 1) % WAITLIST_TARGET_METROS.length;
@@ -155,6 +158,7 @@ export function MetroWaitlistForm() {
                 role="radio"
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
+                disabled={isSubmitting}
                 onKeyDown={(event) => handleMetroKeyDown(event, index)}
                 onClick={() => {
                   setMetro(option);
@@ -162,8 +166,8 @@ export function MetroWaitlistForm() {
                 }}
                 className={
                   selected
-                    ? "rounded-full border border-orange-600 bg-orange-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition"
-                    : "rounded-full border border-slate-200 bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-200/70"
+                    ? "rounded-full border border-orange-600 bg-orange-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60"
+                    : "rounded-full border border-slate-200 bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-200/70 disabled:cursor-not-allowed disabled:opacity-60"
                 }
               >
                 {option}
@@ -185,13 +189,14 @@ export function MetroWaitlistForm() {
             id="waitlist-custom-city"
             type="text"
             maxLength={80}
+            disabled={isSubmitting}
             value={customCity}
             onChange={(event) => {
               setCustomCity(event.target.value);
               setErrorMessage(null);
             }}
             placeholder="e.g., Sugar Land, TX"
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:bg-white focus:outline-none"
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
       ) : null}
@@ -206,13 +211,14 @@ export function MetroWaitlistForm() {
           inputMode="email"
           autoComplete="email"
           maxLength={120}
+          disabled={isSubmitting}
           value={contact}
           onChange={(event) => {
             setContact(event.target.value);
             setErrorMessage(null);
           }}
           placeholder="you@example.com or +1 (512) 555-0199"
-          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:bg-white focus:outline-none"
+          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
 
