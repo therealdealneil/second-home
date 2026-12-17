@@ -245,7 +245,6 @@ export function WebPreviewExplorer({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            aria-pressed={showCommunityPins}
             onClick={() => {
               const next = !showCommunityPins;
               setShowCommunityPins(next);
@@ -297,6 +296,7 @@ export function WebPreviewExplorer({
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
+              aria-pressed={activeSideTab === "clusters"}
               onClick={() => setActiveSideTab("clusters")}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeSideTab === "clusters"
@@ -308,6 +308,7 @@ export function WebPreviewExplorer({
             </button>
             <button
               type="button"
+              aria-pressed={activeSideTab === "spots"}
               onClick={() => {
                 setShowCommunityPins(true);
                 setActiveSideTab("spots");

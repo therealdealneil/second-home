@@ -821,6 +821,9 @@ export function createEdgeDbAdapter(
       });
 
       if (error) {
+        if (error.message.includes("account_not_active")) {
+          throw new Error("account_not_active");
+        }
         if (error.message.includes("residential_address_not_allowed")) {
           throw new Error("residential_address_not_allowed");
         }

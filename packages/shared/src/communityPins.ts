@@ -81,6 +81,9 @@ export const CommunityPinNotesSchema = z
     `Share a helpful tip (${COMMUNITY_PIN_NOTES_MIN}-${COMMUNITY_PIN_NOTES_MAX} characters).`,
   )
   .max(COMMUNITY_PIN_NOTES_MAX, `Keep spot tips under ${COMMUNITY_PIN_NOTES_MAX} characters.`)
+  .refine((text) => !text.includes("\u0000"), {
+    message: "Spot tips cannot contain null characters.",
+  })
   .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
     message: "Links (http, wa.me, t.me) are not allowed in community spot tips.",
   })
@@ -106,13 +109,15 @@ export const CreateCommunityPinPayloadSchema = z.object({
     .string()
     .trim()
     .min(COMMUNITY_PIN_NAME_MIN, `Spot name must be at least ${COMMUNITY_PIN_NAME_MIN} characters.`)
-    .max(COMMUNITY_PIN_NAME_MAX, `Spot name must be under ${COMMUNITY_PIN_NAME_MAX} characters.`),
+    .max(COMMUNITY_PIN_NAME_MAX, `Spot name must be under ${COMMUNITY_PIN_NAME_MAX} characters.`)
+    .refine((text) => !text.includes("\u0000"), "Spot name contains invalid characters."),
   category: CommunityPinCategorySchema,
   neighborhoodName: z
     .string()
     .trim()
     .min(COMMUNITY_PIN_NEIGHBORHOOD_MIN)
     .max(COMMUNITY_PIN_NEIGHBORHOOD_MAX)
+    .refine((text) => !text.includes("\u0000"), "Neighborhood contains invalid characters.")
     .optional(),
   addressLine: z
     .string()
@@ -121,6 +126,7 @@ export const CreateCommunityPinPayloadSchema = z.object({
       COMMUNITY_PIN_ADDRESS_MAX,
       `Address must be under ${COMMUNITY_PIN_ADDRESS_MAX} characters.`,
     )
+    .refine((text) => !text.includes("\u0000"), "Address contains invalid characters.")
     .optional(),
   notes: CommunityPinNotesSchema,
   lat: z.number().finite().min(-90).max(90),
