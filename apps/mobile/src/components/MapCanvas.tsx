@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
+  COMMUNITY_PIN_CATEGORY_META,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
   createCirclePolygonGeoJSON,
   haversineDistanceMeters,
+  type CommunityPin,
   type GujaratProjectedPin,
   type LatLng,
   type MapRegion,
@@ -65,6 +67,9 @@ export type MapCanvasProps = {
   gujaratPins?: readonly GujaratProjectedPin[];
   selectedHouseholdId?: string | null;
   onPressDiscoveryPin?: (householdId: string) => void;
+  communityPins?: readonly CommunityPin[];
+  selectedCommunityPinId?: string | null;
+  onPressCommunityPin?: (pinId: string) => void;
   interactiveDragAdjust?: boolean;
   onMapIdleCenterChange?: (center: LatLng) => void;
 };
@@ -96,6 +101,9 @@ export function MapCanvas({
   gujaratPins = [],
   selectedHouseholdId = null,
   onPressDiscoveryPin,
+  communityPins = [],
+  selectedCommunityPinId = null,
+  onPressCommunityPin,
   interactiveDragAdjust = false,
   onMapIdleCenterChange,
 }: MapCanvasProps) {
@@ -388,6 +396,30 @@ export function MapCanvas({
               ))}
             </ScrollView>
           ) : null}
+
+          {mapRegion === "san_antonio" && communityPins.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.fallbackPinsRow}
+            >
+              {communityPins.slice(0, 8).map((pin) => {
+                const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
+                return (
+                  <Pressable
+                    key={pin.id}
+                    style={styles.fallbackPinPill}
+                    onPress={() => onPressCommunityPin?.(pin.id)}
+                  >
+                    <View style={[styles.fallbackDiscoveryDot, { backgroundColor: meta.color }]} />
+                    <Text style={styles.fallbackPinText}>
+                      {pin.name} · {meta.shortLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
         </View>
       </View>
     );
@@ -611,6 +643,52 @@ export function MapCanvas({
           </MarkerView>
         );
       })}
+      {mapRegion === "san_antonio"
+        ? communityPins.map((pin) => {
+            const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
+            const isSelected = selectedCommunityPinId === pin.id;
+            return (
+              <MarkerView
+                key={`community-pin-${pin.id}`}
+                coordinate={[pin.lng, pin.lat]}
+                anchor={{ x: 0.5, y: 0.5 }}
+                allowOverlap
+              >
+                <Pressable
+                  accessibilityLabel={`${pin.name}, ${meta.label}`}
+                  accessibilityRole="button"
+                  style={styles.communityPinContainer}
+                  onPress={() => {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    onPressCommunityPin?.(pin.id);
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.communityPinBadge,
+                      { backgroundColor: meta.color },
+                      isSelected && styles.communityPinBadgeSelected,
+                    ]}
+                  >
+                    <Ionicons
+                      name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
+                      size={14}
+                      color="#FFFFFF"
+                    />
+                  </View>
+                  <View style={[styles.pinLabelPill, isSelected && styles.pinLabelPillSelected]}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}
+                    >
+                      {pin.name.slice(0, 16)}
+                    </Text>
+                  </View>
+                </Pressable>
+              </MarkerView>
+            );
+          })
+        : null}
     </MapView>
   );
 }
@@ -923,5 +1001,28 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
     color: "#334155",
+  },
+  communityPinContainer: {
+    alignItems: "center",
+    gap: 2,
+  },
+  communityPinBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  communityPinBadgeSelected: {
+    borderColor: "#0F172A",
+    borderWidth: 2.5,
+    transform: [{ scale: 1.1 }],
   },
 });

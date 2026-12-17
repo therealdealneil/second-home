@@ -1,0 +1,108 @@
+import type { CommunityPin } from "@second-home/shared";
+
+/**
+ * Static San Antonio "Taste of Home" preview spots used ONLY when
+ * NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are unset.
+ */
+export const SAMPLE_COMMUNITY_PINS: readonly CommunityPin[] = [
+  {
+    id: "20000000-0000-4000-8000-000000000001",
+    name: "Wurzbach Indian Grocery & Farsan",
+    category: "grocery",
+    neighborhoodName: "Medical Center",
+    addressLine: "8420 Wurzbach Rd, San Antonio, TX",
+    notes:
+      "Fresh methi, valor, frozen undhiyu, and weekend khaman-dhokla trays near Medical Center.",
+    lat: 29.5142,
+    lng: -98.5731,
+    endorsementCount: 19,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000002",
+    name: "BAPS Shri Swaminarayan Mandir San Antonio",
+    category: "temple",
+    neighborhoodName: "Northeast Corridor",
+    addressLine: "12800 Nacogdoches Rd, San Antonio, TX",
+    notes: "Warm Gujarati community gathering, weekly sabha, and festive Annakut celebrations.",
+    lat: 29.5582,
+    lng: -98.4048,
+    endorsementCount: 28,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000003",
+    name: "Hindu Temple of San Antonio",
+    category: "temple",
+    neighborhoodName: "Helotes / NW Corridor",
+    addressLine: "18511 Bandera Rd, Helotes, TX",
+    notes:
+      "Peaceful mandir in the northwest hills with Navratri aarti and weekend cultural classes.",
+    lat: 29.5754,
+    lng: -98.6865,
+    endorsementCount: 24,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000004",
+    name: "Stone Oak Navratri Garba Pavilion",
+    category: "garba_venue",
+    neighborhoodName: "Stone Oak",
+    addressLine: "19200 Stone Oak Pkwy, San Antonio, TX",
+    notes: "Family-friendly Navratri dandiya nights with live dhol and plenty of parking.",
+    lat: 29.6228,
+    lng: -98.4841,
+    endorsementCount: 16,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000005",
+    name: "Saffron & Masala Chai House",
+    category: "restaurant_sweets",
+    neighborhoodName: "Medical Center",
+    addressLine: "7210 Louis Pasteur Dr, San Antonio, TX",
+    notes: "Authentic masala chai, fafda-jalebi on Sunday mornings, and Jain-friendly thalis.",
+    lat: 29.5038,
+    lng: -98.5674,
+    endorsementCount: 15,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000006",
+    name: "Medical Center Family Physicians (Gujarati-Speaking)",
+    category: "doctor_clinic",
+    neighborhoodName: "Medical Center",
+    addressLine: "7940 Floyd Curl Dr, San Antonio, TX",
+    notes:
+      "Bilingual Gujarati/English primary care clinic very helpful for visiting parents and seniors.",
+    lat: 29.5105,
+    lng: -98.5782,
+    endorsementCount: 14,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000007",
+    name: "Gujarati Samaj of San Antonio Hub",
+    category: "cultural_org",
+    neighborhoodName: "Alamo Ranch",
+    addressLine: "11200 Alamo Ranch Pkwy, San Antonio, TX",
+    notes:
+      "Coordinates Diwali dinner, summer picnics, and newcomer welcome meetups across the city.",
+    lat: 29.4864,
+    lng: -98.7165,
+    endorsementCount: 21,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "20000000-0000-4000-8000-000000000008",
+    name: "Leon Valley Spice & Mithai Bazaar",
+    category: "grocery",
+    neighborhoodName: "Leon Valley",
+    addressLine: "6400 Bandera Rd, Leon Valley, TX",
+    notes: "Great spot for fresh surti papdi, Kesar mango boxes in season, and puja samagri.",
+    lat: 29.4946,
+    lng: -98.6134,
+    endorsementCount: 11,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+];

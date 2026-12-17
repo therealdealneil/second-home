@@ -1,4 +1,8 @@
-import { SAN_ANTONIO_DEFAULT_CENTER, SAN_ANTONIO_DEFAULT_ZOOM } from "@second-home/shared";
+import {
+  COMMUNITY_PIN_CATEGORY_META,
+  SAN_ANTONIO_DEFAULT_CENTER,
+  SAN_ANTONIO_DEFAULT_ZOOM,
+} from "@second-home/shared";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MapCanvasProps } from "./MapCanvas";
 
@@ -18,6 +22,8 @@ export function MapCanvas({
   discoveryPins = [],
   gujaratPins = [],
   onPressDiscoveryPin,
+  communityPins = [],
+  onPressCommunityPin,
 }: MapCanvasProps) {
   const displayFocus = syncCamera ?? cameraTarget;
 
@@ -101,6 +107,26 @@ export function MapCanvas({
               >
                 <Text style={styles.pinChipText}>
                   {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {mapRegion === "san_antonio" && communityPins.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.pinsRow}
+          >
+            {communityPins.slice(0, 6).map((pin) => (
+              <Pressable
+                key={pin.id}
+                style={styles.pinChip}
+                onPress={() => onPressCommunityPin?.(pin.id)}
+              >
+                <Text style={styles.pinChipText}>
+                  {pin.name} · {COMMUNITY_PIN_CATEGORY_META[pin.category].shortLabel}
                 </Text>
               </Pressable>
             ))}

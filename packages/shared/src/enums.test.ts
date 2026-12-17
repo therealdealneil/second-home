@@ -4,7 +4,13 @@ import {
   AGE_BRACKETS,
   AccountStatusSchema,
   AgeBracketSchema,
+  COMMUNITY_PIN_CATEGORIES,
+  COMMUNITY_PIN_REPORT_REASONS,
+  COMMUNITY_PIN_STATUSES,
   CONNECTION_STATUSES,
+  CommunityPinCategorySchema,
+  CommunityPinReportReasonSchema,
+  CommunityPinStatusSchema,
   ConnectionStatusSchema,
   DeleteAccountRequestSchema,
   DeleteAccountResponseSchema,
@@ -47,6 +53,14 @@ describe("schemas", () => {
     ["LifeStageSchema", LifeStageSchema, LIFE_STAGES, "unknown"],
     ["AccountStatusSchema", AccountStatusSchema, ACCOUNT_STATUSES, "banned"],
     ["ConnectionStatusSchema", ConnectionStatusSchema, CONNECTION_STATUSES, "ghosted"],
+    ["CommunityPinCategorySchema", CommunityPinCategorySchema, COMMUNITY_PIN_CATEGORIES, "park"],
+    ["CommunityPinStatusSchema", CommunityPinStatusSchema, COMMUNITY_PIN_STATUSES, "archived"],
+    [
+      "CommunityPinReportReasonSchema",
+      CommunityPinReportReasonSchema,
+      COMMUNITY_PIN_REPORT_REASONS,
+      "duplicate",
+    ],
   ])("%s accepts every valid value and rejects invalid ones", (_name, schema, values, bad) => {
     for (const v of values) expect(schema.safeParse(v).success).toBe(true);
     expect(schema.safeParse(bad).success).toBe(false);

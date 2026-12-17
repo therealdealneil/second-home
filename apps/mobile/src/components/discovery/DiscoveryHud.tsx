@@ -15,9 +15,13 @@ type DiscoveryTopControlsProps = {
   selectedOrigin: GujaratLocation | null;
   isGhostMode: boolean;
   incomingRequestsCount?: number;
+  showCommunityPins?: boolean;
+  communityPinsCount?: number;
   onToggleOriginMode: () => void;
   onOpenFilters: () => void;
   onToggleGhostMode: () => void;
+  onToggleCommunityPins?: () => void;
+  onAddCommunityPin?: () => void;
   onOpenRequests?: () => void;
   onOpenAccount: () => void;
 };
@@ -27,9 +31,13 @@ export function DiscoveryTopControls({
   selectedOrigin,
   isGhostMode,
   incomingRequestsCount = 0,
+  showCommunityPins = true,
+  communityPinsCount = 0,
   onToggleOriginMode,
   onOpenFilters,
   onToggleGhostMode,
+  onToggleCommunityPins,
+  onAddCommunityPin,
   onOpenRequests,
   onOpenAccount,
 }: DiscoveryTopControlsProps) {
@@ -92,6 +100,42 @@ export function DiscoveryTopControls({
           {isGhostMode ? "Ghost Mode On" : "Visible"}
         </Text>
       </Pressable>
+
+      {onToggleCommunityPins ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Toggle Taste of Home community spots"
+          style={[styles.filterPill, showCommunityPins && styles.filterPillActive]}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onToggleCommunityPins();
+          }}
+        >
+          <Ionicons
+            name="storefront-outline"
+            size={14}
+            color={showCommunityPins ? "#FFFFFF" : "#0F172A"}
+          />
+          <Text style={[styles.filterPillText, showCommunityPins && styles.filterPillTextActive]}>
+            Spots{communityPinsCount > 0 ? ` (${communityPinsCount})` : ""}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {showCommunityPins && onAddCommunityPin ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Pin a community spot"
+          style={styles.filterPill}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onAddCommunityPin();
+          }}
+        >
+          <Ionicons name="add-circle-outline" size={14} color="#0F766E" />
+          <Text style={styles.filterPillText}>Pin Spot</Text>
+        </Pressable>
+      ) : null}
 
       {onOpenRequests ? (
         <Pressable
