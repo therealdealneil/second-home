@@ -7,7 +7,7 @@ begin;
 do $$
 declare
   v_seed_user_id uuid := '10000000-0000-4000-8000-000000000001'::uuid;
-  v_second_user_id uuid := '10000000-0000-4000-8000-000000000002'::uuid;
+  v_second_user_id uuid := '10000000-0000-4000-8000-000000000003'::uuid;
 begin
   if not exists (select 1 from public.users where id = v_seed_user_id) then
     raise notice 'Seed user % not found; skipping san_antonio_community_pins seed.', v_seed_user_id;

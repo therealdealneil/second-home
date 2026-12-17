@@ -132,7 +132,7 @@ export function createCreateCommunityPinHandler(deps: CreateCommunityPinDeps) {
         name: parsed.data.name,
         category: parsed.data.category,
         neighborhoodName,
-        addressLine: parsed.data.addressLine ? parsed.data.addressLine : null,
+        addressLine: null,
         notes: parsed.data.notes,
         lat: parsed.data.lat,
         lng: parsed.data.lng,
