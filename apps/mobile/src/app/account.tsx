@@ -237,6 +237,24 @@ export default function AccountSheet() {
         </View>
       ) : null}
 
+      <View style={styles.shareCard}>
+        <Text style={styles.shareCardTitle}>Viral Hometown Card</Text>
+        <Text style={styles.shareCardBody}>
+          Share an aggregate neighborhood count card to WhatsApp Status or community groups.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.shareCardBtn}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            router.push("/hometown-card");
+          }}
+        >
+          <Ionicons name="share-social-outline" size={17} color="#0F766E" />
+          <Text style={styles.shareCardBtnText}>Share Your Hometown Card</Text>
+        </Pressable>
+      </View>
+
       <Pressable
         accessibilityRole="button"
         style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
@@ -417,6 +435,40 @@ const styles = StyleSheet.create({
   inviteNotice: {
     fontSize: 11,
     color: "#166534",
+  },
+  shareCard: {
+    backgroundColor: "#F0FDFA",
+    borderRadius: 16,
+    padding: 16,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+  },
+  shareCardTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#115E59",
+  },
+  shareCardBody: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#0F766E",
+  },
+  shareCardBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#CCFBF1",
+    borderRadius: 12,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: "#5EEAD4",
+  },
+  shareCardBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F766E",
   },
   errorBanner: {
     flexDirection: "row",
