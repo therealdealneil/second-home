@@ -17,6 +17,8 @@ export type JoinHouseholdDeps = {
   redis: UpstashRedisClient;
   attestation: AttestationDeps;
   nowMs?: () => number;
+  onHouseholdJoined?: (householdId: string) => Promise<void>;
+  scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
 
 export function createJoinHouseholdHandler(deps: JoinHouseholdDeps) {
@@ -141,7 +143,7 @@ export function createJoinHouseholdHandler(deps: JoinHouseholdDeps) {
         interests: parsed.data.interests,
         status: gate.accountStatus,
         whatsappAlertsOptIn: parsed.data.whatsappAlertsOptIn,
-        lastVerifiedAt: new Date(gate.nowMs).toISOString(),
+        lastVerifiedAt: gate.accountStatus === "active" ? new Date(gate.nowMs).toISOString() : null,
         lastGpsPoint: joinerPoint,
       });
     } catch (err) {
@@ -167,6 +169,13 @@ export function createJoinHouseholdHandler(deps: JoinHouseholdDeps) {
     }
 
     await recordLastGpsFix(deps.redis, authUser.id, joinerPoint, gate.nowMs).catch(() => undefined);
+
+    if (gate.accountStatus === "active" && deps.onHouseholdJoined) {
+      const task = Promise.resolve(deps.onHouseholdJoined(household.id)).catch(() => undefined);
+      if (deps.scheduleBackgroundTask) {
+        deps.scheduleBackgroundTask(task);
+      }
+    }
 
     const publicPoint = parsePostgisPoint(household.public_current_geog);
     return jsonResponse(

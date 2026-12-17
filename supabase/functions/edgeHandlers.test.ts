@@ -10,6 +10,7 @@ import { parseJsonBody } from "./_shared/http.ts";
 import { createUpstashRedisClient, type UpstashRedisClient } from "./_shared/redis.ts";
 import type { AuthUser, EdgeDbAdapter, HouseholdRow, UserProfileRow } from "./_shared/supabase.ts";
 import { canonicalizeAttestationPayload } from "./_shared/validation.ts";
+import { createActivateAccountHandler } from "./activate-account/handler.ts";
 import { createAuthChallengeHandler } from "./auth-challenge/handler.ts";
 import { createBlurredPreviewHandler } from "./blurred-preview/handler.ts";
 import { createCreateHouseholdHandler } from "./create-household/handler.ts";
@@ -19,7 +20,11 @@ import { createJoinHouseholdHandler } from "./join-household/handler.ts";
 import { createMapQueryHandler } from "./map-query/handler.ts";
 import { createNotifyConnectionEventHandler } from "./notify-connection-event/handler.ts";
 import { createDispatchMatchAlertsHandler } from "./dispatch-match-alerts/handler.ts";
-import { sendExpoPushMessages } from "./_shared/notifications.ts";
+import {
+  dispatchNewHouseholdMatchAlerts,
+  sendExpoPushMessages,
+  sweepPendingMatchAlerts,
+} from "./_shared/notifications.ts";
 import { createSendConnectionRequestHandler } from "./send-connection-request/handler.ts";
 import { createSendSmsOtpHandler } from "./send-sms-otp/handler.ts";
 import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
@@ -3158,5 +3163,517 @@ describe("notify-connection-event handler", () => {
     );
     expect(ok.status).toBe(202);
     expect(scheduledHouseholds).toEqual(["10000000-0000-4000-8000-000000000002"]);
+  });
+
+  it("dispatch-match-alerts supports sweep mode, resetCursor, and rejects invalid payloads", async () => {
+    const dispatched: Array<{ householdId: string; resetCursor?: boolean }> = [];
+    const sweptLimits: Array<number | undefined> = [];
+    const scheduledTasks: Promise<unknown>[] = [];
+
+    const handler = createDispatchMatchAlertsHandler({
+      expectedServiceRoleKey: "service-role-secret",
+      dispatch: async (householdId, options) => {
+        dispatched.push({ householdId, resetCursor: options?.resetCursor });
+      },
+      sweep: async (limit) => {
+        sweptLimits.push(limit);
+        return { sweptHouseholds: 2 };
+      },
+      scheduleBackgroundTask: (task) => {
+        scheduledTasks.push(task);
+      },
+    });
+
+    const invalid = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer service-role-secret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ householdId: "not-a-uuid" }),
+      }),
+    );
+    expect(invalid.status).toBe(400);
+
+    const sweepExplicit = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer service-role-secret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "sweep", limit: 15 }),
+      }),
+    );
+    expect(sweepExplicit.status).toBe(202);
+    expect(await sweepExplicit.json()).toEqual({ ok: true, scheduled: true, mode: "sweep" });
+
+    const sweepEmpty = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer service-role-secret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(sweepEmpty.status).toBe(202);
+
+    const resetDispatch = await handler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer service-role-secret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          householdId: "10000000-0000-4000-8000-000000000002",
+          resetCursor: true,
+        }),
+      }),
+    );
+    expect(resetDispatch.status).toBe(202);
+
+    await Promise.all(scheduledTasks);
+    expect(sweptLimits).toEqual([15, undefined]);
+    expect(dispatched).toEqual([
+      { householdId: "10000000-0000-4000-8000-000000000002", resetCursor: true },
+    ]);
+  });
+
+  it("join-household triggers onHouseholdJoined only when accountStatus is active", async () => {
+    const USER_A = "11111111-1111-4111-8111-111111111111";
+    const USER_B = "22222222-2222-4222-8222-222222222222";
+    const USER_C = "33333333-3333-4333-8333-333333333333";
+
+    const authUsers: Record<string, AuthUser> = {
+      "jwt-b": { id: USER_B, phone: "+12105550102" },
+      "jwt-c": { id: USER_C, phone: "+12105550103" },
+    };
+    const { db } = createInMemoryDb(authUsers);
+    const redis = createInMemoryRedis(1_700_000_000_000);
+
+    const hh = await db.createHouseholdWithAdmin({
+      displayLabel: "Patel Family",
+      lifeStage: "couple",
+      exactPoint: { lat: 29.703, lng: -98.1245 },
+      publicPoint: { lat: 29.713, lng: -98.1345 },
+      h3IndexRes7: "874896600ffffff",
+      neighborhoodName: "New Braunfels",
+      userId: USER_A,
+      firstName: "Aarav",
+      avatarUrl: null,
+      phoneE164: "+12105550101",
+      ageBracket: "30s",
+      hometownName: "Alkapuri, Vadodara, Gujarat",
+      hometownDistrict: "Vadodara",
+      hometownPoint: { lat: 22.3119, lng: 73.1723 },
+      interests: [],
+      status: "active",
+      whatsappAlertsOptIn: false,
+      lastVerifiedAt: "2026-11-28T10:00:00.000Z",
+    });
+
+    const triggeredHouseholds: string[] = [];
+    const scheduledTasks: Promise<unknown>[] = [];
+    const attestationDeps: AttestationDeps = {
+      redis: redis.client,
+      mode: "dev_bypass",
+    };
+
+    const joinHandler = createJoinHouseholdHandler({
+      db,
+      redis: redis.client,
+      attestation: attestationDeps,
+      nowMs: () => 1_700_000_060_000,
+      onHouseholdJoined: async (householdId) => {
+        triggeredHouseholds.push(householdId);
+      },
+      scheduleBackgroundTask: (task) => {
+        scheduledTasks.push(task);
+      },
+    });
+
+    const sendJoin = async (jwt: string, userId: string, body: Record<string, unknown>) => {
+      const nonce = `nonce_${Math.random().toString(16).slice(2)}`.padEnd(20, "0");
+      await redis.client.setEx(`auth_nonce:${userId}:${nonce}`, 60, "1");
+      const payloadHash = await sha256Hex(canonicalizeAttestationPayload(body));
+      return joinHandler(
+        new Request("https://edge.local/join-household", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${jwt}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attestation: { platform: "android", nonce, token: "tok", payloadHash },
+            ...body,
+          }),
+        }),
+      );
+    };
+
+    // High-precision GPS -> active -> triggers onHouseholdJoined
+    const activeRes = await sendJoin("jwt-b", USER_B, {
+      gps: { lat: 29.7031, lng: -98.1246, accuracyMeters: 15 },
+      inviteCode: hh.invite_code,
+      hometownLocationId: "surat-vesu",
+      firstName: "Diya",
+    });
+    expect(activeRes.status).toBe(201);
+    expect((await activeRes.json()).status).toBe("active");
+
+    // Low-precision GPS (<4 decimals) -> quarantined with null last_verified_at -> does NOT trigger onHouseholdJoined
+    const quarantinedRes = await sendJoin("jwt-c", USER_C, {
+      gps: { lat: 29.7, lng: -98.12, accuracyMeters: 15 },
+      inviteCode: hh.invite_code,
+      hometownLocationId: "surat-vesu",
+      firstName: "Kiran",
+    });
+    expect(quarantinedRes.status).toBe(201);
+    expect((await quarantinedRes.json()).status).toBe("quarantined");
+    expect((await db.getUserProfile(USER_C))?.last_verified_at).toBeNull();
+
+    await Promise.all(scheduledTasks);
+    expect(triggeredHouseholds).toEqual([hh.id]);
+  });
+
+  it("activate-account triggers onAccountActivated only when transitioning quarantined -> active", async () => {
+    const activatedHouseholds: string[] = [];
+    const scheduledTasks: Promise<unknown>[] = [];
+    let existingStatus = "quarantined";
+    let existingLastVerifiedAt: string | null = null;
+
+    const handler = createActivateAccountHandler({
+      getAuthUser: async () => ({
+        id: "11111111-1111-4111-8111-111111111111",
+        phone: "12105550199",
+        phoneConfirmedAt: "2026-12-15T20:00:00.000Z",
+      }),
+      getExistingUser: async () => ({
+        id: "11111111-1111-4111-8111-111111111111",
+        status: existingStatus,
+        lastVerifiedAt: existingLastVerifiedAt,
+      }),
+      activateQuarantinedUser: async () => ({
+        status: "active",
+        householdId: "10000000-0000-4000-8000-000000000002",
+      }),
+      onAccountActivated: async (householdId) => {
+        activatedHouseholds.push(householdId);
+      },
+      scheduleBackgroundTask: (task) => {
+        scheduledTasks.push(task);
+      },
+    });
+
+    const req = () =>
+      new Request("https://edge.local/activate-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      });
+
+    // Newly onboarded quarantined user -> activates & triggers match alerts
+    const res1 = await handler(req());
+    expect(res1.status).toBe(200);
+    expect(await res1.json()).toEqual({ status: "active", phoneVerified: true });
+
+    // Already active -> returns active without re-triggering
+    existingStatus = "active";
+    existingLastVerifiedAt = "2026-12-15T20:00:00.000Z";
+    const res2 = await handler(req());
+    expect(res2.status).toBe(200);
+    expect(await res2.json()).toEqual({ status: "active", phoneVerified: true });
+
+    // Moderation-quarantined user (lastVerifiedAt !== null) -> 403
+    existingStatus = "quarantined";
+    existingLastVerifiedAt = "2026-12-10T20:00:00.000Z";
+    const res3 = await handler(req());
+    expect(res3.status).toBe(403);
+
+    await Promise.all(scheduledTasks);
+    expect(activatedHouseholds).toEqual(["10000000-0000-4000-8000-000000000002"]);
+  });
+
+  it("activate-account handles concurrent activation race idempotently", async () => {
+    let lookups = 0;
+    const activatedHouseholds: string[] = [];
+    const handler = createActivateAccountHandler({
+      getAuthUser: async () => ({
+        id: "11111111-1111-4111-8111-111111111111",
+        phone: "+12105550199",
+        phoneConfirmedAt: "2026-12-15T20:00:00.000Z",
+      }),
+      getExistingUser: async () => {
+        lookups += 1;
+        return {
+          id: "11111111-1111-4111-8111-111111111111",
+          status: lookups === 1 ? "quarantined" : "active",
+          lastVerifiedAt: lookups === 1 ? null : "2026-12-15T20:00:00.000Z",
+        };
+      },
+      activateQuarantinedUser: async () => null,
+      onAccountActivated: async (householdId) => {
+        activatedHouseholds.push(householdId);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/activate-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "active", phoneVerified: true });
+    expect(activatedHouseholds).toEqual([]);
+
+    // Recheck sees suspended -> returns 403
+    let suspLookups = 0;
+    const suspHandler = createActivateAccountHandler({
+      getAuthUser: async () => ({
+        id: "11111111-1111-4111-8111-111111111111",
+        phone: "+12105550199",
+        phoneConfirmedAt: "2026-12-15T20:00:00.000Z",
+      }),
+      getExistingUser: async () => {
+        suspLookups += 1;
+        return {
+          id: "11111111-1111-4111-8111-111111111111",
+          status: suspLookups === 1 ? "quarantined" : "suspended",
+          lastVerifiedAt: null,
+        };
+      },
+      activateQuarantinedUser: async () => null,
+    });
+    const suspRes = await suspHandler(
+      new Request("https://edge.local/activate-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(suspRes.status).toBe(403);
+  });
+
+  it("dispatchNewHouseholdMatchAlerts requests rescan when lock is busy and skips exhausted retry channels", async () => {
+    const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const upserts: Array<{ channel: string; status: string }> = [];
+    let pushCalls = 0;
+    let waCalls = 0;
+
+    // 1. Busy lock with resetCursor: true -> calls request_match_alert_rescan (using Postgrest-like thenable without .catch)
+    const busyAdminClient = {
+      rpc: (fn: string, args: Record<string, unknown>) => {
+        rpcCalls.push({ fn, args });
+        const result =
+          fn === "claim_match_alert_dispatch"
+            ? { data: false, error: null }
+            : { data: null, error: null };
+        return {
+          then<TResult1 = typeof result, TResult2 = never>(
+            onfulfilled?: ((value: typeof result) => TResult1 | PromiseLike<TResult1>) | null,
+            onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+          ) {
+            return Promise.resolve(result).then(onfulfilled, onrejected);
+          },
+        };
+      },
+    };
+    await dispatchNewHouseholdMatchAlerts("hh-busy", {
+      resetCursor: true,
+      adminClient: busyAdminClient,
+    });
+    expect(rpcCalls.map((c) => c.fn)).toEqual([
+      "claim_match_alert_dispatch",
+      "request_match_alert_rescan",
+    ]);
+
+    // 2. Per-channel retry cap: push exhausted (attempt_count=5), whatsapp eligible (attempt_count=1)
+    const retryAdminClient = {
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        if (fn === "claim_match_alert_dispatch") {
+          return { data: true, error: null };
+        }
+        if (fn === "find_whatsapp_match_alert_recipients") {
+          if (args.p_retry_failed === true) {
+            return {
+              data: [
+                {
+                  user_id: "user-1",
+                  first_name: "Asha",
+                  phone_e164: "+12105550111",
+                  whatsapp_alerts_opt_in: true,
+                  hometown_district: "Vadodara",
+                  neighborhood_name: "Stone Oak",
+                },
+              ],
+              error: null,
+            };
+          }
+          return { data: [], error: null };
+        }
+        return { data: null, error: null };
+      },
+      from: (table: string) => {
+        if (table === "match_alert_dispatch_state") {
+          const chain = {
+            select: () => chain,
+            eq: () => chain,
+            maybeSingle: async () => ({
+              data: {
+                last_cursor_user_id: null,
+                primary_completed_at: "2026-12-15T20:00:00.000Z",
+                rescan_requested: false,
+              },
+              error: null,
+            }),
+            upsert: async () => ({ error: null }),
+          };
+          return chain;
+        }
+        if (table === "device_push_tokens") {
+          const chain = {
+            select: () => chain,
+            in: async () => ({
+              data: [
+                {
+                  user_id: "user-1",
+                  expo_push_token: "ExponentPushToken[u1]",
+                  updated_at: "2026-12-15T20:00:00.000Z",
+                },
+              ],
+              error: null,
+            }),
+          };
+          return chain;
+        }
+        if (table === "match_alert_deliveries") {
+          const chain = {
+            select: () => chain,
+            eq: () => chain,
+            in: async () => ({
+              data: [
+                {
+                  recipient_user_id: "user-1",
+                  channel: "push",
+                  status: "failed",
+                  attempt_count: 5,
+                  created_at: "2026-12-15T19:00:00.000Z",
+                },
+                {
+                  recipient_user_id: "user-1",
+                  channel: "whatsapp",
+                  status: "failed",
+                  attempt_count: 1,
+                  created_at: "2026-12-15T19:00:00.000Z",
+                },
+              ],
+              error: null,
+            }),
+            upsert: async (row: { channel: string; status: string }) => {
+              upserts.push({ channel: row.channel, status: row.status });
+              return { error: null };
+            },
+          };
+          return chain;
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+
+    await dispatchNewHouseholdMatchAlerts("hh-retry", {
+      adminClient: retryAdminClient,
+      nowMs: () => Date.parse("2026-12-15T20:00:00.000Z"),
+      expoToken: "expo-tok",
+      waAccessToken: "wa-tok",
+      waPhoneNumberId: "wa-phone-id",
+      sendPush: async () => {
+        pushCalls += 1;
+        return { ok: true, acceptedTicketIds: ["t1"], invalidTokens: [] };
+      },
+      sendWhatsapp: async () => {
+        waCalls += 1;
+        return true;
+      },
+    });
+
+    expect(pushCalls).toBe(0);
+    expect(waCalls).toBe(1);
+    expect(upserts).toEqual([{ channel: "whatsapp", status: "sent" }]);
+  });
+
+  it("dispatchNewHouseholdMatchAlerts restarts primary scan when rescan_requested is true", async () => {
+    const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const primaryAfterIds: Array<string | null> = [];
+
+    const rescanClient = {
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        rpcCalls.push({ fn, args });
+        if (fn === "claim_match_alert_dispatch") {
+          return { data: true, error: null };
+        }
+        if (fn === "find_whatsapp_match_alert_recipients") {
+          if (args.p_retry_failed === false) {
+            primaryAfterIds.push((args.p_after_user_id as string | null) ?? null);
+          }
+          return { data: [], error: null };
+        }
+        return { data: null, error: null };
+      },
+      from: (table: string) => {
+        if (table === "match_alert_dispatch_state") {
+          const chain = {
+            select: () => chain,
+            eq: () => chain,
+            maybeSingle: async () => ({
+              data: {
+                last_cursor_user_id: "user-99",
+                primary_completed_at: "2026-12-15T20:00:00.000Z",
+                rescan_requested: true,
+              },
+              error: null,
+            }),
+            upsert: async () => ({ error: null }),
+          };
+          return chain;
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+
+    await dispatchNewHouseholdMatchAlerts("hh-rescan", {
+      adminClient: rescanClient,
+    });
+
+    expect(rpcCalls.map((c) => c.fn)).toContain("reset_match_alert_dispatch_cursor");
+    expect(primaryAfterIds).toEqual([null]);
+  });
+
+  it("sweepPendingMatchAlerts shares deadlineAtMs across households and stops when budget expires", async () => {
+    let clockMs = 1_700_000_000_000;
+    const dispatched: Array<{ householdId: string; deadlineAtMs?: number }> = [];
+
+    const result = await sweepPendingMatchAlerts(10, {
+      nowMs: () => clockMs,
+      adminClient: {
+        rpc: async (fn: string) => {
+          expect(fn).toBe("find_pending_match_alert_households");
+          return {
+            data: [{ household_id: "hh-1" }, { household_id: "hh-2" }, { household_id: "hh-3" }],
+            error: null,
+          };
+        },
+      },
+      dispatchHousehold: async (householdId, opts) => {
+        dispatched.push({ householdId, deadlineAtMs: opts.deadlineAtMs });
+        // Simulate hh-1 taking 10s and hh-2 taking 16s (exceeding 25s shared budget)
+        clockMs += householdId === "hh-1" ? 10_000 : 16_000;
+      },
+    });
+
+    expect(result).toEqual({ sweptHouseholds: 2 });
+    expect(dispatched).toEqual([
+      { householdId: "hh-1", deadlineAtMs: 1_700_000_025_000 },
+      { householdId: "hh-2", deadlineAtMs: 1_700_000_025_000 },
+    ]);
   });
 });

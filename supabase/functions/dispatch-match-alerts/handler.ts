@@ -2,13 +2,26 @@ import { z } from "zod";
 import { constantTimeEqualStrings } from "../_shared/attestation.ts";
 import { errorResponse, extractBearerToken, jsonResponse, parseJsonBody } from "../_shared/http.ts";
 
-const DispatchMatchAlertsSchema = z.object({
-  householdId: z.string().uuid(),
-});
+const DispatchSingleHouseholdSchema = z
+  .object({
+    householdId: z.string().uuid(),
+    resetCursor: z.boolean().optional(),
+  })
+  .strict();
+
+const DispatchSweepSchema = z
+  .object({
+    mode: z.literal("sweep").optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .strict();
+
+const DispatchMatchAlertsSchema = z.union([DispatchSingleHouseholdSchema, DispatchSweepSchema]);
 
 export type DispatchMatchAlertsDeps = {
   expectedServiceRoleKey: string;
-  dispatch: (householdId: string) => Promise<void>;
+  dispatch: (householdId: string, options?: { resetCursor?: boolean }) => Promise<void>;
+  sweep?: (limit?: number) => Promise<unknown>;
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
 
@@ -33,11 +46,26 @@ export function createDispatchMatchAlertsHandler(deps: DispatchMatchAlertsDeps) 
       return errorResponse(400, "invalid_request", "Invalid match alert dispatch payload.");
     }
 
-    const task = Promise.resolve(deps.dispatch(parsed.data.householdId)).catch(() => undefined);
-    if (deps.scheduleBackgroundTask) {
-      deps.scheduleBackgroundTask(task);
+    if ("householdId" in parsed.data) {
+      const task = Promise.resolve(
+        deps.dispatch(parsed.data.householdId, { resetCursor: parsed.data.resetCursor }),
+      ).catch(() => undefined);
+      if (deps.scheduleBackgroundTask) {
+        deps.scheduleBackgroundTask(task);
+      }
+
+      return jsonResponse({ ok: true, scheduled: true, mode: "household" }, 202);
     }
 
-    return jsonResponse({ ok: true, scheduled: true }, 202);
+    if (!deps.sweep) {
+      return errorResponse(501, "not_implemented", "Match alert sweeper is not configured.");
+    }
+
+    const sweepTask = Promise.resolve(deps.sweep(parsed.data.limit)).catch(() => undefined);
+    if (deps.scheduleBackgroundTask) {
+      deps.scheduleBackgroundTask(sweepTask);
+    }
+
+    return jsonResponse({ ok: true, scheduled: true, mode: "sweep" }, 202);
   };
 }
