@@ -23,18 +23,12 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { getMapboxPublicToken } from "@/lib/mapbox";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 type SpotLocationState = {
   coords: LatLng;
   source: "gps" | "address";
   label: string;
-};
-
-type MapboxGeocodeFeature = {
-  place_name?: string;
-  center?: [number, number];
 };
 
 export default function AddCommunityPinSheet() {
@@ -89,6 +83,7 @@ export default function AddCommunityPinSheet() {
         setErrorMessage("Your current GPS location is outside Greater San Antonio.");
         return;
       }
+      setAddressLine("");
       setSpotLocation({
         coords: nextCoords,
         source: "gps",
@@ -108,61 +103,33 @@ export default function AddCommunityPinSheet() {
 
   async function handleLookupAddress() {
     const trimmedAddress = addressLine.trim();
-    const trimmedName = name.trim();
-    const queryText = trimmedAddress || trimmedName;
-    if (!queryText || isLocating) {
-      setErrorMessage("Enter a street address or spot name first to look up its location.");
-      return;
-    }
-    const token = getMapboxPublicToken();
-    if (!token) {
-      setErrorMessage("Address lookup is unavailable; use Current GPS at the venue instead.");
+    if (!trimmedAddress || isLocating) {
+      setErrorMessage("Enter a San Antonio street address first to look up its location.");
       return;
     }
 
     const reqId = ++locationReqIdRef.current;
-    const usedNameFallback = trimmedAddress.length === 0;
     setSpotLocation(null);
     setErrorMessage(null);
     setLocationFeedback(null);
     setIsLocating(true);
     try {
-      const url = new URL(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(queryText)}.json`,
-      );
-      url.searchParams.set("access_token", token);
-      url.searchParams.set("limit", "1");
-      url.searchParams.set("country", "us");
-      url.searchParams.set("bbox", "-98.9,29.15,-98.0,29.9");
-      url.searchParams.set("proximity", "-98.4936,29.4241");
-
-      const res = await fetch(url.toString());
+      const results = await Location.geocodeAsync(`${trimmedAddress}, San Antonio, TX`);
       if (reqId !== locationReqIdRef.current) return;
-      if (!res.ok) {
-        throw new Error("Address lookup failed.");
-      }
-      const body = (await res.json()) as { features?: MapboxGeocodeFeature[] };
-      if (reqId !== locationReqIdRef.current) return;
-      const top = body.features?.[0];
-      const center = top?.center;
-      if (!top || !center || center.length < 2) {
+      const top = results[0];
+      if (!top) {
         setErrorMessage("No matching San Antonio address found. Try a fuller street address.");
         return;
       }
-      const nextCoords = { lat: center[1], lng: center[0] };
+      const nextCoords = { lat: top.latitude, lng: top.longitude };
       if (!isPointInGreaterSanAntonio(nextCoords)) {
         setErrorMessage("That address is outside Greater San Antonio.");
         return;
       }
-      if (top.place_name && usedNameFallback) {
-        setAddressLine(top.place_name.split(",").slice(0, 2).join(",").trim().slice(0, 120));
-      }
-      const matchedLabel =
-        top.place_name ?? `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`;
       setSpotLocation({
         coords: nextCoords,
         source: "address",
-        label: usedNameFallback && trimmedName ? `${trimmedName} — ${matchedLabel}` : matchedLabel,
+        label: `${trimmedAddress} (${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)})`,
       });
       setLocationFeedback("Spot coordinates matched from San Antonio address.");
     } catch {
