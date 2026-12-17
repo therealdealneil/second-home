@@ -75,6 +75,7 @@ export async function fetchWebCommunityPins(
     const response = await fetchImpl(endpoint.toString(), {
       method: "GET",
       headers,
+      signal: AbortSignal.timeout(5000),
       next: { revalidate: 60 },
     });
 

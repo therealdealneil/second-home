@@ -13,7 +13,7 @@ import {
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
-import { useMemo, useState, type ComponentProps } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -53,6 +53,7 @@ export default function AddCommunityPinSheet() {
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const locationReqIdRef = useRef(0);
 
   const notesValidation = useMemo(() => {
     if (!notes.trim()) return null;
@@ -63,11 +64,14 @@ export default function AddCommunityPinSheet() {
 
   async function handleCaptureSpotGps() {
     if (isLocating) return;
+    const reqId = ++locationReqIdRef.current;
+    setSpotLocation(null);
     setErrorMessage(null);
     setLocationFeedback(null);
     setIsLocating(true);
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
+      if (reqId !== locationReqIdRef.current) return;
       if (perm.status !== "granted") {
         setErrorMessage("Location permission is required to capture your current spot.");
         return;
@@ -75,6 +79,7 @@ export default function AddCommunityPinSheet() {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      if (reqId !== locationReqIdRef.current) return;
       if (pos.mocked) {
         setErrorMessage("Mock GPS locations cannot be used to pin community spots.");
         return;
@@ -91,14 +96,20 @@ export default function AddCommunityPinSheet() {
       });
       setLocationFeedback("Spot coordinates captured from your current GPS.");
     } catch {
-      setErrorMessage("Unable to read your current GPS location.");
+      if (reqId === locationReqIdRef.current) {
+        setErrorMessage("Unable to read your current GPS location.");
+      }
     } finally {
-      setIsLocating(false);
+      if (reqId === locationReqIdRef.current) {
+        setIsLocating(false);
+      }
     }
   }
 
   async function handleLookupAddress() {
-    const queryText = addressLine.trim() || name.trim();
+    const trimmedAddress = addressLine.trim();
+    const trimmedName = name.trim();
+    const queryText = trimmedAddress || trimmedName;
     if (!queryText || isLocating) {
       setErrorMessage("Enter a street address or spot name first to look up its location.");
       return;
@@ -109,6 +120,9 @@ export default function AddCommunityPinSheet() {
       return;
     }
 
+    const reqId = ++locationReqIdRef.current;
+    const usedNameFallback = trimmedAddress.length === 0;
+    setSpotLocation(null);
     setErrorMessage(null);
     setLocationFeedback(null);
     setIsLocating(true);
@@ -123,13 +137,15 @@ export default function AddCommunityPinSheet() {
       url.searchParams.set("proximity", "-98.4936,29.4241");
 
       const res = await fetch(url.toString());
+      if (reqId !== locationReqIdRef.current) return;
       if (!res.ok) {
         throw new Error("Address lookup failed.");
       }
       const body = (await res.json()) as { features?: MapboxGeocodeFeature[] };
+      if (reqId !== locationReqIdRef.current) return;
       const top = body.features?.[0];
       const center = top?.center;
-      if (!center || center.length < 2) {
+      if (!top || !center || center.length < 2) {
         setErrorMessage("No matching San Antonio address found. Try a fuller street address.");
         return;
       }
@@ -138,24 +154,30 @@ export default function AddCommunityPinSheet() {
         setErrorMessage("That address is outside Greater San Antonio.");
         return;
       }
-      if (top.place_name && !addressLine.trim()) {
+      if (top.place_name && usedNameFallback) {
         setAddressLine(top.place_name.split(",").slice(0, 2).join(",").trim().slice(0, 120));
       }
+      const matchedLabel =
+        top.place_name ?? `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`;
       setSpotLocation({
         coords: nextCoords,
         source: "address",
-        label: top.place_name ?? `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`,
+        label: usedNameFallback && trimmedName ? `${trimmedName} — ${matchedLabel}` : matchedLabel,
       });
       setLocationFeedback("Spot coordinates matched from San Antonio address.");
     } catch {
-      setErrorMessage("Unable to look up that address right now. Try Current GPS at the venue.");
+      if (reqId === locationReqIdRef.current) {
+        setErrorMessage("Unable to look up that address right now. Try Current GPS at the venue.");
+      }
     } finally {
-      setIsLocating(false);
+      if (reqId === locationReqIdRef.current) {
+        setIsLocating(false);
+      }
     }
   }
 
   async function handleSubmit() {
-    if (!isActiveAccount || isSubmitting) return;
+    if (!isActiveAccount || isSubmitting || isLocating) return;
     setErrorMessage(null);
 
     if (!spotLocation) {
@@ -298,11 +320,11 @@ export default function AddCommunityPinSheet() {
           maxLength={120}
           value={addressLine}
           onChangeText={(next) => {
+            locationReqIdRef.current += 1;
+            setIsLocating(false);
             setAddressLine(next);
-            if (spotLocation?.source === "address") {
-              setSpotLocation(null);
-              setLocationFeedback(null);
-            }
+            setSpotLocation(null);
+            setLocationFeedback(null);
           }}
         />
         <View style={styles.locationActionsRow}>
@@ -366,10 +388,11 @@ export default function AddCommunityPinSheet() {
       <Pressable
         style={[
           styles.submitBtn,
-          (!isActiveAccount || isSubmitting || !spotLocation) && styles.submitBtnDisabled,
+          (!isActiveAccount || isSubmitting || isLocating || !spotLocation) &&
+            styles.submitBtnDisabled,
         ]}
         onPress={() => void handleSubmit()}
-        disabled={!isActiveAccount || isSubmitting || !spotLocation}
+        disabled={!isActiveAccount || isSubmitting || isLocating || !spotLocation}
       >
         {isSubmitting ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
