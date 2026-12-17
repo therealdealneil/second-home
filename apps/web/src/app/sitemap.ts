@@ -7,5 +7,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "daily",
       priority: 1,
     },
+    {
+      url: "https://getsecondhome.com/waitlist",
+      changeFrequency: "monthly",
+      priority: 0.6,
+    },
   ];
 }
