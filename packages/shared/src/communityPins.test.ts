@@ -25,6 +25,7 @@ describe("communityPins shared module", () => {
     expect(validateCommunityPinNotes("Visit https://spam.example for deals!").ok).toBe(false);
     expect(validateCommunityPinNotes("Message us on wa.me/12105550199 today").ok).toBe(false);
     expect(validateCommunityPinNotes("Call 210-555-0199 for catering orders").ok).toBe(false);
+    expect(validateCommunityPinNotes("Call (210)\n555-0199 for catering.").ok).toBe(false);
     expect(
       validateCommunityPinNotes("Fresh undhiyu every Saturday morning near Medical Center!").ok,
     ).toBe(true);

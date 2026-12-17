@@ -401,6 +401,12 @@ export default function MapHomeScreen() {
     [pathname],
   );
 
+  const selectedCommunityPinId = useMemo(
+    () =>
+      pathname.startsWith("/community-pin/") ? pathname.slice("/community-pin/".length) : null,
+    [pathname],
+  );
+
   const handlePressDiscoveryPin = useCallback(
     (householdId: string) => {
       const target = { pathname: "/household/[id]" as const, params: { id: householdId } };
@@ -448,6 +454,7 @@ export default function MapHomeScreen() {
         communityPins={
           state.phase === "discovery" && !isGujaratView && showCommunityPins ? communityPins : []
         }
+        selectedCommunityPinId={selectedCommunityPinId}
         onPressCommunityPin={handlePressCommunityPin}
         interactiveDragAdjust={
           state.phase === "confirm_neighborhood" && location.status === "snapped"

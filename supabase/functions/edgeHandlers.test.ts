@@ -3358,6 +3358,37 @@ describe("F-16 community pins edge handlers", () => {
       }),
     );
     expect(dupRes.status).toBe(409);
+
+    // 6. Residential address check -> 422
+    const resRedis = createInMemoryRedis();
+    const resHandler = createCreateCommunityPinHandler({
+      db: {
+        ...db,
+        async createCommunityPin() {
+          throw new Error("residential_address_not_allowed");
+        },
+      },
+      redis: resRedis.client,
+      attestation: { redis: resRedis.client, mode: "dev_bypass" },
+    });
+    const resNonce = "pin_nonce_res_12345678";
+    await resRedis.client.setEx(`auth_nonce:${USER_A}:${resNonce}`, 60, "1");
+    const resBlock = await resHandler(
+      new Request("https://edge.local/create-community-pin", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...payload,
+          attestation: {
+            platform: "ios",
+            nonce: resNonce,
+            token: `client-attested:${resNonce}`,
+            payloadHash: hash1,
+          },
+        }),
+      }),
+    );
+    expect(resBlock.status).toBe(422);
   });
 
   it("web-community-pins filters by category, rejects invalid category, and enforces 10/min IP rate limit", async () => {

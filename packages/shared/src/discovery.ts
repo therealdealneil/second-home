@@ -57,7 +57,7 @@ export function hasBlockedPhoneNumber(text: string): boolean {
     /(^|[^0-9])(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}(?=$|[^0-9])/g,
     "$1 ",
   );
-  return /[0-9]{10,}/.test(withoutIsoDates.replace(/[+(). \t\u00A0-]/g, ""));
+  return /[0-9]{10,}/.test(withoutIsoDates.replace(/[+(). \t\r\n\u00A0-]/g, ""));
 }
 
 export const IcebreakerSchema = z
