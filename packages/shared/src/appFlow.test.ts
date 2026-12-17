@@ -517,4 +517,43 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
     // RESET_FLOW resets to san_antonio
     expect(appFlowReducer(explicitGujarat, { type: "RESET_FLOW" }).mapRegion).toBe("san_antonio");
   });
+
+  it("supports live-accepted VOUCH_MEMBER and SYNC_VOUCHED_USERS", () => {
+    const discoveryState: AppFlowState = {
+      ...INITIAL_APP_FLOW_STATE,
+      phase: "discovery",
+      confirmedNeighborhood: MEDICAL_CENTER,
+      selectedOrigin: AHMEDABAD,
+      isAuthenticated: true,
+      hasCompletedPersonalization: true,
+    };
+
+    // Without isLiveAccepted and without local accepted connection, VOUCH_MEMBER is ignored
+    expect(
+      appFlowReducer(discoveryState, { type: "VOUCH_MEMBER", userId: "u-live-1" }).vouchedUserIds,
+    ).toEqual([]);
+
+    // With isLiveAccepted: true, VOUCH_MEMBER records the vouch
+    const vouchedState = appFlowReducer(discoveryState, {
+      type: "VOUCH_MEMBER",
+      userId: "u-live-1",
+      isLiveAccepted: true,
+    });
+    expect(vouchedState.vouchedUserIds).toEqual(["u-live-1"]);
+
+    // SYNC_VOUCHED_USERS deduplicates and replaces with server state
+    const syncedState = appFlowReducer(vouchedState, {
+      type: "SYNC_VOUCHED_USERS",
+      userIds: ["u-live-1", "u-live-2", "u-live-1"],
+    });
+    expect(syncedState.vouchedUserIds).toEqual(["u-live-1", "u-live-2"]);
+
+    // Unauthenticated SYNC_VOUCHED_USERS is ignored
+    expect(
+      appFlowReducer(INITIAL_APP_FLOW_STATE, {
+        type: "SYNC_VOUCHED_USERS",
+        userIds: ["u-live-1"],
+      }).vouchedUserIds,
+    ).toEqual([]);
+  });
 });
