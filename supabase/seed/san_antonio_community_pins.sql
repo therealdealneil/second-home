@@ -7,6 +7,7 @@ begin;
 do $$
 declare
   v_seed_user_id uuid := '10000000-0000-4000-8000-000000000001'::uuid;
+  v_second_user_id uuid := '10000000-0000-4000-8000-000000000002'::uuid;
 begin
   if not exists (select 1 from public.users where id = v_seed_user_id) then
     raise notice 'Seed user % not found; skipping san_antonio_community_pins seed.', v_seed_user_id;
@@ -126,6 +127,20 @@ begin
     ('20000000-0000-4000-8000-000000000007'::uuid, v_seed_user_id),
     ('20000000-0000-4000-8000-000000000008'::uuid, v_seed_user_id)
   on conflict (pin_id, user_id) do nothing;
+
+  if exists (select 1 from public.users where id = v_second_user_id) then
+    insert into public.community_pin_endorsements (pin_id, user_id)
+    values
+      ('20000000-0000-4000-8000-000000000001'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000002'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000003'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000004'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000005'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000006'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000007'::uuid, v_second_user_id),
+      ('20000000-0000-4000-8000-000000000008'::uuid, v_second_user_id)
+    on conflict (pin_id, user_id) do nothing;
+  end if;
 end
 $$;
 

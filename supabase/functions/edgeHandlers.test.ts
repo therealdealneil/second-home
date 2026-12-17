@@ -3392,12 +3392,14 @@ describe("F-16 community pins edge handlers", () => {
   });
 
   it("web-community-pins filters by category, rejects invalid category, and enforces 10/min IP rate limit", async () => {
-    const redis = createInMemoryRedis();
+    const fixedNow = 1_700_000_000_000;
+    const redis = createInMemoryRedis(fixedNow);
     const { db } = createInMemoryDb(authUsers);
     const handler = createWebCommunityPinsHandler({
       db,
       redis: redis.client,
       trustedProxySecret: "proxy-secret",
+      nowMs: () => fixedNow,
     });
 
     const badRes = await handler(
