@@ -2,8 +2,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { buildHometownCardModel, type HometownCardFormat } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { Redirect, useRouter } from "expo-router";
-import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { HometownShareCard, type HometownShareCardRef } from "@/components/share/HometownShareCard";
 import { shareHometownCardImage, shareHometownCardText } from "@/lib/hometownCardShare";
 import { dismissOrReturnHome } from "@/lib/navigation";
@@ -11,7 +19,16 @@ import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function HometownCardSheet() {
   const router = useRouter();
-  const { state, isHydrated, authSession, liveHouseholds, myHousehold } = useAppFlow();
+  const {
+    state,
+    isHydrated,
+    authSession,
+    liveHouseholds,
+    myHousehold,
+    isLoadingDiscovery,
+    discoveryError,
+    refreshLiveDiscovery,
+  } = useAppFlow();
   const cardRef = useRef<HometownShareCardRef | null>(null);
   const [format, setFormat] = useState<HometownCardFormat>("group");
   const [busyAction, setBusyAction] = useState<"image" | "text" | null>(null);
@@ -43,6 +60,18 @@ export default function HometownCardSheet() {
     ],
   );
 
+  useEffect(() => {
+    if (errorMessage) {
+      AccessibilityInfo.announceForAccessibility(errorMessage);
+    }
+  }, [errorMessage]);
+
+  useEffect(() => {
+    if (statusNotice) {
+      AccessibilityInfo.announceForAccessibility(statusNotice);
+    }
+  }, [statusNotice]);
+
   if (!isHydrated) {
     return null;
   }
@@ -52,6 +81,8 @@ export default function HometownCardSheet() {
   }
 
   const isBusy = busyAction !== null;
+  const isDiscoveryPending = isLoadingDiscovery || Boolean(discoveryError);
+  const shareDisabled = isBusy || isDiscoveryPending;
 
   async function handleShareImage() {
     if (isBusy) return;
@@ -155,15 +186,38 @@ export default function HometownCardSheet() {
         <HometownShareCard ref={cardRef} model={model} format={format} />
       </View>
 
+      {isLoadingDiscovery ? (
+        <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
+          <ActivityIndicator size="small" color="#0F766E" />
+          <Text style={styles.noticeText}>
+            Updating household count for your current filters...
+          </Text>
+        </View>
+      ) : null}
+
+      {discoveryError ? (
+        <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{discoveryError}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading household count"
+            onPress={() => void refreshLiveDiscovery()}
+          >
+            <Text style={styles.retryLink}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {statusNotice ? (
-        <View style={styles.noticeBanner}>
+        <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
           <Ionicons name="checkmark-circle" size={16} color="#0F766E" />
           <Text style={styles.noticeText}>{statusNotice}</Text>
         </View>
       ) : null}
 
       {errorMessage ? (
-        <View style={styles.errorBanner}>
+        <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
           <Ionicons name="warning" size={16} color="#B91C1C" />
           <Text style={styles.errorText}>{errorMessage}</Text>
         </View>
@@ -171,8 +225,8 @@ export default function HometownCardSheet() {
 
       <Pressable
         accessibilityRole="button"
-        style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
-        disabled={isBusy}
+        style={[styles.primaryButton, shareDisabled && styles.buttonDisabled]}
+        disabled={shareDisabled}
         onPress={() => void handleShareImage()}
       >
         {busyAction === "image" ? (
@@ -185,8 +239,8 @@ export default function HometownCardSheet() {
 
       <Pressable
         accessibilityRole="button"
-        style={[styles.whatsappButton, isBusy && styles.buttonDisabled]}
-        disabled={isBusy}
+        style={[styles.whatsappButton, shareDisabled && styles.buttonDisabled]}
+        disabled={shareDisabled}
         onPress={() => void handleShareWhatsappText()}
       >
         {busyAction === "text" ? (
@@ -304,6 +358,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: "#B91C1C",
+  },
+  retryLink: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#991B1B",
+    textDecorationLine: "underline",
   },
   primaryButton: {
     flexDirection: "row",

@@ -1,7 +1,7 @@
 import type { HometownCardModel } from "@second-home/shared";
 import * as Sharing from "expo-sharing";
 import type { ComponentRef, RefObject } from "react";
-import { Platform, Share, type View } from "react-native";
+import { Linking, Platform, Share, type View } from "react-native";
 import { captureRef } from "react-native-view-shot";
 import { openWhatsappUrl } from "./whatsappHandoff";
 
@@ -71,6 +71,17 @@ export async function shareHometownCardImage(
   };
 }
 
+async function isWhatsappAppInstalled(): Promise<boolean> {
+  if (Platform.OS === "web") {
+    return false;
+  }
+  try {
+    return await Linking.canOpenURL("whatsapp://send");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Shares the pre-filled Hometown Card caption and origin deep link via WhatsApp
  * (`wa.me/?text=...`), falling back to the OS share sheet if WhatsApp is absent.
@@ -78,12 +89,14 @@ export async function shareHometownCardImage(
 export async function shareHometownCardText(
   model: HometownCardModel,
 ): Promise<ShareCardTextResult> {
-  const openedWhatsapp = await openWhatsappUrl(model.whatsappShareUrl);
-  if (openedWhatsapp) {
-    return {
-      status: "whatsapp",
-      message: "WhatsApp opened with your hometown card link.",
-    };
+  if (await isWhatsappAppInstalled()) {
+    const openedWhatsapp = await openWhatsappUrl(model.whatsappShareUrl);
+    if (openedWhatsapp) {
+      return {
+        status: "whatsapp",
+        message: "WhatsApp opened with your hometown card link.",
+      };
+    }
   }
 
   const result = await Share.share({
