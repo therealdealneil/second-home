@@ -821,6 +821,9 @@ export function createEdgeDbAdapter(
       });
 
       if (error) {
+        if (error.message.includes("residential_address_not_allowed")) {
+          throw new Error("residential_address_not_allowed");
+        }
         if (error.message.includes("duplicate_community_pin")) {
           throw new Error("duplicate_community_pin");
         }

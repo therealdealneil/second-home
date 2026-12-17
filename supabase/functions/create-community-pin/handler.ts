@@ -140,6 +140,15 @@ export function createCreateCommunityPinHandler(deps: CreateCommunityPinDeps) {
 
       return jsonResponse({ pin }, 201, rateHeaders);
     } catch (err) {
+      if (err instanceof Error && err.message === "residential_address_not_allowed") {
+        return errorResponse(
+          422,
+          "residential_address_not_allowed",
+          "Community spots must be public venues, not your home address.",
+          {},
+          rateHeaders,
+        );
+      }
       if (err instanceof Error && err.message === "duplicate_community_pin") {
         return errorResponse(
           409,

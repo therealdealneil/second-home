@@ -196,10 +196,16 @@ export default function CommunityPinDetailSheet() {
 
             {showReportPicker ? (
               <View style={styles.reportList}>
+                {isReporting ? (
+                  <View style={styles.reportingBanner}>
+                    <ActivityIndicator size="small" color="#0F766E" />
+                    <Text style={styles.reportingText}>Submitting report...</Text>
+                  </View>
+                ) : null}
                 {COMMUNITY_PIN_REPORT_REASON_OPTIONS.map((opt) => (
                   <Pressable
                     key={opt.code}
-                    style={styles.reportOption}
+                    style={[styles.reportOption, isReporting && styles.reportOptionDisabled]}
                     onPress={() => void handleReport(opt.code)}
                     disabled={isReporting}
                   >
@@ -407,6 +413,20 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
     paddingHorizontal: 14,
     paddingVertical: 11,
+  },
+  reportOptionDisabled: {
+    opacity: 0.5,
+  },
+  reportingBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+  },
+  reportingText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#0F766E",
   },
   reportOptionText: {
     fontSize: 13,

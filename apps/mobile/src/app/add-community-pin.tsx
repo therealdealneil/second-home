@@ -4,13 +4,14 @@ import {
   COMMUNITY_PIN_CATEGORY_META,
   COMMUNITY_PIN_NOTES_MAX,
   CreateCommunityPinPayloadSchema,
-  SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_NEIGHBORHOODS,
   isPointInGreaterSanAntonio,
   validateCommunityPinNotes,
   type CommunityPinCategory,
+  type LatLng,
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
+import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { useMemo, useState, type ComponentProps } from "react";
 import {
@@ -22,20 +23,33 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { getMapboxPublicToken } from "@/lib/mapbox";
 import { useAppFlow } from "@/state/AppFlowContext";
+
+type SpotLocationState = {
+  coords: LatLng;
+  source: "gps" | "address";
+  label: string;
+};
+
+type MapboxGeocodeFeature = {
+  place_name?: string;
+  center?: [number, number];
+};
 
 export default function AddCommunityPinSheet() {
   const router = useRouter();
   const { state, accountStatus, addCommunityPin } = useAppFlow();
 
-  const defaultCoords = state.confirmedNeighborhood?.fuzzedCenter ?? SAN_ANTONIO_DEFAULT_CENTER;
-  const defaultNeighborhood = state.confirmedNeighborhood?.label ?? "Medical Center";
-
   const [name, setName] = useState("");
   const [category, setCategory] = useState<CommunityPinCategory>("grocery");
-  const [selectedNeighborhood, setSelectedNeighborhood] = useState(defaultNeighborhood);
-  const [coords, setCoords] = useState(defaultCoords);
+  const [selectedNeighborhood, setSelectedNeighborhood] = useState(
+    state.confirmedNeighborhood?.label ?? "Medical Center",
+  );
   const [addressLine, setAddressLine] = useState("");
+  const [spotLocation, setSpotLocation] = useState<SpotLocationState | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationFeedback, setLocationFeedback] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -47,12 +61,112 @@ export default function AddCommunityPinSheet() {
 
   const isActiveAccount = accountStatus === "active";
 
+  async function handleCaptureSpotGps() {
+    if (isLocating) return;
+    setErrorMessage(null);
+    setLocationFeedback(null);
+    setIsLocating(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== "granted") {
+        setErrorMessage("Location permission is required to capture your current spot.");
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      if (pos.mocked) {
+        setErrorMessage("Mock GPS locations cannot be used to pin community spots.");
+        return;
+      }
+      const nextCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      if (!isPointInGreaterSanAntonio(nextCoords)) {
+        setErrorMessage("Your current GPS location is outside Greater San Antonio.");
+        return;
+      }
+      setSpotLocation({
+        coords: nextCoords,
+        source: "gps",
+        label: `Current GPS (${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)})`,
+      });
+      setLocationFeedback("Spot coordinates captured from your current GPS.");
+    } catch {
+      setErrorMessage("Unable to read your current GPS location.");
+    } finally {
+      setIsLocating(false);
+    }
+  }
+
+  async function handleLookupAddress() {
+    const queryText = addressLine.trim() || name.trim();
+    if (!queryText || isLocating) {
+      setErrorMessage("Enter a street address or spot name first to look up its location.");
+      return;
+    }
+    const token = getMapboxPublicToken();
+    if (!token) {
+      setErrorMessage("Address lookup is unavailable; use Current GPS at the venue instead.");
+      return;
+    }
+
+    setErrorMessage(null);
+    setLocationFeedback(null);
+    setIsLocating(true);
+    try {
+      const url = new URL(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(queryText)}.json`,
+      );
+      url.searchParams.set("access_token", token);
+      url.searchParams.set("limit", "1");
+      url.searchParams.set("country", "us");
+      url.searchParams.set("bbox", "-98.9,29.15,-98.0,29.9");
+      url.searchParams.set("proximity", "-98.4936,29.4241");
+
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        throw new Error("Address lookup failed.");
+      }
+      const body = (await res.json()) as { features?: MapboxGeocodeFeature[] };
+      const top = body.features?.[0];
+      const center = top?.center;
+      if (!center || center.length < 2) {
+        setErrorMessage("No matching San Antonio address found. Try a fuller street address.");
+        return;
+      }
+      const nextCoords = { lat: center[1], lng: center[0] };
+      if (!isPointInGreaterSanAntonio(nextCoords)) {
+        setErrorMessage("That address is outside Greater San Antonio.");
+        return;
+      }
+      if (top.place_name && !addressLine.trim()) {
+        setAddressLine(top.place_name.split(",").slice(0, 2).join(",").trim().slice(0, 120));
+      }
+      setSpotLocation({
+        coords: nextCoords,
+        source: "address",
+        label: top.place_name ?? `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`,
+      });
+      setLocationFeedback("Spot coordinates matched from San Antonio address.");
+    } catch {
+      setErrorMessage("Unable to look up that address right now. Try Current GPS at the venue.");
+    } finally {
+      setIsLocating(false);
+    }
+  }
+
   async function handleSubmit() {
     if (!isActiveAccount || isSubmitting) return;
     setErrorMessage(null);
 
-    if (!isPointInGreaterSanAntonio(coords)) {
-      setErrorMessage("Selected location must be inside Greater San Antonio.");
+    if (!spotLocation) {
+      setErrorMessage(
+        "Capture the spot's exact location using Current GPS or Find Address on Map before publishing.",
+      );
+      return;
+    }
+
+    if (!isPointInGreaterSanAntonio(spotLocation.coords)) {
+      setErrorMessage("Spot location must be inside Greater San Antonio.");
       return;
     }
 
@@ -62,8 +176,8 @@ export default function AddCommunityPinSheet() {
       neighborhoodName: selectedNeighborhood,
       addressLine: addressLine.trim() || undefined,
       notes,
-      lat: coords.lat,
-      lng: coords.lng,
+      lat: spotLocation.coords.lat,
+      lng: spotLocation.coords.lng,
     });
     if (!parsed.success) {
       setErrorMessage(parsed.error.issues[0]?.message ?? "Please complete all required fields.");
@@ -152,44 +266,19 @@ export default function AddCommunityPinSheet() {
       </View>
 
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>San Antonio Area</Text>
+        <Text style={styles.label}>San Antonio Neighborhood</Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.areaRow}
         >
-          {state.confirmedNeighborhood ? (
-            <Pressable
-              style={[
-                styles.areaPill,
-                selectedNeighborhood === state.confirmedNeighborhood.label && styles.areaPillActive,
-              ]}
-              onPress={() => {
-                setSelectedNeighborhood(state.confirmedNeighborhood!.label);
-                setCoords(state.confirmedNeighborhood!.fuzzedCenter);
-              }}
-            >
-              <Text
-                style={[
-                  styles.areaPillText,
-                  selectedNeighborhood === state.confirmedNeighborhood.label &&
-                    styles.areaPillTextActive,
-                ]}
-              >
-                My Area ({state.confirmedNeighborhood.label})
-              </Text>
-            </Pressable>
-          ) : null}
           {SAN_ANTONIO_NEIGHBORHOODS.map((area) => {
             const isSelected = selectedNeighborhood === area.name;
             return (
               <Pressable
                 key={area.name}
                 style={[styles.areaPill, isSelected && styles.areaPillActive]}
-                onPress={() => {
-                  setSelectedNeighborhood(area.name);
-                  setCoords({ lat: area.lat, lng: area.lng });
-                }}
+                onPress={() => setSelectedNeighborhood(area.name)}
               >
                 <Text style={[styles.areaPillText, isSelected && styles.areaPillTextActive]}>
                   {area.name}
@@ -201,15 +290,54 @@ export default function AddCommunityPinSheet() {
       </View>
 
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Street Address or Landmark (Optional)</Text>
+        <Text style={styles.label}>Public Venue Street Address (No home addresses)</Text>
         <TextInput
           style={styles.input}
-          placeholder="e.g. 8420 Wurzbach Rd"
+          placeholder="e.g. 8420 Wurzbach Rd, San Antonio"
           placeholderTextColor="#94A3B8"
           maxLength={120}
           value={addressLine}
-          onChangeText={setAddressLine}
+          onChangeText={(next) => {
+            setAddressLine(next);
+            if (spotLocation?.source === "address") {
+              setSpotLocation(null);
+              setLocationFeedback(null);
+            }
+          }}
         />
+        <View style={styles.locationActionsRow}>
+          <Pressable
+            style={styles.locationActionBtn}
+            onPress={() => void handleLookupAddress()}
+            disabled={isLocating}
+          >
+            <Ionicons name="search-outline" size={14} color="#0F766E" />
+            <Text style={styles.locationActionText}>Find Address</Text>
+          </Pressable>
+          <Pressable
+            style={styles.locationActionBtn}
+            onPress={() => void handleCaptureSpotGps()}
+            disabled={isLocating}
+          >
+            <Ionicons name="locate-outline" size={14} color="#0F766E" />
+            <Text style={styles.locationActionText}>Use Current GPS</Text>
+          </Pressable>
+        </View>
+        {isLocating ? (
+          <View style={styles.locatingRow}>
+            <ActivityIndicator size="small" color="#0F766E" />
+            <Text style={styles.locatingText}>Resolving San Antonio spot location...</Text>
+          </View>
+        ) : null}
+        {spotLocation ? (
+          <Text style={styles.locationSuccessText}>
+            Pin set: {spotLocation.label} ({locationFeedback})
+          </Text>
+        ) : (
+          <Text style={styles.locationHintText}>
+            Tap Find Address or Use Current GPS at the venue to set the exact map pin.
+          </Text>
+        )}
       </View>
 
       <View style={styles.fieldGroup}>
@@ -236,9 +364,12 @@ export default function AddCommunityPinSheet() {
       {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
 
       <Pressable
-        style={[styles.submitBtn, (!isActiveAccount || isSubmitting) && styles.submitBtnDisabled]}
+        style={[
+          styles.submitBtn,
+          (!isActiveAccount || isSubmitting || !spotLocation) && styles.submitBtnDisabled,
+        ]}
         onPress={() => void handleSubmit()}
-        disabled={!isActiveAccount || isSubmitting}
+        disabled={!isActiveAccount || isSubmitting || !spotLocation}
       >
         {isSubmitting ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
@@ -373,6 +504,48 @@ const styles = StyleSheet.create({
   },
   areaPillTextActive: {
     color: "#FFFFFF",
+  },
+  locationActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 2,
+  },
+  locationActionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+    backgroundColor: "#F0FDFA",
+    paddingVertical: 9,
+  },
+  locationActionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
+  locatingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingTop: 2,
+  },
+  locatingText: {
+    fontSize: 12,
+    color: "#0F766E",
+    fontWeight: "600",
+  },
+  locationSuccessText: {
+    fontSize: 12,
+    color: "#0F766E",
+    fontWeight: "600",
+  },
+  locationHintText: {
+    fontSize: 12,
+    color: "#64748B",
   },
   validationWarn: {
     fontSize: 12,
