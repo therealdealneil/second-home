@@ -10,9 +10,11 @@ import {
   SafeHouseholdRowSchema,
   SafeUserProfileRowSchema,
   SendConnectionResponseSchema,
+  SendSmsOtpResponseSchema,
   WaitlistSignupResponseSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcHouseholdToPin,
+  normalizePhoneE164,
   type AgeBracket,
   type BlurredPreviewResult,
   type CreateHouseholdResponse,
@@ -507,4 +509,21 @@ export async function updateWhatsappAlertsOptIn(userId: string, enabled: boolean
   if (!data) {
     throw new Error("Unable to update WhatsApp alert preference.");
   }
+}
+
+export async function sendLiveSmsOtp(rawPhone: string): Promise<string> {
+  const normalized = normalizePhoneE164(rawPhone);
+  if (!normalized) {
+    throw new Error("Enter a valid phone number (e.g. +1 210 555 0199).");
+  }
+
+  const payload = { phone: normalized };
+  await invokeAttestedEdgeFunction(
+    "send-sms-otp",
+    payload,
+    SendSmsOtpResponseSchema,
+    "Unable to send verification code.",
+  );
+
+  return normalized;
 }

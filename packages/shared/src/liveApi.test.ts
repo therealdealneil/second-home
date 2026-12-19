@@ -5,6 +5,7 @@ import {
   LiveConnectionRecordSchema,
   MapQueryResponseSchema,
   RegisterAppleKeyResponseSchema,
+  SendSmsOtpResponseSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcHouseholdToPin,
 } from "./liveApi";
@@ -114,5 +115,11 @@ describe("liveApi schemas and mappers", () => {
         keyId: "key-123",
       }).success,
     ).toBe(false);
+  });
+
+  it("validates SendSmsOtpResponseSchema", () => {
+    expect(SendSmsOtpResponseSchema.safeParse({ sent: true }).success).toBe(true);
+    expect(SendSmsOtpResponseSchema.safeParse({ sent: false }).success).toBe(false);
+    expect(SendSmsOtpResponseSchema.safeParse({}).success).toBe(false);
   });
 });

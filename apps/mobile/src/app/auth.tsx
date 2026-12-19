@@ -13,11 +13,11 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { sendLiveSmsOtp } from "@/lib/api";
 import {
   activateVerifiedAccount,
   isAppleSignInAvailable,
   isAuthCanceledError,
-  sendTwilioPhoneOtp,
   signInWithApple,
   signInWithGoogle,
   verifyTwilioPhoneOtp,
@@ -108,7 +108,7 @@ export default function SoftAuthSheet() {
     setAuthError(null);
     setLoadingAction("send_otp");
     try {
-      const normalized = await sendTwilioPhoneOtp(phoneInput);
+      const normalized = await sendLiveSmsOtp(phoneInput);
       setSentPhoneE164(normalized);
       setOtpCode("");
     } catch (error) {

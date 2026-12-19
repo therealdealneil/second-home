@@ -154,21 +154,6 @@ export function isAuthCanceledError(error: unknown): boolean {
   return error instanceof Error && error.message === "ERR_REQUEST_CANCELED";
 }
 
-export async function sendTwilioPhoneOtp(rawPhone: string): Promise<string> {
-  const normalized = normalizePhoneE164(rawPhone);
-  if (!normalized) {
-    throw new Error("Enter a valid phone number (e.g. +1 210 555 0199).");
-  }
-
-  const supabase = requireSupabase();
-  const { error } = await supabase.auth.updateUser({ phone: normalized });
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return normalized;
-}
-
 type ErrorPayload = { message?: unknown; error?: unknown };
 
 function pickErrorText(payload: ErrorPayload): string | null {
