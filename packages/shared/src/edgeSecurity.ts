@@ -444,3 +444,49 @@ export function normalizeWaitlistContact(contact: string): string {
   }
   return `+${digits}`;
 }
+
+/**
+ * Builds the canonical challenge string (`<nonce>:<lowercase_sha256_payload_hex>`)
+ * signed by iOS App Attest assertions and hashed for Android Play Integrity.
+ */
+export function buildAttestationChallengeInput(nonce: string, payloadHash: string): string {
+  return `${nonce}:${payloadHash.toLowerCase()}`;
+}
+
+const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/**
+ * Converts an even-length hexadecimal digest (e.g. SHA-256 hex) to unpadded base64url
+ * without relying on Node `Buffer` or browser `btoa`.
+ */
+export function hexToBase64Url(hex: string): string {
+  const normalized = hex.trim().toLowerCase();
+  if (normalized.length === 0 || normalized.length % 2 !== 0 || !/^[0-9a-f]+$/.test(normalized)) {
+    throw new Error("Expected a non-empty even-length hexadecimal string.");
+  }
+
+  const bytes = new Uint8Array(normalized.length / 2);
+  for (let i = 0; i < normalized.length; i += 2) {
+    bytes[i / 2] = Number.parseInt(normalized.slice(i, i + 2), 16);
+  }
+
+  let output = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]!;
+    const hasB1 = i + 1 < bytes.length;
+    const hasB2 = i + 2 < bytes.length;
+    const b1 = hasB1 ? bytes[i + 1]! : 0;
+    const b2 = hasB2 ? bytes[i + 2]! : 0;
+
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    output += BASE64URL_ALPHABET[(triple >>> 18) & 0x3f];
+    output += BASE64URL_ALPHABET[(triple >>> 12) & 0x3f];
+    if (hasB1) {
+      output += BASE64URL_ALPHABET[(triple >>> 6) & 0x3f];
+    }
+    if (hasB2) {
+      output += BASE64URL_ALPHABET[triple & 0x3f];
+    }
+  }
+  return output;
+}

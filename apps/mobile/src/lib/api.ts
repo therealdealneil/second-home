@@ -29,7 +29,7 @@ import {
   type SendConnectionResponse,
   type WaitlistMetro,
 } from "@second-home/shared";
-import { buildSignedAttestation } from "./attestation";
+import { clearStoredAppleAttestKey, runWithAttestedRequest } from "./attestation";
 import { extractFunctionErrorMessage, requireSupabase } from "./auth";
 import { getSupabaseClient } from "./supabase";
 
@@ -46,6 +46,7 @@ async function invokeEdgeFunction<T>(
   body: Record<string, unknown>,
   schema: SchemaParser<T>,
   fallbackError: string,
+  attestationContext?: { userId: string | null; keyId?: string },
 ): Promise<T> {
   const supabase = requireSupabase();
   const { data, error } = await supabase.functions.invoke(name, {
@@ -55,6 +56,13 @@ async function invokeEdgeFunction<T>(
 
   if (error) {
     const message = await extractFunctionErrorMessage(error, fallbackError);
+    if (
+      attestationContext?.userId &&
+      attestationContext.keyId &&
+      message.toLowerCase().includes("attestation key is not registered")
+    ) {
+      await clearStoredAppleAttestKey(attestationContext.userId, attestationContext.keyId);
+    }
     throw new Error(message);
   }
 
@@ -63,6 +71,20 @@ async function invokeEdgeFunction<T>(
     throw new Error(`Unexpected response from ${name}.`);
   }
   return parsed.data;
+}
+
+function invokeAttestedEdgeFunction<T>(
+  name: string,
+  payload: Record<string, unknown>,
+  schema: SchemaParser<T>,
+  fallbackError: string,
+): Promise<T> {
+  return runWithAttestedRequest(payload, (attestation, initiatingUserId) =>
+    invokeEdgeFunction(name, { ...payload, attestation }, schema, fallbackError, {
+      userId: initiatingUserId,
+      keyId: attestation.keyId,
+    }),
+  );
 }
 
 export async function fetchLiveBlurredPreview(params: {
@@ -114,10 +136,9 @@ export async function createLiveHousehold(params: {
     whatsappAlertsOptIn: params.whatsappAlertsOptIn ?? false,
   };
 
-  const attestation = await buildSignedAttestation(payload);
-  return invokeEdgeFunction(
+  return invokeAttestedEdgeFunction(
     "create-household",
-    { ...payload, attestation },
+    payload,
     CreateHouseholdResponseSchema,
     "Unable to create your household pin.",
   );
@@ -147,10 +168,9 @@ export async function joinLiveHousehold(params: {
     whatsappAlertsOptIn: params.whatsappAlertsOptIn ?? false,
   };
 
-  const attestation = await buildSignedAttestation(payload);
-  return invokeEdgeFunction(
+  return invokeAttestedEdgeFunction(
     "join-household",
-    { ...payload, attestation },
+    payload,
     JoinHouseholdResponseSchema,
     "Unable to join household.",
   );
@@ -323,10 +343,9 @@ export async function sendLiveConnectionRequest(params: {
     recipientId: params.recipientId,
     icebreakerText: params.icebreakerText,
   };
-  const attestation = await buildSignedAttestation(payload);
-  return invokeEdgeFunction(
+  return invokeAttestedEdgeFunction(
     "send-connection-request",
-    { ...payload, attestation },
+    payload,
     SendConnectionResponseSchema,
     "Unable to send introduction.",
   );
@@ -441,16 +460,24 @@ export async function sendLiveGpsHeartbeat(gps: {
       ...(gps.mocked !== undefined ? { mocked: gps.mocked } : {}),
     },
   };
-  const attestation = await buildSignedAttestation(payload);
-  const supabase = requireSupabase();
-  const { error } = await supabase.functions.invoke("gps-heartbeat", {
-    method: "POST",
-    body: { ...payload, attestation },
+  await runWithAttestedRequest(payload, async (attestation, initiatingUserId) => {
+    const supabase = requireSupabase();
+    const { error } = await supabase.functions.invoke("gps-heartbeat", {
+      method: "POST",
+      body: { ...payload, attestation },
+    });
+    if (error) {
+      const message = await extractFunctionErrorMessage(error, "Unable to record GPS heartbeat.");
+      if (
+        initiatingUserId &&
+        attestation.keyId &&
+        message.toLowerCase().includes("attestation key is not registered")
+      ) {
+        await clearStoredAppleAttestKey(initiatingUserId, attestation.keyId);
+      }
+      throw new Error(message);
+    }
   });
-  if (error) {
-    const message = await extractFunctionErrorMessage(error, "Unable to record GPS heartbeat.");
-    throw new Error(message);
-  }
 }
 
 export async function notifyConnectionAccepted(connectionId: string): Promise<void> {

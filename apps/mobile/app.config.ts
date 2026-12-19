@@ -19,10 +19,20 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     return plugin;
   });
 
+  const appAttestEnvironment =
+    process.env.EXPO_PUBLIC_APP_ENV === "production" ? "production" : "development";
+
   return {
     ...config,
     name: config.name ?? "Second Home",
     slug: config.slug ?? "second-home",
+    ios: {
+      ...config.ios,
+      entitlements: {
+        ...config.ios?.entitlements,
+        "com.apple.developer.devicecheck.appattest-environment": appAttestEnvironment,
+      },
+    },
     plugins: plugins as ExpoConfig["plugins"],
   };
 };

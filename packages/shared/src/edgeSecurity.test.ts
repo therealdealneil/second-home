@@ -339,4 +339,15 @@ describe("anti-spoofing & rate-limit helpers", () => {
     expect(normalizeWaitlistContact("+1 (210) 555-0100")).toBe("+12105550100");
     expect(normalizeWaitlistContact("(210) 555-0100")).toBe("+12105550100");
   });
+
+  it("builds attestation challenge input and encodes hex digests to base64url", async () => {
+    const { buildAttestationChallengeInput, hexToBase64Url } = await import("./edgeSecurity");
+    expect(buildAttestationChallengeInput("abc123", "AABBCC")).toBe("abc123:aabbcc");
+    // SHA-256 of "" = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    // -> base64url: 47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU
+    expect(hexToBase64Url("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")).toBe(
+      "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+    );
+    expect(() => hexToBase64Url("abc")).toThrow();
+  });
 });

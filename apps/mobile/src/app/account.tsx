@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { clearStoredAppleAttestKey } from "@/lib/attestation";
 import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
@@ -88,8 +89,10 @@ export default function AccountSheet() {
   async function runSignOut() {
     setErrorMessage(null);
     setBusyAction("sign_out");
+    const userId = authSession?.user?.id;
     try {
       await signOut();
+      await clearStoredAppleAttestKey(userId);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace("/");
     } catch (error) {
@@ -102,8 +105,10 @@ export default function AccountSheet() {
   async function runDeleteAccount() {
     setErrorMessage(null);
     setBusyAction("delete");
+    const userId = authSession?.user?.id;
     try {
       const result = await deleteAccount();
+      await clearStoredAppleAttestKey(userId);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       if (result.appleRevocation === "manual_required") {
         const msg =
