@@ -6,6 +6,7 @@ import {
   METERS_PER_MILE,
   REPORT_REASON_OPTIONS,
   buildIcebreakerPresets,
+  getVouchEligibility,
   haversineDistanceMeters,
   parseHouseholdIdParam,
   validateIcebreaker,
@@ -28,6 +29,7 @@ import {
   View,
 } from "react-native";
 import { dismissOrReturnHome } from "@/lib/navigation";
+import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -40,6 +42,7 @@ export default function HouseholdDrawerSheet() {
     liveHouseholds,
     isLoadingDiscovery,
     liveConnectionsByUserId,
+    vouchClockMs,
     sendConnectionRequest,
     respondToConnectionRequest,
     getWhatsappHandoffLink,
@@ -327,7 +330,12 @@ export default function HouseholdDrawerSheet() {
           const isMemberBusy = (busyMemberCounts[member.userId] ?? 0) > 0;
           const hasVouched = state.vouchedUserIds.includes(member.userId);
           const hasReported = state.reportedUserIds.includes(member.userId);
-          const displayVouchCount = member.vouchCount + (hasVouched ? 1 : 0);
+          const displayVouchCount =
+            member.vouchCount + (!getSupabaseClient() && hasVouched ? 1 : 0);
+          const vouchEligibility =
+            connStatus === "accepted" && liveConn
+              ? getVouchEligibility(liveConn.respondedAt, vouchClockMs)
+              : null;
           const sharedInterests = member.interests.filter((i) =>
             state.personalization.interests.some((mine) => mine === i),
           );
@@ -559,21 +567,34 @@ export default function HouseholdDrawerSheet() {
                     </Text>
                   </Pressable>
 
-                  <View style={styles.vouchPromptBox}>
-                    <Text style={styles.vouchPromptText}>
-                      Did you meet {member.firstName}? Vouch that they&apos;re from{" "}
-                      {member.hometownDistrict}.
-                    </Text>
-                    <Pressable
-                      style={[styles.vouchBtn, hasVouched && styles.vouchBtnDone]}
-                      disabled={hasVouched || isMemberBusy}
-                      onPress={() => void handleVouch(member.userId)}
-                    >
-                      <Text style={[styles.vouchBtnText, hasVouched && styles.vouchBtnTextDone]}>
-                        {hasVouched ? "Vouched ✓" : "Vouch"}
+                  {hasVouched || vouchEligibility?.eligible ? (
+                    <View style={styles.vouchPromptBox}>
+                      <Text style={styles.vouchPromptText}>
+                        Did you connect with {member.firstName}? Vouch that they&apos;re genuinely
+                        from {member.hometownDistrict}.
                       </Text>
-                    </Pressable>
-                  </View>
+                      <Pressable
+                        style={[styles.vouchBtn, hasVouched && styles.vouchBtnDone]}
+                        disabled={hasVouched || isMemberBusy}
+                        onPress={() => void handleVouch(member.userId)}
+                      >
+                        <Text style={[styles.vouchBtnText, hasVouched && styles.vouchBtnTextDone]}>
+                          {hasVouched ? "Vouched ✓" : "Vouch"}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View style={styles.vouchLockedBox}>
+                      <Ionicons name="time-outline" size={14} color="#64748B" />
+                      <Text style={styles.vouchLockedText}>
+                        Vouching unlocks in{" "}
+                        {vouchEligibility && vouchEligibility.remainingHours <= 1
+                          ? "< 1h"
+                          : `~${vouchEligibility?.remainingHours ?? 48}h`}{" "}
+                        (48h after connecting)
+                      </Text>
+                    </View>
+                  )}
                 </View>
               ) : null}
             </View>
@@ -1010,6 +1031,23 @@ const styles = StyleSheet.create({
   },
   vouchBtnTextDone: {
     color: "#92400E",
+  },
+  vouchLockedBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  vouchLockedText: {
+    flex: 1,
+    fontSize: 12,
+    color: "#475569",
+    fontWeight: "500",
   },
   safetyFooter: {
     gap: 10,

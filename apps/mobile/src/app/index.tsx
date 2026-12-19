@@ -26,6 +26,7 @@ import {
   DiscoveryTopControls,
   MapFlipButton,
 } from "@/components/discovery/DiscoveryHud";
+import { VouchPromptBanner } from "@/components/discovery/VouchPromptBanner";
 import { BlurredPreviewCard } from "@/components/onboarding/BlurredPreviewCard";
 import { GujaratAutocompleteCard } from "@/components/onboarding/GujaratAutocompleteCard";
 import { NeighborhoodConfirmCard } from "@/components/onboarding/NeighborhoodConfirmCard";
@@ -51,9 +52,12 @@ export default function MapHomeScreen() {
     myHousehold,
     liveHouseholds,
     incomingPendingRequests,
+    eligibleVouchCandidates,
     isLoadingDiscovery,
     discoveryError,
     refreshLiveDiscovery,
+    vouchMember,
+    dismissVouchPrompt,
     dispatch,
     confirmNeighborhood,
     openAuthForIntent,
@@ -76,6 +80,9 @@ export default function MapHomeScreen() {
   const [isSubmittingPersonalization, setIsSubmittingPersonalization] = useState(false);
   const isSubmittingPersonalizationRef = useRef(false);
   const [personalizeError, setPersonalizeError] = useState<string | null>(null);
+  const [isSubmittingVouch, setIsSubmittingVouch] = useState(false);
+  const isSubmittingVouchRef = useRef(false);
+  const [vouchError, setVouchError] = useState<string | null>(null);
   const [cameraTarget, setCameraTarget] = useState<MapCameraTarget>({
     center: SAN_ANTONIO_DEFAULT_CENTER,
     zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
@@ -565,6 +572,36 @@ export default function MapHomeScreen() {
                 error={discoveryError}
                 onRetry={() => void refreshLiveDiscovery()}
               />
+              {eligibleVouchCandidates[0] ? (
+                <VouchPromptBanner
+                  candidate={eligibleVouchCandidates[0]}
+                  isSubmitting={isSubmittingVouch}
+                  errorMessage={vouchError}
+                  onVouch={(userId) => {
+                    if (isSubmittingVouchRef.current) {
+                      return;
+                    }
+                    isSubmittingVouchRef.current = true;
+                    setIsSubmittingVouch(true);
+                    setVouchError(null);
+                    void vouchMember(userId)
+                      .catch((err) => {
+                        setVouchError(
+                          err instanceof Error ? err.message : "Unable to vouch right now.",
+                        );
+                      })
+                      .finally(() => {
+                        isSubmittingVouchRef.current = false;
+                        setIsSubmittingVouch(false);
+                      });
+                  }}
+                  onDismiss={(userId) => {
+                    setVouchError(null);
+                    dismissVouchPrompt(userId);
+                  }}
+                  onOpenHousehold={(householdId) => handlePressDiscoveryPin(householdId)}
+                />
+              ) : null}
               <MapFlipButton mapRegion={state.mapRegion} onFlip={toggleMapRegion} />
               <DiscoveryBottomTray
                 households={discoveryMatches}

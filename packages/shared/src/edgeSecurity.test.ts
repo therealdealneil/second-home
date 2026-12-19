@@ -28,6 +28,8 @@ import {
   detectCoordinatePrecisionAnomaly,
   evaluateImpossibleTravel,
   getOutboundConnectionLimit,
+  getVouchEligibility,
+  getEligibleVouchCandidates,
   isEligibleForVouch,
   isWithinHouseholdJoinProximity,
   isWithinHometownVisitRadius,
@@ -349,5 +351,73 @@ describe("anti-spoofing & rate-limit helpers", () => {
       "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
     );
     expect(() => hexToBase64Url("abc")).toThrow();
+  });
+
+  it("computes vouch eligibility countdown and filters proactive vouch candidates", () => {
+    const acceptedIso = "2026-12-01T12:00:00.000Z";
+    const acceptedMs = Date.parse(acceptedIso);
+    const fortyEightHoursMs = VOUCH_UNLOCK_HOURS * 3_600 * 1000;
+
+    expect(getVouchEligibility(null, acceptedMs)).toEqual({
+      eligible: false,
+      remainingMs: fortyEightHoursMs,
+      remainingHours: 48,
+    });
+    expect(getVouchEligibility("not-a-date", acceptedMs)).toEqual({
+      eligible: false,
+      remainingMs: fortyEightHoursMs,
+      remainingHours: 48,
+    });
+
+    // 90 minutes before 48h unlock -> 2 hours remaining (ceil)
+    expect(getVouchEligibility(acceptedIso, acceptedMs + fortyEightHoursMs - 90 * 60_000)).toEqual({
+      eligible: false,
+      remainingMs: 90 * 60_000,
+      remainingHours: 2,
+    });
+
+    // Exact 48h unlock
+    expect(getVouchEligibility(acceptedIso, acceptedMs + fortyEightHoursMs)).toEqual({
+      eligible: true,
+      remainingMs: 0,
+      remainingHours: 0,
+    });
+
+    const nowMs = acceptedMs + fortyEightHoursMs + 60_000;
+    const candidates = getEligibleVouchCandidates(
+      [
+        { counterpartUserId: "u-pending", status: "pending", respondedAt: null },
+        {
+          counterpartUserId: "u-too-soon",
+          status: "accepted",
+          respondedAt: new Date(acceptedMs + 2 * 3_600 * 1000).toISOString(),
+        },
+        {
+          counterpartUserId: "u-already-vouched",
+          status: "accepted",
+          respondedAt: acceptedIso,
+        },
+        {
+          counterpartUserId: "u-dismissed",
+          status: "accepted",
+          respondedAt: acceptedIso,
+        },
+        {
+          counterpartUserId: "u-newer",
+          status: "accepted",
+          respondedAt: new Date(acceptedMs + 30_000).toISOString(),
+        },
+        {
+          counterpartUserId: "u-oldest",
+          status: "accepted",
+          respondedAt: new Date(acceptedMs - 60_000).toISOString(),
+        },
+      ],
+      ["u-already-vouched"],
+      ["u-dismissed"],
+      nowMs,
+    );
+
+    expect(candidates.map((c) => c.counterpartUserId)).toEqual(["u-oldest", "u-newer"]);
   });
 });

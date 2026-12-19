@@ -2,6 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   INITIAL_APP_FLOW_STATE,
   appFlowReducer,
+  getEligibleVouchCandidates,
+  getVouchEligibility,
   isPermittedAccountStatus,
   parsePersistedFlowSnapshot,
   serializeFlowSnapshot,
@@ -30,6 +32,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import type { RawGpsFix } from "@/hooks/useSanAntonioLocation";
 import { useForegroundGpsHeartbeat } from "@/hooks/useForegroundGpsHeartbeat";
 import {
@@ -39,6 +42,7 @@ import {
   fetchLiveConnections,
   fetchLiveMatchingHouseholds,
   fetchLiveWhatsappHandoffLink,
+  fetchMyVouchedUserIds,
   joinLiveHousehold,
   notifyConnectionAccepted,
   reportLiveUser,
@@ -94,6 +98,8 @@ type AppFlowContextValue = {
   liveHouseholds: MatchedHouseholdPin[];
   liveConnectionsByUserId: Record<string, LiveConnectionRecord>;
   incomingPendingRequests: LiveConnectionRecord[];
+  eligibleVouchCandidates: LiveConnectionRecord[];
+  vouchClockMs: number;
   isLoadingDiscovery: boolean;
   discoveryError: string | null;
   dispatch: React.Dispatch<AppFlowAction>;
@@ -122,6 +128,7 @@ type AppFlowContextValue = {
   }) => Promise<void>;
   getWhatsappHandoffLink: (connectionId: string) => Promise<string>;
   vouchMember: (userId: string) => Promise<void>;
+  dismissVouchPrompt: (userId: string) => void;
   blockHousehold: (params: {
     householdId: string;
     memberUserIds: readonly string[];
@@ -158,13 +165,19 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const [myHousehold, setMyHousehold] = useState<MyHouseholdSummary | null>(null);
   const [liveHouseholds, setLiveHouseholds] = useState<MatchedHouseholdPin[]>([]);
   const [liveConnections, setLiveConnections] = useState<LiveConnectionRecord[]>([]);
+  const [dismissedVouchUserIds, setDismissedVouchUserIds] = useState<string[]>([]);
+  const [vouchClockMs, setVouchClockMs] = useState(() => Date.now());
+  const [pendingVouchSyncTick, setPendingVouchSyncTick] = useState(0);
   const [isLoadingDiscovery, setIsLoadingDiscovery] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
   const userMutatedBeforeHydrationRef = useRef(false);
   const authSyncGenerationRef = useRef(0);
   const currentUserIdRef = useRef<string | null>(null);
+  const accountLifetimeIdRef = useRef(0);
   const discoveryRequestGenRef = useRef(0);
+  const vouchMutationGenRef = useRef(0);
+  const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
 
   const accountStatus: ActivationStatus | null =
     authSession?.user && scopedAccountStatus?.userId === authSession.user.id
@@ -172,9 +185,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       : null;
 
   const loadMyProfileAndConnections = useCallback(async (userId: string) => {
-    const [profileResult, connResult] = await Promise.allSettled([
+    const startingVouchGen = vouchMutationGenRef.current;
+    const [profileResult, connResult, vouchesResult] = await Promise.allSettled([
       fetchCurrentUserProfileAndHousehold(userId),
       fetchLiveConnections(userId),
+      fetchMyVouchedUserIds(userId),
     ]);
 
     if (currentUserIdRef.current !== userId) {
@@ -203,7 +218,24 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     if (connResult.status === "fulfilled") {
       setLiveConnections(connResult.value);
     }
+
+    if (vouchesResult.status === "fulfilled" && vouchMutationGenRef.current === startingVouchGen) {
+      pendingVouchSyncRef.current = { userId, userIds: vouchesResult.value };
+      setPendingVouchSyncTick((t) => t + 1);
+    }
   }, []);
+
+  useEffect(() => {
+    const pending = pendingVouchSyncRef.current;
+    if (!isHydrated || !state.isAuthenticated || !pending) {
+      return;
+    }
+    if (authSession?.user?.id !== pending.userId) {
+      return;
+    }
+    pendingVouchSyncRef.current = null;
+    dispatch({ type: "SYNC_VOUCHED_USERS", userIds: pending.userIds });
+  }, [authSession?.user?.id, isHydrated, pendingVouchSyncTick, state.isAuthenticated]);
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -220,7 +252,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       }
       setAuthSession(session);
       setHasResolvedSession(true);
-      currentUserIdRef.current = session?.user?.id ?? null;
+      const nextUserId = session?.user?.id ?? null;
+      if (currentUserIdRef.current !== nextUserId) {
+        accountLifetimeIdRef.current += 1;
+      }
+      currentUserIdRef.current = nextUserId;
       if (!session?.user) {
         discoveryRequestGenRef.current += 1;
         setIsLoadingDiscovery(false);
@@ -621,16 +657,60 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     return fetchLiveWhatsappHandoffLink(connectionId);
   }, []);
 
+  const liveConnectionsByUserId = useMemo(() => {
+    const map: Record<string, LiveConnectionRecord> = {};
+    for (const conn of liveConnections) {
+      map[conn.counterpartUserId] = conn;
+    }
+    return map;
+  }, [liveConnections]);
+
   const vouchMember = useCallback(
     async (userId: string) => {
-      if (getSupabaseClient() && authSession?.user?.id) {
-        await vouchLiveUser(userId);
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
+      const liveConn = liveConnectionsByUserId[userId];
+      if (getSupabaseClient() && startingUserId) {
+        if (!liveConn || liveConn.status !== "accepted") {
+          throw new Error("Mutual connection required before vouching.");
+        }
+        const eligibility = getVouchEligibility(liveConn.respondedAt);
+        if (!eligibility.eligible) {
+          throw new Error("Vouching unlocks 48 hours after connecting.");
+        }
+        const res = await vouchLiveUser(userId);
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
+        vouchMutationGenRef.current += 1;
+        pendingVouchSyncRef.current = null;
+        setLiveHouseholds((prev) =>
+          prev.map((hh) => ({
+            ...hh,
+            members: hh.members.map((m) =>
+              m.userId === res.vouched_user_id ? { ...m, vouchCount: res.vouch_count } : m,
+            ),
+          })),
+        );
+      } else {
+        vouchMutationGenRef.current += 1;
       }
-      trackedDispatch({ type: "VOUCH_MEMBER", userId });
+      trackedDispatch({
+        type: "VOUCH_MEMBER",
+        userId,
+        isLiveAccepted: liveConn?.status === "accepted",
+      });
       await refreshLiveDiscovery().catch(() => undefined);
     },
-    [authSession?.user?.id, refreshLiveDiscovery, trackedDispatch],
+    [authSession?.user?.id, liveConnectionsByUserId, refreshLiveDiscovery, trackedDispatch],
   );
+
+  const dismissVouchPrompt = useCallback((userId: string) => {
+    setDismissedVouchUserIds((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
+  }, []);
 
   const blockHousehold = useCallback(
     async (params: { householdId: string; memberUserIds: readonly string[] }) => {
@@ -662,6 +742,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     authSyncGenerationRef.current += 1;
     discoveryRequestGenRef.current += 1;
     currentUserIdRef.current = null;
+    accountLifetimeIdRef.current += 1;
     setIsLoadingDiscovery(false);
     setDiscoveryError(null);
     setCanPersist(true);
@@ -670,6 +751,9 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     setMyHousehold(null);
     setLiveHouseholds([]);
     setLiveConnections([]);
+    setDismissedVouchUserIds([]);
+    pendingVouchSyncRef.current = null;
+    vouchMutationGenRef.current += 1;
     setDiscoveryError(null);
     trackedDispatch({ type: "RESET_FLOW" });
     void AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
@@ -766,18 +850,64 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     clearLocalSessionAndFlow();
   }, [clearLocalSessionAndFlow]);
 
-  const liveConnectionsByUserId = useMemo(() => {
-    const map: Record<string, LiveConnectionRecord> = {};
-    for (const conn of liveConnections) {
-      map[conn.counterpartUserId] = conn;
-    }
-    return map;
-  }, [liveConnections]);
-
   const incomingPendingRequests = useMemo(
     () =>
       liveConnections.filter((conn) => conn.direction === "incoming" && conn.status === "pending"),
     [liveConnections],
+  );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        setVouchClockMs(Date.now());
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const vouchedSet = new Set(state.vouchedUserIds);
+    let nextDelayMs: number | null = null;
+
+    for (const conn of liveConnections) {
+      if (conn.status !== "accepted" || vouchedSet.has(conn.counterpartUserId)) {
+        continue;
+      }
+      const eligibility = getVouchEligibility(conn.respondedAt, vouchClockMs);
+      if (!eligibility.eligible && eligibility.remainingMs > 0) {
+        if (nextDelayMs === null || eligibility.remainingMs < nextDelayMs) {
+          nextDelayMs = eligibility.remainingMs;
+        }
+      }
+    }
+
+    if (nextDelayMs === null) {
+      return;
+    }
+
+    const timer = setTimeout(
+      () => {
+        setVouchClockMs(Date.now());
+      },
+      Math.min(nextDelayMs + 50, MAX_TIMEOUT_MS),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [liveConnections, state.vouchedUserIds, vouchClockMs]);
+
+  const eligibleVouchCandidates = useMemo(
+    () =>
+      getEligibleVouchCandidates(
+        liveConnections,
+        state.vouchedUserIds,
+        dismissedVouchUserIds,
+        vouchClockMs,
+      ),
+    [dismissedVouchUserIds, liveConnections, state.vouchedUserIds, vouchClockMs],
   );
 
   const value = useMemo<AppFlowContextValue>(
@@ -790,6 +920,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       liveHouseholds,
       liveConnectionsByUserId,
       incomingPendingRequests,
+      eligibleVouchCandidates,
+      vouchClockMs,
       isLoadingDiscovery,
       discoveryError,
       dispatch: trackedDispatch,
@@ -807,6 +939,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       respondToConnectionRequest,
       getWhatsappHandoffLink,
       vouchMember,
+      dismissVouchPrompt,
       blockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
@@ -824,6 +957,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       liveHouseholds,
       liveConnectionsByUserId,
       incomingPendingRequests,
+      eligibleVouchCandidates,
+      vouchClockMs,
       isLoadingDiscovery,
       discoveryError,
       trackedDispatch,
@@ -841,6 +976,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       respondToConnectionRequest,
       getWhatsappHandoffLink,
       vouchMember,
+      dismissVouchPrompt,
       blockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,

@@ -80,7 +80,8 @@ export type AppFlowAction =
       icebreakerText: string;
       timestamp?: string;
     }
-  | { type: "VOUCH_MEMBER"; userId: string }
+  | { type: "VOUCH_MEMBER"; userId: string; isLiveAccepted?: boolean }
+  | { type: "SYNC_VOUCHED_USERS"; userIds: readonly string[] }
   | {
       type: "BLOCK_HOUSEHOLD";
       householdId: string;
@@ -352,7 +353,8 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
 
     case "VOUCH_MEMBER": {
       const conn = state.connectionsByUserId[action.userId];
-      if (!state.isAuthenticated || conn?.status !== "accepted") {
+      const isAccepted = action.isLiveAccepted === true || conn?.status === "accepted";
+      if (!state.isAuthenticated || !isAccepted) {
         return state;
       }
       if (state.vouchedUserIds.includes(action.userId)) {
@@ -361,6 +363,23 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
       return {
         ...state,
         vouchedUserIds: [...state.vouchedUserIds, action.userId],
+      };
+    }
+
+    case "SYNC_VOUCHED_USERS": {
+      if (!state.isAuthenticated) {
+        return state;
+      }
+      const nextIds = Array.from(new Set(action.userIds));
+      if (
+        nextIds.length === state.vouchedUserIds.length &&
+        nextIds.every((id, idx) => state.vouchedUserIds[idx] === id)
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        vouchedUserIds: nextIds,
       };
     }
 
