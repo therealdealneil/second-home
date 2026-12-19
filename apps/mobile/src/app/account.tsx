@@ -177,33 +177,57 @@ export default function AccountSheet() {
         </View>
 
         {myHousehold ? (
-          <View style={styles.row}>
-            <View style={styles.alertCol}>
-              <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
-              <Text style={styles.alertSub}>
-                Notify on WhatsApp when a neighbor from your district joins within 10 mi
-              </Text>
+          <>
+            <View style={styles.row}>
+              <Text style={styles.rowLabel}>Trust Badges</Text>
+              <View style={styles.trustBadgesWrap}>
+                {myHousehold.isVerifiedLocal ? (
+                  <View style={styles.verifiedBadgePill}>
+                    <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                    <Text style={styles.verifiedBadgePillText}>Verified Local</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.trustPendingText}>
+                    Unverified — check in over 7 days in San Antonio
+                  </Text>
+                )}
+                {myHousehold.isHometownVisitVerified ? (
+                  <View style={styles.hometownVisitBadgePill}>
+                    <Ionicons name="airplane" size={12} color="#0369A1" />
+                    <Text style={styles.hometownVisitBadgePillText}>Hometown Visit</Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
-            <Switch
-              accessibilityLabel="WhatsApp Match Alerts"
-              disabled={isBusy}
-              value={myHousehold.whatsappAlertsOptIn}
-              trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
-              onValueChange={(nextValue) => {
-                setErrorMessage(null);
-                setBusyAction("alerts");
-                void setWhatsappAlertsOptIn(nextValue)
-                  .catch((err) => {
-                    setErrorMessage(
-                      err instanceof Error
-                        ? err.message
-                        : "Unable to update WhatsApp alert preference.",
-                    );
-                  })
-                  .finally(() => setBusyAction(null));
-              }}
-            />
-          </View>
+
+            <View style={styles.row}>
+              <View style={styles.alertCol}>
+                <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
+                <Text style={styles.alertSub}>
+                  Notify on WhatsApp when a neighbor from your district joins within 10 mi
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="WhatsApp Match Alerts"
+                disabled={isBusy}
+                value={myHousehold.whatsappAlertsOptIn}
+                trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+                onValueChange={(nextValue) => {
+                  setErrorMessage(null);
+                  setBusyAction("alerts");
+                  void setWhatsappAlertsOptIn(nextValue)
+                    .catch((err) => {
+                      setErrorMessage(
+                        err instanceof Error
+                          ? err.message
+                          : "Unable to update WhatsApp alert preference.",
+                      );
+                    })
+                    .finally(() => setBusyAction(null));
+                }}
+              />
+            </View>
+          </>
         ) : null}
       </View>
 
@@ -384,6 +408,47 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: "#115E59",
+  },
+  trustBadgesWrap: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 6,
+  },
+  verifiedBadgePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#CCFBF1",
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  verifiedBadgePillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
+  hometownVisitBadgePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#E0F2FE",
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  hometownVisitBadgePillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0369A1",
+  },
+  trustPendingText: {
+    fontSize: 11,
+    color: "#64748B",
+    textAlign: "right",
+    flexShrink: 1,
   },
   inviteCard: {
     backgroundColor: "#F0FDF4",

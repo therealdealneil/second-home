@@ -41,6 +41,7 @@ export type PublicHouseholdMember = {
   hometownLat: number;
   hometownLng: number;
   vouchCount: number;
+  isHometownVisitVerified?: boolean;
   interests: readonly string[];
 };
 

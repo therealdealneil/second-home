@@ -113,6 +113,31 @@ export const SendSmsOtpResponseSchema = z.object({
 });
 export type SendSmsOtpResponse = z.infer<typeof SendSmsOtpResponseSchema>;
 
+export const GpsHeartbeatResponseSchema = z.object({
+  recorded: z.boolean(),
+  heartbeatType: z.enum(["san_antonio_local", "hometown_visit", "none"]),
+  isVerifiedLocal: z.boolean(),
+  isHometownVisitVerified: z.boolean(),
+});
+export type GpsHeartbeatResponse = z.infer<typeof GpsHeartbeatResponseSchema>;
+
+export const FOREGROUND_HEARTBEAT_MIN_INTERVAL_MS = 30 * 60 * 1000;
+
+export function shouldSendForegroundHeartbeat(params: {
+  lastSentAtMs: number | null;
+  nowMs: number;
+  minIntervalMs?: number;
+}): boolean {
+  const { lastSentAtMs, nowMs, minIntervalMs = FOREGROUND_HEARTBEAT_MIN_INTERVAL_MS } = params;
+  if (lastSentAtMs === null || !Number.isFinite(lastSentAtMs)) {
+    return true;
+  }
+  if (!Number.isFinite(nowMs) || nowMs < lastSentAtMs) {
+    return true;
+  }
+  return nowMs - lastSentAtMs >= minIntervalMs;
+}
+
 export const AuthChallengeResponseSchema = z.object({
   nonce: z.string().trim().min(16).max(128),
 });
@@ -174,6 +199,7 @@ export const SafeUserProfileRowSchema = z.object({
   hometown_district: z.string(),
   interests: z.array(z.string()),
   status: AccountStatusSchema,
+  is_hometown_visit_verified: z.boolean().optional().default(false),
   whatsapp_alerts_opt_in: z.boolean(),
 });
 export type SafeUserProfileRow = z.infer<typeof SafeUserProfileRowSchema>;
@@ -201,6 +227,7 @@ export function mapRpcHouseholdToPin(
     hometownLat: m.hometown_lat,
     hometownLng: m.hometown_lng,
     vouchCount: m.vouch_count,
+    isHometownVisitVerified: m.is_hometown_visit_verified,
     interests: m.interests,
   }));
 

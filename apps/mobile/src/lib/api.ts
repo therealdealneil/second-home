@@ -3,6 +3,7 @@ import {
   CounterpartUserRowsSchema,
   CreateHouseholdResponseSchema,
   EXACT_HOMETOWN_RADIUS_METERS,
+  GpsHeartbeatResponseSchema,
   JoinHouseholdResponseSchema,
   MapQueryResponseSchema,
   RawConnectionRowsSchema,
@@ -19,6 +20,7 @@ import {
   type BlurredPreviewResult,
   type CreateHouseholdResponse,
   type DiscoveryFilters,
+  type GpsHeartbeatResponse,
   type GujaratLocation,
   type JoinHouseholdResponse,
   type LifeStage,
@@ -216,7 +218,7 @@ export async function fetchCurrentUserProfileAndHousehold(
   const { data: userRow, error: userErr } = await supabase
     .from("users")
     .select(
-      "id, household_id, is_household_admin, first_name, age_bracket, hometown_name, hometown_district, interests, status, whatsapp_alerts_opt_in",
+      "id, household_id, is_household_admin, first_name, age_bracket, hometown_name, hometown_district, interests, status, is_hometown_visit_verified, whatsapp_alerts_opt_in",
     )
     .eq("id", userId)
     .maybeSingle();
@@ -453,7 +455,7 @@ export async function sendLiveGpsHeartbeat(gps: {
   lng: number;
   accuracyMeters: number | null;
   mocked?: boolean;
-}): Promise<void> {
+}): Promise<GpsHeartbeatResponse> {
   const payload = {
     gps: {
       lat: gps.lat,
@@ -462,9 +464,9 @@ export async function sendLiveGpsHeartbeat(gps: {
       ...(gps.mocked !== undefined ? { mocked: gps.mocked } : {}),
     },
   };
-  await runWithAttestedRequest(payload, async (attestation, initiatingUserId) => {
+  return runWithAttestedRequest(payload, async (attestation, initiatingUserId) => {
     const supabase = requireSupabase();
-    const { error } = await supabase.functions.invoke("gps-heartbeat", {
+    const { data, error } = await supabase.functions.invoke("gps-heartbeat", {
       method: "POST",
       body: { ...payload, attestation },
     });
@@ -479,6 +481,11 @@ export async function sendLiveGpsHeartbeat(gps: {
       }
       throw new Error(message);
     }
+    const parsed = GpsHeartbeatResponseSchema.safeParse(data);
+    if (!parsed.success) {
+      throw new Error("Invalid response from GPS heartbeat.");
+    }
+    return parsed.data;
   });
 }
 

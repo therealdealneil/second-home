@@ -61,11 +61,14 @@ export default function MapHomeScreen() {
     updateFilters,
     toggleMapRegion,
     toggleGhostMode,
+    applyTrustFlags,
     resetPrototypeFlow,
   } = useAppFlow();
 
   const lastOriginParamRef = useRef<string | null>(null);
   const lastHeartbeatFixRef = useRef<string | null>(null);
+  const currentHouseholdIdRef = useRef<string | null>(myHousehold?.householdId ?? null);
+  const isMountedRef = useRef(true);
   const [liveBlurredPreview, setLiveBlurredPreview] = useState<{
     key: string;
     result: BlurredPreviewResult;
@@ -180,6 +183,17 @@ export default function MapHomeScreen() {
   }, [previewKey, state.confirmedNeighborhood, state.phase, state.selectedOrigin]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    currentHouseholdIdRef.current = myHousehold?.householdId ?? null;
+  }, [myHousehold?.householdId]);
+
+  useEffect(() => {
     if (!state.isAuthenticated || !myHousehold || !location.rawGpsFix) {
       return;
     }
@@ -188,8 +202,15 @@ export default function MapHomeScreen() {
       return;
     }
     lastHeartbeatFixRef.current = key;
-    void sendLiveGpsHeartbeat(location.rawGpsFix).catch(() => undefined);
-  }, [location.rawGpsFix, myHousehold, state.isAuthenticated]);
+    const targetHouseholdId = myHousehold.householdId;
+    void sendLiveGpsHeartbeat(location.rawGpsFix)
+      .then((result) => {
+        if (isMountedRef.current && currentHouseholdIdRef.current === targetHouseholdId) {
+          applyTrustFlags(result);
+        }
+      })
+      .catch(() => undefined);
+  }, [applyTrustFlags, location.rawGpsFix, myHousehold, state.isAuthenticated]);
 
   const blurredPreview =
     previewKey && liveBlurredPreview?.key === previewKey ? liveBlurredPreview.result : null;
