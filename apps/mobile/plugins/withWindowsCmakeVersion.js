@@ -11,9 +11,6 @@ const DEFAULT_CMAKE_VERSION = "3.31.6";
 
 const GRADLE_SNIPPET = `if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) {
   subprojects { sub ->
-    if (sub.projectDir.path.contains("node_modules")) {
-      sub.layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("nm/" + sub.name))
-    }
     def configureWindowsCmake = {
       def androidComponents = sub.extensions.findByName("androidComponents")
       if (androidComponents != null) {
@@ -49,6 +46,11 @@ function applyWindowsCmakeToBuildGradle(contents) {
  * exceeding MAX_PATH (260 chars). Pinning CMake 3.31.6 (Ninja 1.12.1) via AGP 9's
  * `androidComponents.finalizeDsl` before `expo-root-project` avoids both the
  * 260-char Stat/dirty-manifest bug and AGP 9's late-mutation error.
+ *
+ * Intentionally does NOT override `sub.layout.buildDirectory`, because redirecting
+ * it moves React Native codegen `.h`/`.cpp` outputs away from where
+ * `react-native-reanimated`'s `CMakeLists.txt` and `Android-autolinking.cmake`
+ * expect them.
  */
 function withWindowsCmakeVersion(config) {
   return withProjectBuildGradle(config, (exportedConfig) => {
