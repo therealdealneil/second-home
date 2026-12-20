@@ -7,11 +7,12 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { HometownShareCard, type HometownShareCardRef } from "@/components/share/HometownShareCard";
 import { shareHometownCardImage, shareHometownCardText } from "@/lib/hometownCardShare";
 import { dismissOrReturnHome } from "@/lib/navigation";
@@ -19,6 +20,7 @@ import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function HometownCardSheet() {
   const router = useRouter();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const {
     state,
     isHydrated,
@@ -84,6 +86,17 @@ export default function HometownCardSheet() {
   const isDiscoveryPending = isLoadingDiscovery || Boolean(discoveryError);
   const shareDisabled = isBusy || isDiscoveryPending;
 
+  const cardWidth = format === "status" ? 270 : 340;
+  const cardHeight = format === "status" ? 480 : 425;
+  const maxPreviewHeight = Math.min(Math.max(220, Math.round(windowHeight * 0.36)), 300);
+  const maxPreviewWidth = Math.max(120, Math.min(windowWidth - 72, 340));
+  const previewScale = Math.max(
+    0.25,
+    Math.min(1, maxPreviewHeight / cardHeight, maxPreviewWidth / cardWidth),
+  );
+  const scaledWidth = Math.round(cardWidth * previewScale);
+  const scaledHeight = Math.round(cardHeight * previewScale);
+
   async function handleShareImage() {
     if (isBusy) return;
     setErrorMessage(null);
@@ -128,16 +141,26 @@ export default function HometownCardSheet() {
   }
 
   return (
-    <ScrollView
+    <SheetScrollView
       style={styles.container}
       contentContainerStyle={styles.scrollContent}
-      showsVerticalScrollIndicator={false}
+      bottomPadding={16}
     >
-      <Text style={styles.eyebrow}>VIRAL HOMETOWN CARD</Text>
-      <Text style={styles.title}>Share Your Hometown Card</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>Share Hometown Card</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={8}
+          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() => dismissOrReturnHome(router)}
+        >
+          <Ionicons name="close" size={20} color="#475569" />
+        </Pressable>
+      </View>
       <Text style={styles.subtitle}>
-        Optimized for WhatsApp Status and community groups. Only aggregate household counts are
-        shown—your exact address and phone stay private.
+        Aggregate household counts only—exact address and phone stay private.
       </Text>
 
       <View style={styles.formatRow} accessibilityRole="tablist">
@@ -183,7 +206,24 @@ export default function HometownCardSheet() {
       </View>
 
       <View style={styles.previewStage}>
-        <HometownShareCard ref={cardRef} model={model} format={format} />
+        <View
+          style={{
+            width: scaledWidth,
+            height: scaledHeight,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <View
+            style={{
+              width: cardWidth,
+              height: cardHeight,
+              transform: [{ scale: previewScale }],
+            }}
+          >
+            <HometownShareCard ref={cardRef} model={model} format={format} />
+          </View>
+        </View>
       </View>
 
       {isLoadingDiscovery ? (
@@ -223,43 +263,50 @@ export default function HometownCardSheet() {
         </View>
       ) : null}
 
-      <Pressable
-        accessibilityRole="button"
-        style={[styles.primaryButton, shareDisabled && styles.buttonDisabled]}
-        disabled={shareDisabled}
-        onPress={() => void handleShareImage()}
-      >
-        {busyAction === "image" ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
-        ) : (
-          <Ionicons name="image-outline" size={18} color="#FFFFFF" />
-        )}
-        <Text style={styles.primaryButtonText}>Share Image Card</Text>
-      </Pressable>
+      <View style={styles.actionsRow}>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.primaryButton, shareDisabled && styles.buttonDisabled]}
+          disabled={shareDisabled}
+          onPress={() => void handleShareImage()}
+        >
+          {busyAction === "image" ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="image-outline" size={18} color="#FFFFFF" />
+          )}
+          <Text
+            style={styles.primaryButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            Share Image
+          </Text>
+        </Pressable>
 
-      <Pressable
-        accessibilityRole="button"
-        style={[styles.whatsappButton, shareDisabled && styles.buttonDisabled]}
-        disabled={shareDisabled}
-        onPress={() => void handleShareWhatsappText()}
-      >
-        {busyAction === "text" ? (
-          <ActivityIndicator size="small" color="#15803D" />
-        ) : (
-          <Ionicons name="logo-whatsapp" size={18} color="#15803D" />
-        )}
-        <Text style={styles.whatsappButtonText}>Share Link on WhatsApp</Text>
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        style={styles.closeButton}
-        disabled={isBusy}
-        onPress={() => dismissOrReturnHome(router)}
-      >
-        <Text style={styles.closeButtonText}>Close</Text>
-      </Pressable>
-    </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.whatsappButton, shareDisabled && styles.buttonDisabled]}
+          disabled={shareDisabled}
+          onPress={() => void handleShareWhatsappText()}
+        >
+          {busyAction === "text" ? (
+            <ActivityIndicator size="small" color="#15803D" />
+          ) : (
+            <Ionicons name="logo-whatsapp" size={18} color="#15803D" />
+          )}
+          <Text
+            style={styles.whatsappButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            WhatsApp Link
+          </Text>
+        </Pressable>
+      </View>
+    </SheetScrollView>
   );
 }
 
@@ -269,24 +316,33 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   scrollContent: {
-    padding: 24,
-    paddingBottom: 40,
-    gap: 14,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    gap: 10,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  closeIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
   },
   title: {
-    fontSize: 22,
+    flex: 1,
+    fontSize: 20,
     fontWeight: "700",
     color: "#0F172A",
   },
   subtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 17,
     color: "#475569",
   },
   formatRow: {
@@ -322,8 +378,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#F8FAFC",
-    borderRadius: 24,
-    padding: 16,
+    borderRadius: 20,
+    padding: 12,
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
@@ -365,27 +421,35 @@ const styles = StyleSheet.create({
     color: "#991B1B",
     textDecorationLine: "underline",
   },
+  actionsRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
   primaryButton: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     backgroundColor: "#0F766E",
-    paddingVertical: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 10,
     borderRadius: 14,
   },
   primaryButtonText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
   },
   whatsappButton: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     backgroundColor: "#DCFCE7",
     paddingVertical: 13,
+    paddingHorizontal: 10,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "#86EFAC",
@@ -394,19 +458,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#15803D",
-  },
-  closeButton: {
-    backgroundColor: "#FFFFFF",
-    paddingVertical: 12,
-    borderRadius: 14,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  closeButtonText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#475569",
   },
   buttonDisabled: {
     opacity: 0.6,

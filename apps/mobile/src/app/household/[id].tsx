@@ -22,12 +22,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
@@ -35,6 +35,7 @@ import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function HouseholdDrawerSheet() {
   const router = useRouter();
+  const bottomPadding = useSheetBottomPadding(20);
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const {
     state,
@@ -76,7 +77,7 @@ export default function HouseholdDrawerSheet() {
 
   if (!household && isLoadingDiscovery) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
         <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
         <ActivityIndicator size="large" color="#0F766E" />
         <Text style={styles.body}>Loading household…</Text>
@@ -86,7 +87,7 @@ export default function HouseholdDrawerSheet() {
 
   if (!household || state.blockedHouseholdIds.includes(household.householdId)) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
         <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
         <Text style={styles.title}>
           {household ? "Household blocked" : "Household unavailable"}
@@ -276,10 +277,9 @@ export default function HouseholdDrawerSheet() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={styles.container}
     >
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+      <SheetScrollView
         automaticallyAdjustKeyboardInsets
+        bottomPadding={20}
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.header}>
@@ -610,7 +610,7 @@ export default function HouseholdDrawerSheet() {
             <Text style={styles.secondaryButtonText}>Close Drawer</Text>
           </Pressable>
         </View>
-      </ScrollView>
+      </SheetScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -620,10 +620,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#FFFFFF",
   },
+  fallbackContainer: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    gap: 12,
+  },
   scrollContent: {
     padding: 20,
     gap: 14,
-    paddingBottom: 32,
   },
   header: {
     gap: 6,

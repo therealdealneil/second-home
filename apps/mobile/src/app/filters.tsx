@@ -12,13 +12,15 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function FiltersSheet() {
   const router = useRouter();
   const { state, updateFilters } = useAppFlow();
+  const bottomPadding = useSheetBottomPadding(12);
 
   function setOriginMode(originMode: OriginMatchMode) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -47,11 +49,15 @@ export default function FiltersSheet() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: bottomPadding }]}>
       <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
       <Text style={styles.title}>Filter San Antonio Matches</Text>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
+      <SheetScrollView
+        bottomPadding={12}
+        includeSafeAreaBottom={false}
+        contentContainerStyle={styles.scrollBody}
+      >
         <Text style={styles.sectionLabel}>Origin Match</Text>
         <View style={styles.pillsRow}>
           <Pressable
@@ -139,7 +145,7 @@ export default function FiltersSheet() {
             );
           })}
         </View>
-      </ScrollView>
+      </SheetScrollView>
 
       <View style={styles.footerRow}>
         <Pressable
@@ -160,7 +166,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#FFFFFF",
-    padding: 24,
+    paddingHorizontal: 24,
+    paddingTop: 24,
     gap: 12,
   },
   eyebrow: {
@@ -176,7 +183,6 @@ const styles = StyleSheet.create({
   },
   scrollBody: {
     gap: 10,
-    paddingBottom: 12,
   },
   sectionLabel: {
     marginTop: 4,

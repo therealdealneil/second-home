@@ -12,12 +12,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
 import { dismissOrReturnHome } from "@/lib/navigation";
 
@@ -71,11 +71,7 @@ export default function MetroWaitlistSheet() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={styles.container}
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <SheetScrollView contentContainerStyle={styles.scrollContent} bottomPadding={20}>
         <Text style={styles.eyebrow}>METRO EXPANSION WAITLIST · F-17</Text>
         <Text style={styles.title}>We&apos;re currently live in San Antonio!</Text>
         <Text style={styles.body}>
@@ -185,7 +181,7 @@ export default function MetroWaitlistSheet() {
         >
           <Text style={styles.secondaryButtonText}>Back to San Antonio Map</Text>
         </Pressable>
-      </ScrollView>
+      </SheetScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -197,7 +193,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 24,
-    paddingBottom: 36,
     gap: 12,
   },
   eyebrow: {

@@ -3,7 +3,8 @@ import type { LiveConnectionRecord } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
@@ -93,10 +94,10 @@ export default function IncomingRequestsSheet() {
   }
 
   return (
-    <ScrollView
+    <SheetScrollView
       style={styles.container}
       contentContainerStyle={styles.scrollContent}
-      showsVerticalScrollIndicator={false}
+      bottomPadding={20}
     >
       <View style={styles.headerRow}>
         <View>
@@ -187,7 +188,7 @@ export default function IncomingRequestsSheet() {
       <Pressable style={styles.closeBtn} onPress={() => dismissOrReturnHome(router)}>
         <Text style={styles.closeBtnText}>Close</Text>
       </Pressable>
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 
@@ -198,7 +199,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 24,
-    paddingBottom: 36,
     gap: 14,
   },
   headerRow: {

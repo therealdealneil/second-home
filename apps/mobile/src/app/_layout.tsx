@@ -76,7 +76,7 @@ export default function RootLayout() {
                 options={{
                   presentation: "formSheet",
                   headerShown: false,
-                  sheetAllowedDetents: [0.6],
+                  sheetAllowedDetents: [0.7, 0.9],
                   sheetInitialDetentIndex: 0,
                   sheetGrabberVisible: true,
                   sheetCornerRadius: 24,
@@ -87,7 +87,7 @@ export default function RootLayout() {
                 options={{
                   presentation: "formSheet",
                   headerShown: false,
-                  sheetAllowedDetents: [0.65, 0.9],
+                  sheetAllowedDetents: [0.8, 0.92],
                   sheetInitialDetentIndex: 0,
                   sheetGrabberVisible: true,
                   sheetCornerRadius: 24,

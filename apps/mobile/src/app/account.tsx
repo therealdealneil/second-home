@@ -8,12 +8,12 @@ import {
   Alert,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
   View,
 } from "react-native";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { clearStoredAppleAttestKey } from "@/lib/attestation";
 import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
@@ -134,13 +134,24 @@ export default function AccountSheet() {
   }
 
   return (
-    <ScrollView
+    <SheetScrollView
       style={styles.container}
       contentContainerStyle={styles.scrollContent}
-      showsVerticalScrollIndicator={false}
+      bottomPadding={16}
     >
-      <Text style={styles.eyebrow}>ACCOUNT &amp; PRIVACY</Text>
-      <Text style={styles.title}>Your Account</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>Your Account</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={8}
+          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() => dismissOrReturnHome(router)}
+        >
+          <Ionicons name="close" size={20} color="#475569" />
+        </Pressable>
+      </View>
 
       <View style={styles.card}>
         <View style={styles.row}>
@@ -204,7 +215,7 @@ export default function AccountSheet() {
               <View style={styles.alertCol}>
                 <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
                 <Text style={styles.alertSub}>
-                  Notify on WhatsApp when a neighbor from your district joins within 10 mi
+                  Alert on WhatsApp when district neighbors join within 10 mi
                 </Text>
               </View>
               <Switch
@@ -231,13 +242,8 @@ export default function AccountSheet() {
         ) : null}
       </View>
 
-      {myHousehold?.inviteCode ? (
-        <View style={styles.inviteCard}>
-          <Text style={styles.inviteTitle}>Add Spouse / Family in Your Home</Text>
-          <Text style={styles.inviteBody}>
-            Share your household invite code ({myHousehold.inviteCode}) so family at your address
-            join your shared pin.
-          </Text>
+      <View style={styles.quickActionsCol}>
+        {myHousehold?.inviteCode ? (
           <Pressable
             accessibilityRole="button"
             style={styles.inviteBtn}
@@ -253,24 +259,10 @@ export default function AccountSheet() {
             }}
           >
             <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
-            <Text style={styles.inviteBtnText}>Invite via WhatsApp</Text>
+            <Text style={styles.inviteBtnText}>Invite Family · {myHousehold.inviteCode}</Text>
           </Pressable>
-          {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
-        </View>
-      ) : null}
+        ) : null}
 
-      {errorMessage ? (
-        <View style={styles.errorBanner}>
-          <Ionicons name="warning" size={16} color="#B91C1C" />
-          <Text style={styles.errorText}>{errorMessage}</Text>
-        </View>
-      ) : null}
-
-      <View style={styles.shareCard}>
-        <Text style={styles.shareCardTitle}>Viral Hometown Card</Text>
-        <Text style={styles.shareCardBody}>
-          Share an aggregate neighborhood count card to WhatsApp Status or community groups.
-        </Text>
         <Pressable
           accessibilityRole="button"
           style={styles.shareCardBtn}
@@ -280,37 +272,48 @@ export default function AccountSheet() {
           }}
         >
           <Ionicons name="share-social-outline" size={17} color="#0F766E" />
-          <Text style={styles.shareCardBtnText}>Share Your Hometown Card</Text>
+          <Text style={styles.shareCardBtnText}>Share Hometown Card</Text>
         </Pressable>
+
+        {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
-        disabled={isBusy}
-        onPress={() =>
-          confirmDialog(
-            "Sign out?",
-            "You can sign back in anytime with Apple or Google.",
-            "Sign Out",
-            () => void runSignOut(),
-          )
-        }
-      >
-        {busyAction === "sign_out" ? (
-          <ActivityIndicator size="small" color="#0F172A" />
-        ) : (
-          <Ionicons name="log-out-outline" size={18} color="#0F172A" />
-        )}
-        <Text style={styles.signOutButtonText}>Sign Out</Text>
-      </Pressable>
+      {errorMessage ? (
+        <View style={styles.errorBanner}>
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
 
-      <View style={styles.dangerCard}>
-        <Text style={styles.dangerTitle}>Danger Zone</Text>
-        <Text style={styles.dangerBody}>
-          Permanently deletes your account, connections, and household pin if no other family
-          members remain. This cannot be undone.
-        </Text>
+      <View style={styles.accountActionsRow}>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() =>
+            confirmDialog(
+              "Sign out?",
+              "You can sign back in anytime with Apple or Google.",
+              "Sign Out",
+              () => void runSignOut(),
+            )
+          }
+        >
+          {busyAction === "sign_out" ? (
+            <ActivityIndicator size="small" color="#0F172A" />
+          ) : (
+            <Ionicons name="log-out-outline" size={17} color="#0F172A" />
+          )}
+          <Text
+            style={styles.signOutButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            Sign Out
+          </Text>
+        </Pressable>
+
         <Pressable
           accessibilityRole="button"
           style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
@@ -327,20 +330,18 @@ export default function AccountSheet() {
           {busyAction === "delete" ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
-            <Ionicons name="trash-outline" size={17} color="#FFFFFF" />
+            <Ionicons name="trash-outline" size={16} color="#FFFFFF" />
           )}
-          <Text style={styles.deleteButtonText}>Delete Account</Text>
+          <Text
+            style={styles.deleteButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            Delete Account
+          </Text>
         </Pressable>
       </View>
-
-      <Pressable
-        accessibilityRole="button"
-        style={styles.closeButton}
-        disabled={isBusy}
-        onPress={() => dismissOrReturnHome(router)}
-      >
-        <Text style={styles.closeButtonText}>Close</Text>
-      </Pressable>
 
       <View style={styles.legalLinksRow}>
         <Pressable onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}>
@@ -351,7 +352,7 @@ export default function AccountSheet() {
           <Text style={styles.legalLink}>Terms of Service</Text>
         </Pressable>
       </View>
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 
@@ -361,26 +362,35 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   scrollContent: {
-    padding: 24,
-    paddingBottom: 36,
-    gap: 14,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    gap: 12,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  closeIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
   },
   title: {
-    fontSize: 22,
+    flex: 1,
+    fontSize: 20,
     fontWeight: "700",
     color: "#0F172A",
   },
   card: {
     backgroundColor: "#F8FAFC",
     borderRadius: 16,
-    padding: 16,
-    gap: 12,
+    padding: 14,
+    gap: 10,
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
@@ -468,23 +478,8 @@ const styles = StyleSheet.create({
     textAlign: "right",
     flexShrink: 1,
   },
-  inviteCard: {
-    backgroundColor: "#F0FDF4",
-    borderRadius: 16,
-    padding: 16,
+  quickActionsCol: {
     gap: 8,
-    borderWidth: 1,
-    borderColor: "#BBF7D0",
-  },
-  inviteTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#14532D",
-  },
-  inviteBody: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: "#166534",
   },
   inviteBtn: {
     flexDirection: "row",
@@ -494,6 +489,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#DCFCE7",
     borderRadius: 12,
     paddingVertical: 11,
+    paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: "#86EFAC",
   },
@@ -505,24 +501,7 @@ const styles = StyleSheet.create({
   inviteNotice: {
     fontSize: 11,
     color: "#166534",
-  },
-  shareCard: {
-    backgroundColor: "#F0FDFA",
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: "#99F6E4",
-  },
-  shareCardTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#115E59",
-  },
-  shareCardBody: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: "#0F766E",
+    textAlign: "center",
   },
   shareCardBtn: {
     flexDirection: "row",
@@ -532,6 +511,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#CCFBF1",
     borderRadius: 12,
     paddingVertical: 11,
+    paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: "#5EEAD4",
   },
@@ -556,64 +536,41 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#B91C1C",
   },
+  accountActionsRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
   signOutButton: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     backgroundColor: "#F1F5F9",
-    paddingVertical: 14,
-    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 12,
   },
   signOutButtonText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "700",
     color: "#0F172A",
   },
-  dangerCard: {
-    backgroundColor: "#FEF2F2",
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
-  dangerTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#991B1B",
-  },
-  dangerBody: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: "#7F1D1D",
-  },
   deleteButton: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     backgroundColor: "#B91C1C",
-    paddingVertical: 13,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
     borderRadius: 12,
   },
   deleteButtonText: {
     fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
-  },
-  closeButton: {
-    backgroundColor: "#FFFFFF",
-    paddingVertical: 12,
-    borderRadius: 14,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  closeButtonText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#475569",
   },
   buttonDisabled: {
     opacity: 0.6,

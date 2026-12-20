@@ -7,12 +7,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { sendLiveSmsOtp } from "@/lib/api";
 import {
   activateVerifiedAccount,
@@ -151,11 +151,7 @@ export default function SoftAuthSheet() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       style={styles.container}
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+      <SheetScrollView contentContainerStyle={styles.scrollContent} bottomPadding={20}>
         <Text style={styles.eyebrow}>VERIFIED COMMUNITY ACCESS</Text>
         <Text style={styles.title}>
           {step === "phone_otp" ? "Verify your WhatsApp number" : "Unlock nearby neighbors"}
@@ -355,7 +351,7 @@ export default function SoftAuthSheet() {
             ) : null}
           </View>
         )}
-      </ScrollView>
+      </SheetScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -367,7 +363,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 24,
-    paddingBottom: 36,
     gap: 12,
   },
   eyebrow: {
