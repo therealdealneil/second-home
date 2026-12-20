@@ -402,6 +402,78 @@ export function isEligibleForVouch(acceptedAtMs: number, nowMs: number): boolean
   return nowMs - acceptedAtMs >= VOUCH_UNLOCK_HOURS * 3_600 * 1000;
 }
 
+export type VouchEligibility = {
+  eligible: boolean;
+  remainingMs: number;
+  remainingHours: number;
+};
+
+/**
+ * Computes whether a connection's `respondedAt` ISO timestamp has crossed the
+ * 48-hour post-acceptance vouching gate, plus remaining wait time if locked.
+ */
+export function getVouchEligibility(
+  respondedAtIso: string | null | undefined,
+  nowMs: number = Date.now(),
+): VouchEligibility {
+  const unlockDurationMs = VOUCH_UNLOCK_HOURS * 3_600 * 1000;
+  if (!respondedAtIso || !Number.isFinite(nowMs)) {
+    return {
+      eligible: false,
+      remainingMs: unlockDurationMs,
+      remainingHours: VOUCH_UNLOCK_HOURS,
+    };
+  }
+  const acceptedAtMs = Date.parse(respondedAtIso);
+  if (!Number.isFinite(acceptedAtMs)) {
+    return {
+      eligible: false,
+      remainingMs: unlockDurationMs,
+      remainingHours: VOUCH_UNLOCK_HOURS,
+    };
+  }
+  const remainingMs = Math.max(0, acceptedAtMs + unlockDurationMs - nowMs);
+  return {
+    eligible: isEligibleForVouch(acceptedAtMs, nowMs),
+    remainingMs,
+    remainingHours: remainingMs === 0 ? 0 : Math.ceil(remainingMs / 3_600_000),
+  };
+}
+
+export type VouchCandidateConnection = {
+  counterpartUserId: string;
+  status: string;
+  respondedAt: string | null;
+};
+
+/**
+ * Returns accepted connections that have passed the 48-hour vouching gate and
+ * have not yet been vouched or dismissed in the current session.
+ */
+export function getEligibleVouchCandidates<T extends VouchCandidateConnection>(
+  connections: readonly T[],
+  vouchedUserIds: readonly string[],
+  dismissedUserIds: readonly string[] = [],
+  nowMs: number = Date.now(),
+): T[] {
+  const vouchedSet = new Set(vouchedUserIds);
+  const dismissedSet = new Set(dismissedUserIds);
+
+  return connections
+    .filter(
+      (conn) =>
+        conn.status === "accepted" &&
+        !vouchedSet.has(conn.counterpartUserId) &&
+        !dismissedSet.has(conn.counterpartUserId) &&
+        getVouchEligibility(conn.respondedAt, nowMs).eligible,
+    )
+    .sort((a, b) => {
+      const aMs = a.respondedAt ? Date.parse(a.respondedAt) : 0;
+      const bMs = b.respondedAt ? Date.parse(b.respondedAt) : 0;
+      return aMs - bMs;
+    });
+}
+
 /**
  * Checks whether a San Antonio GPS heartbeat is within 15 miles of the household's exact location.
  */

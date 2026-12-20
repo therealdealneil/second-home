@@ -6,12 +6,14 @@ import {
   GpsHeartbeatResponseSchema,
   JoinHouseholdResponseSchema,
   MapQueryResponseSchema,
+  MyVouchRowsSchema,
   RawConnectionRowsSchema,
   RespondConnectionRowsSchema,
   SafeHouseholdRowSchema,
   SafeUserProfileRowSchema,
   SendConnectionResponseSchema,
   SendSmsOtpResponseSchema,
+  VouchForUserRowsSchema,
   WaitlistSignupResponseSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcHouseholdToPin,
@@ -31,6 +33,7 @@ import {
   type SafeUserProfileRow,
   type SchemaParser,
   type SendConnectionResponse,
+  type VouchForUserRow,
   type WaitlistMetro,
 } from "@second-home/shared";
 import { clearStoredAppleAttestKey, runWithAttestedRequest } from "./attestation";
@@ -408,12 +411,32 @@ export async function blockLiveUser(targetUserId: string): Promise<void> {
   }
 }
 
-export async function vouchLiveUser(targetUserId: string): Promise<void> {
+export async function fetchMyVouchedUserIds(userId: string): Promise<string[]> {
   const supabase = requireSupabase();
-  const { error } = await supabase.rpc("vouch_for_user", { p_vouched_user_id: targetUserId });
+  const { data, error } = await supabase
+    .from("hometown_vouches")
+    .select("vouched_user_id")
+    .eq("voucher_id", userId);
+
   if (error) {
     throw new Error(error.message);
   }
+
+  return MyVouchRowsSchema.parse(data ?? []).map((row) => row.vouched_user_id);
+}
+
+export async function vouchLiveUser(targetUserId: string): Promise<VouchForUserRow> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("vouch_for_user", { p_vouched_user_id: targetUserId });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const rows = VouchForUserRowsSchema.parse(data ?? []);
+  const first = rows[0];
+  if (!first) {
+    throw new Error("Vouch request did not return a confirmation.");
+  }
+  return first;
 }
 
 export async function reportLiveUser(params: {

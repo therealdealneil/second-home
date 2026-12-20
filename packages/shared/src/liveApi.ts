@@ -170,6 +170,20 @@ export const CounterpartUserRowSchema = z.object({
 export const CounterpartUserRowsSchema = z.array(CounterpartUserRowSchema);
 export const RespondConnectionRowsSchema = z.array(RespondConnectionRowSchema);
 
+export const VouchForUserRowSchema = z.object({
+  vouch_id: z.string().uuid(),
+  vouched_user_id: z.string().uuid(),
+  vouch_count: z.number().int().nonnegative(),
+  already_vouched: z.boolean(),
+});
+export type VouchForUserRow = z.infer<typeof VouchForUserRowSchema>;
+export const VouchForUserRowsSchema = z.array(VouchForUserRowSchema);
+
+export const MyVouchRowSchema = z.object({
+  vouched_user_id: z.string().uuid(),
+});
+export const MyVouchRowsSchema = z.array(MyVouchRowSchema);
+
 export type SchemaParser<T> = {
   safeParse: (data: unknown) => { success: true; data: T } | { success: false; error: unknown };
 };
