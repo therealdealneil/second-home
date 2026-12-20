@@ -5,6 +5,7 @@ import {
   type AggregatedH3Cell,
   type GujaratLocation,
 } from "@second-home/shared";
+import Link from "next/link";
 import { formatHexClusterHeadline, summarizeVisibleClusters } from "@/lib/explorerHelpers";
 
 type HexClusterDetailCardProps = {
@@ -120,6 +121,12 @@ export function HexClusterDetailCard({
             See Who&apos;s Near Me
           </button>
         ) : null}
+        <Link
+          href="/waitlist"
+          className="block text-center text-xs font-medium text-slate-600 transition hover:text-orange-700 hover:underline"
+        >
+          Live outside San Antonio? Join the expansion waitlist →
+        </Link>
         <p className="text-xs leading-relaxed text-slate-500">
           Read-only preview: web maps show aggregated H3 cells (≥ {MIN_HOUSEHOLDS_PER_HEX}{" "}
           households) only. Account creation and neighbor pins require hardware GPS on the mobile

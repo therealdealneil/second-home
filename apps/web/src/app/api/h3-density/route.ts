@@ -1,16 +1,7 @@
 import { GujaratDistrictSchema } from "@second-home/shared";
 import { NextResponse } from "next/server";
 import { fetchWebH3Density } from "@/lib/h3Density";
-
-function extractVisitorIp(request: Request): string | undefined {
-  // Prefer Vercel-managed client IP headers; ignore client-supplied cf-connecting-ip.
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
-
-  const forwarded = request.headers.get("x-forwarded-for");
-  const firstHop = forwarded?.split(",")[0]?.trim();
-  return firstHop || undefined;
-}
+import { extractVisitorIp } from "@/lib/requestIp";
 
 export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);

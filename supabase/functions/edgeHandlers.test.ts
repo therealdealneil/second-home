@@ -2879,6 +2879,125 @@ describe("Step 3.3 Edge Function handlers", () => {
     );
     expect(limitedRes.status).toBe(429);
   });
+
+  it("waitlist-signup honors trusted proxy visitor IP headers and ignores spoofed headers", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb(authUsers);
+    const capturedSources: string[] = [];
+
+    const spyDb: EdgeDbAdapter = {
+      ...db,
+      async createWaitlistSignup(input) {
+        capturedSources.push(input.source);
+        return { id: `wl-${capturedSources.length}`, alreadySignedUp: false };
+      },
+    };
+
+    const handler = createWaitlistSignupHandler({
+      db: spyDb,
+      redis: redis.client,
+      trustedProxySecret: "proxy-secret-xyz",
+      nowMs: () => 1_700_000_000_000,
+    });
+
+    // Exhaust 5/hr limit for visitor IP A via trusted proxy headers
+    for (let i = 0; i < 5; i++) {
+      const res = await handler(
+        new Request("https://edge.local/waitlist-signup", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "10.0.0.1",
+            "x-secondhome-proxy-secret": "proxy-secret-xyz",
+            "x-secondhome-client-ip": "203.0.113.10",
+          },
+          body: JSON.stringify({
+            metro: "Austin, TX",
+            contact: `visitor-a-${i}@example.com`,
+            source: "web",
+          }),
+        }),
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const blockedA = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "10.0.0.1",
+          "x-secondhome-proxy-secret": "proxy-secret-xyz",
+          "x-secondhome-client-ip": "203.0.113.10",
+        },
+        body: JSON.stringify({
+          metro: "Austin, TX",
+          contact: "visitor-a-6@example.com",
+          source: "web",
+        }),
+      }),
+    );
+    expect(blockedA.status).toBe(429);
+
+    // Distinct visitor IP B through the same proxy IP is still allowed
+    const allowedB = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "10.0.0.1",
+          "x-secondhome-proxy-secret": "proxy-secret-xyz",
+          "x-secondhome-client-ip": "203.0.113.11",
+        },
+        body: JSON.stringify({
+          metro: "Houston, TX",
+          contact: "visitor-b@example.com",
+          source: "web",
+        }),
+      }),
+    );
+    expect(allowedB.status).toBe(200);
+    expect(await allowedB.json()).toEqual({ ok: true, resolvedCity: "Houston, TX" });
+    expect(capturedSources).toEqual(["web", "web", "web", "web", "web", "web"]);
+
+    // Spoofed x-secondhome-client-ip without valid secret falls back to x-forwarded-for (10.0.0.1)
+    for (let i = 0; i < 5; i++) {
+      const spoofed = await handler(
+        new Request("https://edge.local/waitlist-signup", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "10.0.0.1",
+            "x-secondhome-proxy-secret": "wrong-secret",
+            "x-secondhome-client-ip": `198.51.100.${i + 20}`,
+          },
+          body: JSON.stringify({
+            metro: "Austin, TX",
+            contact: `spoof-${i}@example.com`,
+            source: "web",
+          }),
+        }),
+      );
+      expect(spoofed.status).toBe(200);
+    }
+
+    const spoofedBlocked = await handler(
+      new Request("https://edge.local/waitlist-signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "10.0.0.1",
+          "x-secondhome-client-ip": "198.51.100.99",
+        },
+        body: JSON.stringify({
+          metro: "Austin, TX",
+          contact: "spoof-blocked@example.com",
+          source: "web",
+        }),
+      }),
+    );
+    expect(spoofedBlocked.status).toBe(429);
+  });
 });
 
 describe("delete-account handler", () => {
