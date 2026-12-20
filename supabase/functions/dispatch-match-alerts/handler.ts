@@ -19,11 +19,32 @@ const DispatchSweepSchema = z
 const DispatchMatchAlertsSchema = z.union([DispatchSingleHouseholdSchema, DispatchSweepSchema]);
 
 export type DispatchMatchAlertsDeps = {
-  expectedServiceRoleKey: string;
+  expectedServiceRoleKey?: string;
+  expectedSecretKeys?: readonly string[];
   dispatch: (householdId: string, options?: { resetCursor?: boolean }) => Promise<void>;
   sweep?: (limit?: number) => Promise<unknown>;
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
+
+function isAuthorizedServiceRequest(req: Request, deps: DispatchMatchAlertsDeps): boolean {
+  const expectedKeys = [deps.expectedServiceRoleKey, ...(deps.expectedSecretKeys ?? [])].filter(
+    (key): key is string => typeof key === "string" && key.trim().length > 0,
+  );
+
+  if (expectedKeys.length === 0) {
+    return false;
+  }
+
+  const bearerToken = extractBearerToken(req);
+  const apiKeyHeader = req.headers.get("apikey")?.trim() || null;
+  const candidateTokens = [bearerToken, apiKeyHeader].filter(
+    (tok): tok is string => typeof tok === "string" && tok.length > 0,
+  );
+
+  return candidateTokens.some((tok) =>
+    expectedKeys.some((expected) => constantTimeEqualStrings(tok, expected)),
+  );
+}
 
 export function createDispatchMatchAlertsHandler(deps: DispatchMatchAlertsDeps) {
   return async function handleDispatchMatchAlerts(req: Request): Promise<Response> {
@@ -31,8 +52,7 @@ export function createDispatchMatchAlertsHandler(deps: DispatchMatchAlertsDeps) 
       return errorResponse(405, "method_not_allowed", "Method not allowed.");
     }
 
-    const token = extractBearerToken(req);
-    if (!token || !constantTimeEqualStrings(token, deps.expectedServiceRoleKey)) {
+    if (!isAuthorizedServiceRequest(req, deps)) {
       return errorResponse(401, "unauthorized", "Service authorization required.");
     }
 

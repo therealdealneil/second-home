@@ -3291,6 +3291,32 @@ describe("notify-connection-event handler", () => {
     );
     expect(ok.status).toBe(202);
     expect(scheduledHouseholds).toEqual(["10000000-0000-4000-8000-000000000002"]);
+
+    // Also accepts sb_secret_... via apikey header when expectedSecretKeys is configured
+    const secretHandler = createDispatchMatchAlertsHandler({
+      expectedSecretKeys: ["sb_secret_default_key"],
+      dispatch: async (householdId) => {
+        scheduledHouseholds.push(householdId);
+      },
+      sweep: async () => ({ sweptHouseholds: 0 }),
+    });
+    const wrongApiKey = await secretHandler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: { apikey: "sb_secret_wrong", "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "sweep" }),
+      }),
+    );
+    expect(wrongApiKey.status).toBe(401);
+
+    const validApiKey = await secretHandler(
+      new Request("https://edge.local/dispatch-match-alerts", {
+        method: "POST",
+        headers: { apikey: "sb_secret_default_key", "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "sweep" }),
+      }),
+    );
+    expect(validApiKey.status).toBe(202);
   });
 
   it("dispatch-match-alerts supports sweep mode, resetCursor, and rejects invalid payloads", async () => {

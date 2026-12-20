@@ -652,15 +652,15 @@ export async function dispatchNewHouseholdMatchAlerts(
       if (options.scheduleContinuation) {
         options.scheduleContinuation(householdId);
       } else if (supabaseUrl && serviceRoleKey) {
+        const authHeaders: Record<string, string> = serviceRoleKey.startsWith("sb_secret_")
+          ? { apikey: serviceRoleKey, "Content-Type": "application/json" }
+          : { Authorization: `Bearer ${serviceRoleKey}`, "Content-Type": "application/json" };
         scheduleEdgeBackgroundTask(
           fetchWithTimeout(
             `${supabaseUrl}/functions/v1/dispatch-match-alerts`,
             {
               method: "POST",
-              headers: {
-                Authorization: `Bearer ${serviceRoleKey}`,
-                "Content-Type": "application/json",
-              },
+              headers: authHeaders,
               body: JSON.stringify({ householdId }),
             },
             fetch,
