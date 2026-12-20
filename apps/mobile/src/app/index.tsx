@@ -58,6 +58,9 @@ export default function MapHomeScreen() {
     refreshLiveDiscovery,
     vouchMember,
     dismissVouchPrompt,
+    communityPins,
+    showCommunityPins,
+    toggleShowCommunityPins,
     dispatch,
     confirmNeighborhood,
     openAuthForIntent,
@@ -426,6 +429,12 @@ export default function MapHomeScreen() {
     [pathname],
   );
 
+  const selectedCommunityPinId = useMemo(
+    () =>
+      pathname.startsWith("/community-pin/") ? pathname.slice("/community-pin/".length) : null,
+    [pathname],
+  );
+
   const handlePressDiscoveryPin = useCallback(
     (householdId: string) => {
       const target = { pathname: "/household/[id]" as const, params: { id: householdId } };
@@ -433,6 +442,21 @@ export default function MapHomeScreen() {
         return;
       }
       if (pathname.startsWith("/household/")) {
+        router.replace(target);
+        return;
+      }
+      router.push(target);
+    },
+    [pathname, router],
+  );
+
+  const handlePressCommunityPin = useCallback(
+    (pinId: string) => {
+      const target = { pathname: "/community-pin/[id]" as const, params: { id: pinId } };
+      if (pathname === `/community-pin/${pinId}`) {
+        return;
+      }
+      if (pathname.startsWith("/community-pin/")) {
         router.replace(target);
         return;
       }
@@ -455,6 +479,11 @@ export default function MapHomeScreen() {
         gujaratPins={gujaratPins}
         selectedHouseholdId={selectedHouseholdId}
         onPressDiscoveryPin={handlePressDiscoveryPin}
+        communityPins={
+          state.phase === "discovery" && !isGujaratView && showCommunityPins ? communityPins : []
+        }
+        selectedCommunityPinId={selectedCommunityPinId}
+        onPressCommunityPin={handlePressCommunityPin}
         interactiveDragAdjust={
           state.phase === "confirm_neighborhood" && location.status === "snapped"
         }
@@ -484,6 +513,8 @@ export default function MapHomeScreen() {
               selectedOrigin={state.selectedOrigin}
               isGhostMode={state.isGhostMode}
               incomingRequestsCount={incomingPendingRequests.length}
+              showCommunityPins={showCommunityPins}
+              communityPinsCount={communityPins.length}
               onToggleOriginMode={() =>
                 updateFilters({
                   originMode:
@@ -492,6 +523,10 @@ export default function MapHomeScreen() {
               }
               onOpenFilters={() => router.push("/filters")}
               onToggleGhostMode={() => void toggleGhostMode()}
+              onToggleCommunityPins={toggleShowCommunityPins}
+              onAddCommunityPin={
+                isGujaratView ? undefined : () => router.push("/add-community-pin")
+              }
               onOpenRequests={() => router.push("/requests")}
               onOpenAccount={() => router.push("/account")}
             />

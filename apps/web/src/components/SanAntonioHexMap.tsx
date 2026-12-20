@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  COMMUNITY_PIN_CATEGORY_META,
+  communityPinsToGeoJson,
   h3CellsToGeoJson,
   h3CellsToLabelPointsGeoJson,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
   SAN_ANTONIO_NEIGHBORHOODS,
   type AggregatedH3Cell,
+  type CommunityPin,
   type LatLng,
 } from "@second-home/shared";
 import mapboxgl from "mapbox-gl";
@@ -23,6 +26,9 @@ export type SanAntonioHexMapProps = {
   selectedHexId: string | null;
   onSelectHex: (cell: AggregatedH3Cell) => void;
   flyToTarget?: MapFlyToTarget | null;
+  communityPins?: readonly CommunityPin[];
+  selectedPinId?: string | null;
+  onSelectCommunityPin?: (pin: CommunityPin) => void;
 };
 
 const HEX_SOURCE_ID = "h3-density-polygons";
@@ -31,6 +37,9 @@ const FILL_LAYER_ID = "h3-density-fill";
 const OUTLINE_LAYER_ID = "h3-density-outline";
 const SELECTED_OUTLINE_LAYER_ID = "h3-density-selected-outline";
 const LABEL_LAYER_ID = "h3-density-count-labels";
+const PINS_SOURCE_ID = "community-pins-source";
+const PINS_CIRCLE_LAYER_ID = "community-pins-circles";
+const PINS_SELECTED_LAYER_ID = "community-pins-selected";
 
 const SVG_BOUNDS = {
   minLng: -98.88,
@@ -63,6 +72,9 @@ function SvgFallbackHexMap({
   onSelectHex,
   flyToTarget,
   mapboxConfigured,
+  communityPins = [],
+  selectedPinId = null,
+  onSelectCommunityPin,
 }: SanAntonioHexMapProps & { mapboxConfigured: boolean }) {
   const activeCenter = flyToTarget ?? SAN_ANTONIO_DEFAULT_CENTER;
   const isZoomedIn = Boolean(flyToTarget?.zoom && flyToTarget.zoom >= 11.5);
@@ -176,6 +188,33 @@ function SvgFallbackHexMap({
             </g>
           );
         })}
+
+        {/* Community Spots ("Taste of Home") */}
+        {communityPins.map((pin) => {
+          const pt = projectToSvg(pin.lat, pin.lng);
+          const isSelected = pin.id === selectedPinId;
+          const color = COMMUNITY_PIN_CATEGORY_META[pin.category].color;
+          return (
+            <g
+              key={pin.id}
+              transform={`translate(${pt.x}, ${pt.y})`}
+              onClick={() => onSelectCommunityPin?.(pin)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onSelectCommunityPin?.(pin);
+                }
+              }}
+              tabIndex={0}
+              role="button"
+              aria-label={`${pin.name} (${COMMUNITY_PIN_CATEGORY_META[pin.category].label})`}
+              className="cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+            >
+              {isSelected ? <circle r="11" fill="none" stroke="#ffffff" strokeWidth="2.5" /> : null}
+              <circle r="7.5" fill={color} stroke="#ffffff" strokeWidth="2" />
+            </g>
+          );
+        })}
       </svg>
 
       <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-slate-950/80 px-2.5 py-1 text-xs text-slate-300 backdrop-blur">
@@ -190,6 +229,9 @@ export function SanAntonioHexMap({
   selectedHexId,
   onSelectHex,
   flyToTarget,
+  communityPins = [],
+  selectedPinId = null,
+  onSelectCommunityPin,
 }: SanAntonioHexMapProps) {
   const mapboxToken = (process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? "").trim();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -199,14 +241,19 @@ export function SanAntonioHexMap({
 
   const cellsRef = useRef(cells);
   const onSelectRef = useRef(onSelectHex);
+  const pinsRef = useRef(communityPins);
+  const onSelectPinRef = useRef(onSelectCommunityPin);
 
   useEffect(() => {
     cellsRef.current = cells;
     onSelectRef.current = onSelectHex;
-  }, [cells, onSelectHex]);
+    pinsRef.current = communityPins;
+    onSelectPinRef.current = onSelectCommunityPin;
+  }, [cells, communityPins, onSelectCommunityPin, onSelectHex]);
 
   const polygonGeoJson = useMemo(() => h3CellsToGeoJson(cells), [cells]);
   const labelGeoJson = useMemo(() => h3CellsToLabelPointsGeoJson(cells), [cells]);
+  const pinsGeoJson = useMemo(() => communityPinsToGeoJson(communityPins), [communityPins]);
 
   useEffect(() => {
     if (!mapboxToken || !containerRef.current || mapRef.current) {
@@ -316,6 +363,12 @@ export function SanAntonioHexMap({
       });
 
       map.on("click", FILL_LAYER_ID, (event) => {
+        const overlappingPins = map.queryRenderedFeatures(event.point, {
+          layers: [PINS_CIRCLE_LAYER_ID],
+        });
+        if (overlappingPins.length > 0) {
+          return;
+        }
         const feature = event.features?.[0] as
           { properties?: Record<string, unknown> | null } | undefined;
         const clickedHex = feature?.properties?.h3Index;
@@ -331,6 +384,56 @@ export function SanAntonioHexMap({
       });
 
       map.on("mouseleave", FILL_LAYER_ID, () => {
+        map.getCanvas().style.cursor = "";
+      });
+
+      map.addSource(PINS_SOURCE_ID, {
+        type: "geojson",
+        data: communityPinsToGeoJson(pinsRef.current),
+      });
+
+      map.addLayer({
+        id: PINS_SELECTED_LAYER_ID,
+        type: "circle",
+        source: PINS_SOURCE_ID,
+        filter: ["==", ["get", "id"], ""],
+        paint: {
+          "circle-radius": 13,
+          "circle-color": "#0f172a",
+          "circle-opacity": 0.22,
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#0f172a",
+        },
+      });
+
+      map.addLayer({
+        id: PINS_CIRCLE_LAYER_ID,
+        type: "circle",
+        source: PINS_SOURCE_ID,
+        paint: {
+          "circle-radius": 8,
+          "circle-color": ["get", "color"],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+
+      map.on("click", PINS_CIRCLE_LAYER_ID, (event) => {
+        const feature = event.features?.[0] as
+          { properties?: Record<string, unknown> | null } | undefined;
+        const clickedPinId = feature?.properties?.id;
+        if (typeof clickedPinId !== "string") return;
+        const match = pinsRef.current.find((p) => p.id === clickedPinId);
+        if (match) {
+          onSelectPinRef.current?.(match);
+        }
+      });
+
+      map.on("mouseenter", PINS_CIRCLE_LAYER_ID, () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+
+      map.on("mouseleave", PINS_CIRCLE_LAYER_ID, () => {
         map.getCanvas().style.cursor = "";
       });
 
@@ -357,13 +460,19 @@ export function SanAntonioHexMap({
     if (labelSource) {
       labelSource.setData(labelGeoJson);
     }
-  }, [labelGeoJson, mapReady, polygonGeoJson]);
+
+    const pinsSource = map.getSource(PINS_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
+    if (pinsSource) {
+      pinsSource.setData(pinsGeoJson);
+    }
+  }, [labelGeoJson, mapReady, pinsGeoJson, polygonGeoJson]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     map.setFilter(SELECTED_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], selectedHexId ?? ""]);
-  }, [mapReady, selectedHexId]);
+    map.setFilter(PINS_SELECTED_LAYER_ID, ["==", ["get", "id"], selectedPinId ?? ""]);
+  }, [mapReady, selectedHexId, selectedPinId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -383,6 +492,9 @@ export function SanAntonioHexMap({
         onSelectHex={onSelectHex}
         flyToTarget={flyToTarget}
         mapboxConfigured={Boolean(mapboxToken)}
+        communityPins={communityPins}
+        selectedPinId={selectedPinId}
+        onSelectCommunityPin={onSelectCommunityPin}
       />
     );
   }
