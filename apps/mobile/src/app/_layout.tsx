@@ -104,6 +104,17 @@ export default function RootLayout() {
                   sheetCornerRadius: 24,
                 }}
               />
+              <Stack.Screen
+                name="hometown-card"
+                options={{
+                  presentation: "formSheet",
+                  headerShown: false,
+                  sheetAllowedDetents: [0.85, 0.95],
+                  sheetInitialDetentIndex: 0,
+                  sheetGrabberVisible: true,
+                  sheetCornerRadius: 24,
+                }}
+              />
             </Stack>
           </AppFlowProvider>
         </SafeAreaProvider>

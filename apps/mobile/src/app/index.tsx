@@ -613,6 +613,7 @@ export default function MapHomeScreen() {
                   updateFilters({ originMode: "all_gujarat", radiusMiles: 25 })
                 }
                 onResetFilters={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
+                onOpenShareCard={() => router.push("/hometown-card")}
               />
             </>
           ) : null}

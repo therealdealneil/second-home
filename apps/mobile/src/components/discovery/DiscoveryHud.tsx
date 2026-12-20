@@ -188,6 +188,7 @@ type DiscoveryBottomTrayProps = {
   onSelectHousehold: (householdId: string) => void;
   onShowAllGujarat: () => void;
   onResetFilters: () => void;
+  onOpenShareCard?: () => void;
 };
 
 export function DiscoveryBottomTray({
@@ -198,6 +199,7 @@ export function DiscoveryBottomTray({
   onSelectHousehold,
   onShowAllGujarat,
   onResetFilters,
+  onOpenShareCard,
 }: DiscoveryBottomTrayProps) {
   const isGujarat = mapRegion === "gujarat";
 
@@ -209,7 +211,23 @@ export function DiscoveryBottomTray({
             ? `${households.length} San Antonio neighbor${households.length !== 1 ? "s" : ""} in Gujarat`
             : `${households.length} household${households.length !== 1 ? "s" : ""} near ${neighborhoodLabel}`}
         </Text>
-        {isGhostMode ? <Text style={styles.ghostHint}>Pin paused</Text> : null}
+        <View style={styles.trayHeaderRight}>
+          {isGhostMode ? <Text style={styles.ghostHint}>Pin paused</Text> : null}
+          {onOpenShareCard ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share hometown card"
+              style={styles.shareCardBtn}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                onOpenShareCard();
+              }}
+            >
+              <Ionicons name="share-social-outline" size={13} color="#0F766E" />
+              <Text style={styles.shareCardBtnText}>Share Card</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       {households.length === 0 ? (
@@ -345,9 +363,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   trayTitle: {
+    flex: 1,
     fontSize: 14,
     fontWeight: "700",
     color: "#0F172A",
+  },
+  trayHeaderRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  shareCardBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F0FDFA",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+  },
+  shareCardBtnText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0F766E",
   },
   ghostHint: {
     fontSize: 11,
