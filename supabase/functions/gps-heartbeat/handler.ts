@@ -214,7 +214,11 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
       }
 
       const precisionCheck = detectCoordinatePrecisionAnomaly(gps);
-      if (precisionCheck.anomalous) {
+      const hasExactIntegerCoord = Number.isInteger(gps.lat) || Number.isInteger(gps.lng);
+      const missingOrInvalidAccuracy =
+        precisionCheck.reasons.includes("invalid_or_missing_accuracy") ||
+        precisionCheck.reasons.includes("non_finite_coordinates");
+      if (hasExactIntegerCoord || missingOrInvalidAccuracy) {
         await deps.db.quarantineUser(authUser.id);
         return errorResponse(
           403,

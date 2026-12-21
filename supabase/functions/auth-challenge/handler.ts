@@ -178,7 +178,8 @@ export function createAuthChallengeHandler(deps: AuthChallengeDeps) {
     }
 
     const nonce = generateRandomNonceHex(32);
-    const expiresAt = new Date(nowMs + AUTH_NONCE_TTL_SECONDS * 1000).toISOString();
+    const issuedAtMs = (deps.nowMs ?? Date.now)();
+    const expiresAt = new Date(issuedAtMs + AUTH_NONCE_TTL_SECONDS * 1000).toISOString();
 
     try {
       await deps.redis.setEx(`auth_nonce:${user.id}:${nonce}`, AUTH_NONCE_TTL_SECONDS, "1");

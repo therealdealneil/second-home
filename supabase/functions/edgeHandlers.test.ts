@@ -624,10 +624,36 @@ describe("Edge Function handlers", () => {
     expect(res.headers.get("X-RateLimit-Limit")).toBe("30");
     expect(res.headers.get("X-RateLimit-Remaining")).toBe("29");
     expect(res.headers.get("X-RateLimit-Reset")).toBeTruthy();
-    const body = (await res.json()) as { nonce: string; expiresInSeconds: number };
+    const body = (await res.json()) as {
+      nonce: string;
+      expiresInSeconds: number;
+      expiresAt: string;
+    };
     expect(body.nonce).toMatch(/^[0-9a-f]{64}$/);
     expect(body.expiresInSeconds).toBe(60);
+    expect(body.expiresAt).toBe(new Date(1_700_000_000_000 + 60_000).toISOString());
     expect(await redis.client.get(`auth_nonce:${USER_A}:${body.nonce}`)).toBe("1");
+
+    // Verify expiresAt uses issuance-time clock rather than rate-limit check clock
+    let tick = 0;
+    const driftingNowMs = () => {
+      tick += 1;
+      return tick === 1 ? 1_700_000_000_000 : 1_700_000_005_000;
+    };
+    const driftingHandler = createAuthChallengeHandler({
+      db,
+      redis: redis.client,
+      nowMs: driftingNowMs,
+    });
+    const driftRes = await driftingHandler(
+      new Request("https://edge.local/auth-challenge", {
+        method: "GET",
+        headers: { Authorization: "Bearer jwt-a" },
+      }),
+    );
+    expect(driftRes.status).toBe(200);
+    const driftBody = (await driftRes.json()) as { expiresAt: string };
+    expect(driftBody.expiresAt).toBe(new Date(1_700_000_005_000 + 60_000).toISOString());
   });
 
   it("rate limits auth-challenge nonce issuance (30/min), key enrollment (5/hr), and fails closed (503) on Redis error", async () => {
@@ -2848,20 +2874,27 @@ describe("Step 3.3 Edge Function handlers", () => {
     // Restore active status for remaining heartbeat flow assertions
     users.get(USER_A)!.status = "active";
 
-    // Low-decimal non-integer coordinates with valid accuracyMeters -> 403 and quarantined
+    // Missing accuracy metadata -> 403 and quarantined
+    const noAccRes = await sendHeartbeat("hb_nonce_2a_12345", {
+      lat: 29.5124,
+      lng: -98.5742,
+    });
+    expect(noAccRes.status).toBe(403);
+    expect(((await noAccRes.json()) as { error: string }).error).toBe(
+      "coordinate_precision_anomaly",
+    );
+    expect(users.get(USER_A)?.status).toBe("quarantined");
+    users.get(USER_A)!.status = "active";
+
+    // Low-decimal non-integer coordinates with valid accuracyMeters (e.g. JS dropped trailing zeros) -> allowed per docs/04 §3B
     const lowDecRes = await sendHeartbeat("hb_nonce_2b_12345", {
       lat: 29.51,
       lng: -98.57,
       accuracyMeters: 10,
       mocked: false,
     });
-    expect(lowDecRes.status).toBe(403);
-    expect(((await lowDecRes.json()) as { error: string }).error).toBe(
-      "coordinate_precision_anomaly",
-    );
-    expect(users.get(USER_A)?.status).toBe("quarantined");
-    // Restore active status for remaining heartbeat flow assertions
-    users.get(USER_A)!.status = "active";
+    expect(lowDecRes.status).toBe(200);
+    expect(users.get(USER_A)?.status).toBe("active");
 
     // Valid San Antonio local heartbeat within 15 mi -> recorded: true
     const saRes = await sendHeartbeat("hb_nonce_3_123456", {
@@ -2931,7 +2964,7 @@ describe("Step 3.3 Edge Function handlers", () => {
     });
     expect(lockedRes.status).toBe(403);
     expect(((await lockedRes.json()) as { error: string }).error).toBe("pin_updates_locked");
-    expect(recordedHeartbeats).toHaveLength(2);
+    expect(recordedHeartbeats).toHaveLength(3);
   });
 
   it("persists and enforces impossible travel pin_locked_until in Postgres inside gpsGate even after Redis lock eviction", async () => {
