@@ -108,6 +108,8 @@ type AppFlowContextValue = {
   incomingPendingRequests: LiveConnectionRecord[];
   eligibleVouchCandidates: LiveConnectionRecord[];
   vouchClockMs: number;
+  outgoingPendingRequests: LiveConnectionRecord[];
+  acceptedConnections: LiveConnectionRecord[];
   isLoadingDiscovery: boolean;
   discoveryError: string | null;
   communityPins: CommunityPin[];
@@ -122,7 +124,7 @@ type AppFlowContextValue = {
   completePersonalization: (
     draft?: PersonalizationDraft,
     options?: CompletePersonalizationOptions,
-  ) => Promise<void>;
+  ) => Promise<{ createdInviteCode: string | null }>;
   updateFilters: (filters: Partial<DiscoveryFilters>) => void;
   setMapRegion: (region: MapRegion) => void;
   toggleMapRegion: () => void;
@@ -617,10 +619,14 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   );
 
   const completePersonalization = useCallback(
-    async (draft?: PersonalizationDraft, options?: CompletePersonalizationOptions) => {
+    async (
+      draft?: PersonalizationDraft,
+      options?: CompletePersonalizationOptions,
+    ): Promise<{ createdInviteCode: string | null }> => {
       const effectiveDraft = draft ?? state.personalization;
       const supabase = getSupabaseClient();
       const userId = authSession?.user?.id;
+      let createdInviteCode: string | null = null;
 
       if (supabase && userId && accountStatus === "pending_household") {
         if (!state.selectedOrigin) {
@@ -645,7 +651,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           });
           authSyncGenerationRef.current += 1;
           if (currentUserIdRef.current !== userId) {
-            return;
+            return { createdInviteCode: null };
           }
           setMyHousehold({
             householdId: joined.householdId,
@@ -673,8 +679,9 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           });
           authSyncGenerationRef.current += 1;
           if (currentUserIdRef.current !== userId) {
-            return;
+            return { createdInviteCode: null };
           }
+          createdInviteCode = created.inviteCode;
           setMyHousehold({
             householdId: created.householdId,
             inviteCode: created.inviteCode,
@@ -693,6 +700,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       }
 
       trackedDispatch({ type: "COMPLETE_PERSONALIZATION", personalization: draft });
+      return { createdInviteCode };
     },
     [
       accountStatus,
@@ -1042,6 +1050,24 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     [dismissedVouchUserIds, liveConnections, state.vouchedUserIds, vouchClockMs],
   );
 
+  const outgoingPendingRequests = useMemo(
+    () =>
+      liveConnections.filter((conn) => conn.direction === "outgoing" && conn.status === "pending"),
+    [liveConnections],
+  );
+
+  const acceptedConnections = useMemo(
+    () =>
+      liveConnections
+        .filter((conn) => conn.status === "accepted")
+        .sort((a, b) => {
+          const aTime = Date.parse(a.respondedAt ?? a.createdAt) || 0;
+          const bTime = Date.parse(b.respondedAt ?? b.createdAt) || 0;
+          return bTime - aTime;
+        }),
+    [liveConnections],
+  );
+
   const value = useMemo<AppFlowContextValue>(
     () => ({
       state,
@@ -1054,6 +1080,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       incomingPendingRequests,
       eligibleVouchCandidates,
       vouchClockMs,
+      outgoingPendingRequests,
+      acceptedConnections,
       isLoadingDiscovery,
       discoveryError,
       communityPins,
@@ -1102,6 +1130,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       incomingPendingRequests,
       eligibleVouchCandidates,
       vouchClockMs,
+      outgoingPendingRequests,
+      acceptedConnections,
       isLoadingDiscovery,
       discoveryError,
       communityPins,

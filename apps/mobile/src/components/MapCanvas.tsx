@@ -23,6 +23,7 @@ import {
   type ComponentRef,
 } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import {
   getMapboxPublicToken,
   hasNativeMapboxModule,
@@ -79,10 +80,6 @@ const DEFAULT_CAMERA_TARGET: MapCameraTarget = {
   zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
   key: 0,
 };
-
-function getMemberInitial(firstName: string): string {
-  return firstName.trim().slice(0, 1).toUpperCase() || "?";
-}
 
 function getShortHouseholdLabel(displayLabel: string): string {
   const firstWord = displayLabel.trim().split(/\s+/)[0];
@@ -540,19 +537,19 @@ export function MapCanvas({
                 {visibleAvatars.map((member, memberIndex) => {
                   const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
                   return (
-                    <View
+                    <MemberAvatar
                       key={member.userId}
+                      firstName={member.firstName}
+                      avatarUrl={member.avatarUrl}
+                      size={32}
+                      backgroundColor={avatarColor}
                       style={[
                         styles.discoveryAvatar,
-                        { backgroundColor: avatarColor },
                         memberIndex > 0 && styles.discoveryAvatarOverlap,
                         isSelected && styles.discoveryAvatarSelected,
                       ]}
-                    >
-                      <Text style={styles.discoveryAvatarText}>
-                        {getMemberInitial(member.firstName)}
-                      </Text>
-                    </View>
+                      textStyle={styles.discoveryAvatarText}
+                    />
                   );
                 })}
                 {extraCount > 0 ? (
@@ -598,19 +595,19 @@ export function MapCanvas({
                 {visibleAvatars.map((member, memberIndex) => {
                   const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
                   return (
-                    <View
+                    <MemberAvatar
                       key={member.userId}
+                      firstName={member.firstName}
+                      avatarUrl={member.avatarUrl}
+                      size={32}
+                      backgroundColor={avatarColor}
                       style={[
                         styles.discoveryAvatar,
-                        { backgroundColor: avatarColor },
                         memberIndex > 0 && styles.discoveryAvatarOverlap,
                         isSelected && styles.discoveryAvatarSelected,
                       ]}
-                    >
-                      <Text style={styles.discoveryAvatarText}>
-                        {getMemberInitial(member.firstName)}
-                      </Text>
-                    </View>
+                      textStyle={styles.discoveryAvatarText}
+                    />
                   );
                 })}
                 {extraCount > 0 ? (

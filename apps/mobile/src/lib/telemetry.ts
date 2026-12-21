@@ -1,67 +1,96 @@
-/**
- * Privacy-safe error telemetry helpers.
- * Scrubs phone numbers, GPS coordinates, and Bearer JWTs before logging or forwarding.
- */
+import { sanitizeTelemetryContext, scrubSensitiveText } from "@second-home/shared";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
 
-const PHONE_PATTERN =
-  /(?:\+?[1-9]\d{0,2}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b|\+?[1-9]\d{6,14}/g;
-const BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-_.]+/gi;
-const COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
-const SENSITIVE_KEY_PATTERN =
-  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coords|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|jwt|session)(?:$|_)/i;
+export { scrubSensitiveText };
 
-function isSensitiveKey(key: string): boolean {
-  const normalized = key.replace(/-/g, "_").replace(/([a-z0-9])([A-Z])/g, "$1_$2");
-  return SENSITIVE_KEY_PATTERN.test(normalized);
+const TELEMETRY_TIMEOUT_MS = 5000;
+const MAX_STACK_LENGTH = 1500;
+
+function getProductionTelemetryEndpoint(): string | null {
+  const raw = process.env.EXPO_PUBLIC_TELEMETRY_ENDPOINT?.trim();
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
-export function scrubSensitiveText(input: string): string {
-  return input
-    .replace(BEARER_PATTERN, "Bearer [REDACTED]")
-    .replace(PHONE_PATTERN, "[PHONE_REDACTED]")
-    .replace(COORD_PATTERN, "[COORD_REDACTED]");
-}
+function sendProductionTelemetry(payload: {
+  level: "error" | "warn" | "info";
+  message: string;
+  stack?: string;
+  context?: Record<string, unknown>;
+}): void {
+  const endpoint = getProductionTelemetryEndpoint();
+  if (!endpoint) {
+    return;
+  }
 
-function sanitizeContextValue(value: unknown, key?: string, depth = 0): unknown {
-  if (key && isSensitiveKey(key)) {
-    return "[REDACTED]";
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, TELEMETRY_TIMEOUT_MS);
+
+  try {
+    void fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...payload,
+        platform: Platform.OS,
+        appVersion: Constants.expoConfig?.version ?? "unknown",
+        timestamp: new Date().toISOString(),
+      }),
+      signal: controller.signal,
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(timeoutId);
+      });
+  } catch {
+    clearTimeout(timeoutId);
   }
-  if (typeof value === "string") {
-    return scrubSensitiveText(value);
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  if (depth >= 4) {
-    return "[TRUNCATED]";
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeContextValue(item, undefined, depth + 1));
-  }
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
-      childKey,
-      sanitizeContextValue(childValue, childKey, depth + 1),
-    ]),
-  );
 }
 
 export function captureException(error: unknown, context?: Record<string, unknown>): void {
   const message =
     error instanceof Error ? scrubSensitiveText(error.message) : scrubSensitiveText(String(error));
+  const stack =
+    error instanceof Error && typeof error.stack === "string"
+      ? scrubSensitiveText(error.stack).slice(0, MAX_STACK_LENGTH)
+      : undefined;
 
   const safeContext = context
-    ? (sanitizeContextValue(context) as Record<string, unknown>)
+    ? (sanitizeTelemetryContext(context) as Record<string, unknown>)
     : undefined;
 
   if (__DEV__) {
     console.error("[telemetry:error]", message, safeContext ?? "");
+    return;
   }
+
+  sendProductionTelemetry({
+    level: "error",
+    message,
+    ...(stack ? { stack } : {}),
+    ...(safeContext ? { context: safeContext } : {}),
+  });
 }
 
 export function captureMessage(message: string, level: "info" | "warn" = "info"): void {
   const safe = scrubSensitiveText(message);
   if (__DEV__) {
     console[level === "warn" ? "warn" : "info"]("[telemetry]", safe);
+    return;
   }
+
+  sendProductionTelemetry({
+    level,
+    message: safe,
+  });
 }

@@ -182,8 +182,8 @@ export function PersonalizeCard({
           </Pressable>
         ) : !pendingInviteCode ? (
           <Text style={styles.inviteStatus}>
-            You can invite your spouse or family members from your Account sheet right after saving
-            your household pin.
+            Right after saving, you&apos;ll get a 1-tap WhatsApp link to invite your spouse or
+            family in your home.
           </Text>
         ) : null}
 

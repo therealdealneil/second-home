@@ -1,0 +1,137 @@
+import { Ionicons } from "@expo/vector-icons";
+import { buildHouseholdInviteWhatsappUrl } from "@second-home/shared";
+import * as Haptics from "expo-haptics";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { openWhatsappUrl } from "@/lib/whatsappHandoff";
+
+type HouseholdCreatedCardProps = {
+  inviteCode: string;
+  onDone: () => void;
+};
+
+export function HouseholdCreatedCard({ inviteCode, onDone }: HouseholdCreatedCardProps) {
+  const [inviteStatus, setInviteStatus] = useState<string | null>(null);
+
+  async function handleInviteFamily() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const url = buildHouseholdInviteWhatsappUrl(inviteCode);
+    const opened = await openWhatsappUrl(url);
+    setInviteStatus(
+      opened
+        ? "WhatsApp invite opened."
+        : `WhatsApp unavailable — share invite code: ${inviteCode}`,
+    );
+  }
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.badge}>
+        <Ionicons name="checkmark-circle" size={14} color="#0F766E" />
+        <Text style={styles.badgeText}>HOUSEHOLD PIN LIVE</Text>
+      </View>
+
+      <Text style={styles.title}>Your household pin is live!</Text>
+      <Text style={styles.body}>
+        Share this invite with your spouse or family at the same San Antonio address so you share
+        one privacy pin and match both hometowns.
+      </Text>
+
+      <Pressable style={styles.whatsappButton} onPress={() => void handleInviteFamily()}>
+        <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+        <Text style={styles.whatsappButtonText}>Add Spouse / Family in Your Home</Text>
+      </Pressable>
+
+      {inviteStatus ? (
+        <Text accessibilityLiveRegion="polite" style={styles.statusText}>
+          {inviteStatus}
+        </Text>
+      ) : null}
+
+      <Pressable
+        style={styles.exploreButton}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onDone();
+        }}
+      >
+        <Text style={styles.exploreButtonText}>Explore Neighbors</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: "rgba(255, 255, 255, 0.97)",
+    borderRadius: 22,
+    padding: 18,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
+  },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 5,
+    backgroundColor: "#F0FDFA",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#CCFBF1",
+  },
+  badgeText: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    color: "#0F766E",
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  body: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#475569",
+  },
+  whatsappButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#16A34A",
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+  },
+  whatsappButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  exploreButton: {
+    backgroundColor: "#0F766E",
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: "center",
+  },
+  exploreButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+});

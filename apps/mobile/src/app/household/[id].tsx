@@ -27,6 +27,7 @@ import {
   View,
 } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -352,11 +353,14 @@ export default function HouseholdDrawerSheet() {
           return (
             <View key={member.userId} style={styles.memberCard}>
               <View style={styles.memberTopRow}>
-                <View style={styles.avatarCircle}>
-                  <Text style={styles.avatarInitial}>
-                    {member.firstName.slice(0, 1).toUpperCase()}
-                  </Text>
-                </View>
+                <MemberAvatar
+                  firstName={member.firstName}
+                  avatarUrl={member.avatarUrl}
+                  size={42}
+                  backgroundColor="#0F766E"
+                  style={styles.avatarCircle}
+                  textStyle={styles.avatarInitial}
+                />
 
                 <View style={styles.memberInfoCol}>
                   <View style={styles.memberNameRow}>
