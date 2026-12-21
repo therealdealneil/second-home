@@ -4,7 +4,6 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { sendLiveSmsOtp } from "@/lib/api";
 import {
@@ -147,11 +147,12 @@ export default function SoftAuthSheet() {
   const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={styles.container}
-    >
-      <SheetScrollView contentContainerStyle={styles.scrollContent} bottomPadding={20}>
+    <AppBottomSheet snapPoints={["65%", "90%"]}>
+      <SheetScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        bottomPadding={20}
+      >
         <Text style={styles.eyebrow}>VERIFIED COMMUNITY ACCESS</Text>
         <Text style={styles.title}>
           {step === "phone_otp" ? "Verify your WhatsApp number" : "Unlock nearby neighbors"}
@@ -352,7 +353,7 @@ export default function SoftAuthSheet() {
           </View>
         )}
       </SheetScrollView>
-    </KeyboardAvoidingView>
+    </AppBottomSheet>
   );
 }
 

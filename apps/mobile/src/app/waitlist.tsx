@@ -7,16 +7,8 @@ import {
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
 import { dismissOrReturnHome } from "@/lib/navigation";
@@ -67,11 +59,12 @@ export default function MetroWaitlistSheet() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={styles.container}
-    >
-      <SheetScrollView contentContainerStyle={styles.scrollContent} bottomPadding={20}>
+    <AppBottomSheet snapPoints={["70%", "90%"]}>
+      <SheetScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        bottomPadding={20}
+      >
         <Text style={styles.eyebrow}>METRO EXPANSION WAITLIST · F-17</Text>
         <Text style={styles.title}>We&apos;re currently live in San Antonio!</Text>
         <Text style={styles.body}>
@@ -182,7 +175,7 @@ export default function MetroWaitlistSheet() {
           <Text style={styles.secondaryButtonText}>Back to San Antonio Map</Text>
         </Pressable>
       </SheetScrollView>
-    </KeyboardAvoidingView>
+    </AppBottomSheet>
   );
 }
 

@@ -19,6 +19,13 @@ export const unstable_settings = {
   initialRouteName: "index",
 };
 
+const SHEET_SCREEN_OPTIONS = {
+  presentation: "transparentModal" as const,
+  animation: "none" as const,
+  headerShown: false,
+  contentStyle: { backgroundColor: "transparent" },
+};
+
 export default function RootLayout() {
   useEffect(() => {
     void warmUpDeviceAttestation();
@@ -37,84 +44,13 @@ export default function RootLayout() {
                 name="join-household"
                 options={{ headerShown: false, animation: "none" }}
               />
-              <Stack.Screen
-                name="auth"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.65, 0.9],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="household/[id]"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.55, 0.9],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetLargestUndimmedDetentIndex: 0,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="filters"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.7, 0.9],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="waitlist"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.7, 0.9],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="account"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.8, 0.92],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="requests"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.65, 0.9],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="hometown-card"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.85, 0.95],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
+              <Stack.Screen name="auth" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="household/[id]" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="filters" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="waitlist" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="account" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="requests" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="hometown-card" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen
                 name="community-pin/[id]"
                 options={{

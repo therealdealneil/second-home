@@ -19,7 +19,6 @@ import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
@@ -27,6 +26,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -77,30 +77,34 @@ export default function HouseholdDrawerSheet() {
 
   if (!household && isLoadingDiscovery) {
     return (
-      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <ActivityIndicator size="large" color="#0F766E" />
-        <Text style={styles.body}>Loading household…</Text>
-      </View>
+      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+          <ActivityIndicator size="large" color="#0F766E" />
+          <Text style={styles.body}>Loading household…</Text>
+        </View>
+      </AppBottomSheet>
     );
   }
 
   if (!household || state.blockedHouseholdIds.includes(household.householdId)) {
     return (
-      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <Text style={styles.title}>
-          {household ? "Household blocked" : "Household unavailable"}
-        </Text>
-        <Text style={styles.body}>
-          {household
-            ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
-            : "This household could not be found."}
-        </Text>
-        <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
-          <Text style={styles.secondaryButtonText}>Back to Map</Text>
-        </Pressable>
-      </View>
+      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+          <Text style={styles.title}>
+            {household ? "Household blocked" : "Household unavailable"}
+          </Text>
+          <Text style={styles.body}>
+            {household
+              ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
+              : "This household could not be found."}
+          </Text>
+          <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
+            <Text style={styles.secondaryButtonText}>Back to Map</Text>
+          </Pressable>
+        </View>
+      </AppBottomSheet>
     );
   }
 
@@ -273,11 +277,9 @@ export default function HouseholdDrawerSheet() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={styles.container}
-    >
+    <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
       <SheetScrollView
+        style={styles.container}
         automaticallyAdjustKeyboardInsets
         bottomPadding={20}
         contentContainerStyle={styles.scrollContent}
@@ -611,7 +613,7 @@ export default function HouseholdDrawerSheet() {
           </Pressable>
         </View>
       </SheetScrollView>
-    </KeyboardAvoidingView>
+    </AppBottomSheet>
   );
 }
 

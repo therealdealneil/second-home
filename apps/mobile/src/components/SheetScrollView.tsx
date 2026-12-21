@@ -1,5 +1,5 @@
+import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import type { ComponentProps } from "react";
-import { ScrollView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /**
@@ -11,7 +11,7 @@ export function useSheetBottomPadding(extraPadding = 20): number {
   return Math.max(insets.bottom, 12) + extraPadding;
 }
 
-export type SheetScrollViewProps = ComponentProps<typeof ScrollView> & {
+export type SheetScrollViewProps = ComponentProps<typeof BottomSheetScrollView> & {
   /** Extra padding added on top of the safe-area bottom inset (default 20). */
   bottomPadding?: number;
   /** Whether to include bottom safe-area inset in paddingBottom (default true). */
@@ -19,19 +19,18 @@ export type SheetScrollViewProps = ComponentProps<typeof ScrollView> & {
 };
 
 /**
- * Scroll container for `formSheet` modal screens.
+ * Scroll container for `AppBottomSheet` screens.
  *
- * Uses `react-native-gesture-handler`'s `ScrollView` with `nestedScrollEnabled`
- * so vertical scrolling coordinates properly with native bottom-sheet drag
- * gestures, and always reserves bottom safe-area inset space unless disabled
- * (e.g. when a sticky footer below the scroll view already handles it).
+ * Wraps `BottomSheetScrollView` from `@gorhom/bottom-sheet` so vertical
+ * scrolling coordinates seamlessly with drag-to-expand and drag-to-dismiss
+ * gestures on both Android and iOS, and always reserves bottom safe-area inset
+ * space unless disabled (e.g. when a sticky footer below handles it).
  */
 export function SheetScrollView({
   bottomPadding = 20,
   includeSafeAreaBottom = true,
   contentContainerStyle,
   keyboardShouldPersistTaps = "handled",
-  nestedScrollEnabled = true,
   showsVerticalScrollIndicator = false,
   ...rest
 }: SheetScrollViewProps) {
@@ -39,9 +38,8 @@ export function SheetScrollView({
   const resolvedBottomPadding = includeSafeAreaBottom ? safeAreaBottomPadding : bottomPadding;
 
   return (
-    <ScrollView
+    <BottomSheetScrollView
       {...rest}
-      nestedScrollEnabled={nestedScrollEnabled}
       showsVerticalScrollIndicator={showsVerticalScrollIndicator}
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       contentContainerStyle={[contentContainerStyle, { paddingBottom: resolvedBottomPadding }]}

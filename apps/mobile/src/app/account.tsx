@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { clearStoredAppleAttestKey } from "@/lib/attestation";
 import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
@@ -134,225 +135,235 @@ export default function AccountSheet() {
   }
 
   return (
-    <SheetScrollView
-      style={styles.container}
-      contentContainerStyle={styles.scrollContent}
-      bottomPadding={16}
-    >
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Your Account</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          hitSlop={8}
-          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
-          disabled={isBusy}
-          onPress={() => dismissOrReturnHome(router)}
-        >
-          <Ionicons name="close" size={20} color="#475569" />
-        </Pressable>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Status</Text>
-          <View style={styles.statusPill}>
-            <Text style={styles.statusPillText}>{statusLabel}</Text>
-          </View>
-        </View>
-
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>WhatsApp Phone</Text>
-          <View style={styles.verifiedRow}>
-            <Ionicons
-              name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
-              size={15}
-              color={isPhoneVerified ? "#0F766E" : "#B45309"}
-            />
-            <Text style={styles.rowValue}>
-              {isPhoneVerified ? "Verified (private)" : "Pending verification"}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>San Antonio Area</Text>
-          <Text style={styles.rowValue}>
-            {state.confirmedNeighborhood?.label ?? "Not confirmed"}
-          </Text>
-        </View>
-
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Gujarat Origin</Text>
-          <Text style={styles.rowValue}>{state.selectedOrigin?.displayName ?? "Not selected"}</Text>
-        </View>
-
-        {myHousehold ? (
-          <>
-            <View style={styles.row}>
-              <Text style={styles.rowLabel}>Trust Badges</Text>
-              <View style={styles.trustBadgesWrap}>
-                {myHousehold.isVerifiedLocal ? (
-                  <View style={styles.verifiedBadgePill}>
-                    <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
-                    <Text style={styles.verifiedBadgePillText}>Verified Local</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.trustPendingText}>
-                    Unverified — check in over 7 days in San Antonio
-                  </Text>
-                )}
-                {myHousehold.isHometownVisitVerified ? (
-                  <View style={styles.hometownVisitBadgePill}>
-                    <Ionicons name="airplane" size={12} color="#0369A1" />
-                    <Text style={styles.hometownVisitBadgePillText}>Hometown Visit</Text>
-                  </View>
-                ) : null}
-              </View>
-            </View>
-
-            <View style={styles.row}>
-              <View style={styles.alertCol}>
-                <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
-                <Text style={styles.alertSub}>
-                  Alert on WhatsApp when district neighbors join within 10 mi
-                </Text>
-              </View>
-              <Switch
-                accessibilityLabel="WhatsApp Match Alerts"
-                disabled={isBusy}
-                value={myHousehold.whatsappAlertsOptIn}
-                trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
-                onValueChange={(nextValue) => {
-                  setErrorMessage(null);
-                  setBusyAction("alerts");
-                  void setWhatsappAlertsOptIn(nextValue)
-                    .catch((err) => {
-                      setErrorMessage(
-                        err instanceof Error
-                          ? err.message
-                          : "Unable to update WhatsApp alert preference.",
-                      );
-                    })
-                    .finally(() => setBusyAction(null));
-                }}
-              />
-            </View>
-          </>
-        ) : null}
-      </View>
-
-      <View style={styles.quickActionsCol}>
-        {myHousehold?.inviteCode ? (
+    <AppBottomSheet snapPoints={["80%", "92%"]}>
+      <SheetScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        bottomPadding={16}
+      >
+        <View style={styles.headerRow}>
+          <Text style={styles.title}>Your Account</Text>
           <Pressable
             accessibilityRole="button"
-            style={styles.inviteBtn}
+            accessibilityLabel="Close"
+            hitSlop={8}
+            style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
+            disabled={isBusy}
+            onPress={() => dismissOrReturnHome(router)}
+          >
+            <Ionicons name="close" size={20} color="#475569" />
+          </Pressable>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>Status</Text>
+            <View style={styles.statusPill}>
+              <Text style={styles.statusPillText}>{statusLabel}</Text>
+            </View>
+          </View>
+
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>WhatsApp Phone</Text>
+            <View style={styles.verifiedRow}>
+              <Ionicons
+                name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
+                size={15}
+                color={isPhoneVerified ? "#0F766E" : "#B45309"}
+              />
+              <Text style={styles.rowValue}>
+                {isPhoneVerified ? "Verified (private)" : "Pending verification"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>San Antonio Area</Text>
+            <Text style={styles.rowValue}>
+              {state.confirmedNeighborhood?.label ?? "Not confirmed"}
+            </Text>
+          </View>
+
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>Gujarat Origin</Text>
+            <Text style={styles.rowValue}>
+              {state.selectedOrigin?.displayName ?? "Not selected"}
+            </Text>
+          </View>
+
+          {myHousehold ? (
+            <>
+              <View style={styles.row}>
+                <Text style={styles.rowLabel}>Trust Badges</Text>
+                <View style={styles.trustBadgesWrap}>
+                  {myHousehold.isVerifiedLocal ? (
+                    <View style={styles.verifiedBadgePill}>
+                      <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                      <Text style={styles.verifiedBadgePillText}>Verified Local</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.trustPendingText}>
+                      Unverified — check in over 7 days in San Antonio
+                    </Text>
+                  )}
+                  {myHousehold.isHometownVisitVerified ? (
+                    <View style={styles.hometownVisitBadgePill}>
+                      <Ionicons name="airplane" size={12} color="#0369A1" />
+                      <Text style={styles.hometownVisitBadgePillText}>Hometown Visit</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+
+              <View style={styles.row}>
+                <View style={styles.alertCol}>
+                  <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
+                  <Text style={styles.alertSub}>
+                    Alert on WhatsApp when district neighbors join within 10 mi
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="WhatsApp Match Alerts"
+                  disabled={isBusy}
+                  value={myHousehold.whatsappAlertsOptIn}
+                  trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+                  onValueChange={(nextValue) => {
+                    setErrorMessage(null);
+                    setBusyAction("alerts");
+                    void setWhatsappAlertsOptIn(nextValue)
+                      .catch((err) => {
+                        setErrorMessage(
+                          err instanceof Error
+                            ? err.message
+                            : "Unable to update WhatsApp alert preference.",
+                        );
+                      })
+                      .finally(() => setBusyAction(null));
+                  }}
+                />
+              </View>
+            </>
+          ) : null}
+        </View>
+
+        <View style={styles.quickActionsCol}>
+          {myHousehold?.inviteCode ? (
+            <Pressable
+              accessibilityRole="button"
+              style={styles.inviteBtn}
+              onPress={() => {
+                const code = myHousehold.inviteCode;
+                if (!code) return;
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
+                  setInviteNotice(
+                    opened
+                      ? "WhatsApp invite opened."
+                      : `WhatsApp unavailable — share code: ${code}`,
+                  );
+                });
+              }}
+            >
+              <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
+              <Text style={styles.inviteBtnText}>Invite Family · {myHousehold.inviteCode}</Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            style={styles.shareCardBtn}
             onPress={() => {
-              const code = myHousehold.inviteCode;
-              if (!code) return;
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
-                setInviteNotice(
-                  opened ? "WhatsApp invite opened." : `WhatsApp unavailable — share code: ${code}`,
-                );
-              });
+              router.push("/hometown-card");
             }}
           >
-            <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
-            <Text style={styles.inviteBtnText}>Invite Family · {myHousehold.inviteCode}</Text>
+            <Ionicons name="share-social-outline" size={17} color="#0F766E" />
+            <Text style={styles.shareCardBtnText}>Share Hometown Card</Text>
           </Pressable>
+
+          {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
+        </View>
+
+        {errorMessage ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="warning" size={16} color="#B91C1C" />
+            <Text style={styles.errorText}>{errorMessage}</Text>
+          </View>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          style={styles.shareCardBtn}
-          onPress={() => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            router.push("/hometown-card");
-          }}
-        >
-          <Ionicons name="share-social-outline" size={17} color="#0F766E" />
-          <Text style={styles.shareCardBtnText}>Share Hometown Card</Text>
-        </Pressable>
+        <View style={styles.accountActionsRow}>
+          <Pressable
+            accessibilityRole="button"
+            style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
+            disabled={isBusy}
+            onPress={() =>
+              confirmDialog(
+                "Sign out?",
+                "You can sign back in anytime with Apple or Google.",
+                "Sign Out",
+                () => void runSignOut(),
+              )
+            }
+          >
+            {busyAction === "sign_out" ? (
+              <ActivityIndicator size="small" color="#0F172A" />
+            ) : (
+              <Ionicons name="log-out-outline" size={17} color="#0F172A" />
+            )}
+            <Text
+              style={styles.signOutButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              Sign Out
+            </Text>
+          </Pressable>
 
-        {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
-      </View>
-
-      {errorMessage ? (
-        <View style={styles.errorBanner}>
-          <Ionicons name="warning" size={16} color="#B91C1C" />
-          <Text style={styles.errorText}>{errorMessage}</Text>
+          <Pressable
+            accessibilityRole="button"
+            style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
+            disabled={isBusy}
+            onPress={() =>
+              confirmDialog(
+                "Delete account permanently?",
+                "Permanently deletes your account, connections, and household pin if no other family members remain. This cannot be undone.",
+                "Delete Account",
+                () => void runDeleteAccount(),
+              )
+            }
+          >
+            {busyAction === "delete" ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="trash-outline" size={16} color="#FFFFFF" />
+            )}
+            <Text
+              style={styles.deleteButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              Delete Account
+            </Text>
+          </Pressable>
         </View>
-      ) : null}
 
-      <View style={styles.accountActionsRow}>
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
-          disabled={isBusy}
-          onPress={() =>
-            confirmDialog(
-              "Sign out?",
-              "You can sign back in anytime with Apple or Google.",
-              "Sign Out",
-              () => void runSignOut(),
-            )
-          }
-        >
-          {busyAction === "sign_out" ? (
-            <ActivityIndicator size="small" color="#0F172A" />
-          ) : (
-            <Ionicons name="log-out-outline" size={17} color="#0F172A" />
-          )}
-          <Text
-            style={styles.signOutButtonText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
+        <View style={styles.legalLinksRow}>
+          <Pressable
+            onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}
           >
-            Sign Out
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
-          disabled={isBusy}
-          onPress={() =>
-            confirmDialog(
-              "Delete account permanently?",
-              "Permanently deletes your account, connections, and household pin if no other family members remain. This cannot be undone.",
-              "Delete Account",
-              () => void runDeleteAccount(),
-            )
-          }
-        >
-          {busyAction === "delete" ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Ionicons name="trash-outline" size={16} color="#FFFFFF" />
-          )}
-          <Text
-            style={styles.deleteButtonText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
+            <Text style={styles.legalLink}>Privacy Policy</Text>
+          </Pressable>
+          <Text style={styles.legalDivider}>·</Text>
+          <Pressable
+            onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}
           >
-            Delete Account
-          </Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.legalLinksRow}>
-        <Pressable onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}>
-          <Text style={styles.legalLink}>Privacy Policy</Text>
-        </Pressable>
-        <Text style={styles.legalDivider}>·</Text>
-        <Pressable onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}>
-          <Text style={styles.legalLink}>Terms of Service</Text>
-        </Pressable>
-      </View>
-    </SheetScrollView>
+            <Text style={styles.legalLink}>Terms of Service</Text>
+          </Pressable>
+        </View>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
