@@ -24,7 +24,7 @@ export function QrCodeSvg({
       margin: 2,
       width: size,
       color: {
-        dark: "#0f172a",
+        dark: "#241916",
         light: "#ffffff",
       },
     })
@@ -47,7 +47,7 @@ export function QrCodeSvg({
     return (
       <div
         style={{ width: size, height: size }}
-        className="flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500"
+        className="flex items-center justify-center rounded-md border border-light-outline-variant bg-light-surface-container-low p-4 text-center font-body text-body-sm text-light-on-surface-variant"
       >
         QR unavailable. Use the link below.
       </div>
@@ -58,7 +58,7 @@ export function QrCodeSvg({
     return (
       <div
         style={{ width: size, height: size }}
-        className="animate-pulse rounded-xl bg-slate-200"
+        className="animate-pulse rounded-md bg-light-surface-container-high"
         aria-label="Generating QR code"
       />
     );
@@ -71,7 +71,7 @@ export function QrCodeSvg({
       width={size}
       height={size}
       alt={label}
-      className="rounded-xl border border-slate-200 bg-white p-2 shadow-xs"
+      className="rounded-md bg-white"
     />
   );
 }

@@ -16,7 +16,9 @@ type HexClusterDetailCardProps = {
   isLoading: boolean;
   error?: string;
   onResetToAllGujarat: () => void;
+  onSelectNeighborhood?: (neighborhoodName: string) => void;
   onOpenHandoff?: () => void;
+  onOpenWaitlist?: () => void;
 };
 
 export function HexClusterDetailCard({
@@ -27,18 +29,20 @@ export function HexClusterDetailCard({
   isLoading,
   error,
   onResetToAllGujarat,
+  onSelectNeighborhood,
   onOpenHandoff,
+  onOpenWaitlist,
 }: HexClusterDetailCardProps) {
   const summary = summarizeVisibleClusters(cells);
 
   return (
-    <aside className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="space-y-4">
+    <div className="flex flex-1 flex-col justify-between gap-6">
+      <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-2.5 py-1 text-xs font-medium text-orange-800">
+          <span className="rounded-full bg-light-surface-container px-3 py-1 font-label text-label-sm text-light-tertiary">
             {source === "live" ? "Live San Antonio Clusters" : "Sample Preview Data"}
           </span>
-          <span className="text-xs font-medium text-slate-500">
+          <span className="font-mono text-mono-md tabular-nums text-light-on-surface-variant">
             {isLoading
               ? "Updating..."
               : `${summary.clusterCount} hexes · ${summary.totalHouseholds} homes`}
@@ -46,18 +50,18 @@ export function HexClusterDetailCard({
         </div>
 
         {error ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <div className="rounded-md border border-light-error/30 bg-light-error-container p-3 font-body text-body-sm text-light-on-error-container">
             {error}
           </div>
         ) : null}
 
         {!error && cells.length === 0 && !isLoading ? (
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm font-semibold text-slate-900">
+          <div className="space-y-3 rounded-md border border-light-outline-variant bg-light-surface-container-low p-4">
+            <p className="font-headline text-title-lg text-light-on-surface">
               No ≥ {MIN_HOUSEHOLDS_PER_HEX}-household clusters yet
               {selectedOrigin ? ` for ${selectedOrigin.district}` : ""}
             </p>
-            <p className="text-xs leading-relaxed text-slate-600">
+            <p className="font-body text-body-sm leading-relaxed text-light-on-surface-variant">
               To protect privacy, web hexagons stay hidden until at least {MIN_HOUSEHOLDS_PER_HEX}{" "}
               households from that district join the same San Antonio area.
             </p>
@@ -65,7 +69,7 @@ export function HexClusterDetailCard({
               <button
                 type="button"
                 onClick={onResetToAllGujarat}
-                className="inline-flex items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                className="inline-flex items-center rounded-full bg-light-primary px-4 py-1.5 font-label text-label-sm text-light-on-primary transition-colors duration-120 hover:bg-light-primary-container"
               >
                 Explore All Gujarat
               </button>
@@ -74,65 +78,90 @@ export function HexClusterDetailCard({
         ) : null}
 
         {selectedCell ? (
-          <div className="space-y-2 rounded-xl border border-orange-100 bg-orange-50/60 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-700">
+          <article className="flex flex-col gap-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low p-4">
+            <span className="font-label text-label-sm uppercase tracking-wider text-light-primary">
               Selected H3 Cluster
-            </p>
-            <p className="text-base font-semibold leading-snug text-slate-900">
+            </span>
+            <h3 className="font-headline text-title-lg leading-snug text-light-on-surface">
               {formatHexClusterHeadline(selectedCell, selectedOrigin)}
-            </p>
-            <p className="text-xs text-slate-600">
+            </h3>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
               Districts represented: {selectedCell.districts.join(", ")}
             </p>
-          </div>
+          </article>
         ) : cells.length > 0 ? (
-          <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
-            Tap any orange hexagon on the map to inspect k-anonymous household counts.
+          <p className="rounded-md border border-light-outline-variant bg-light-surface-container-low p-4 font-body text-body-sm text-light-on-surface-variant">
+            Tap any terracotta hexagon on the map to inspect k-anonymous household counts.
           </p>
         ) : null}
 
         {summary.topNeighborhoods.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="flex flex-col gap-2">
+            <h4 className="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant">
               Top San Antonio Areas
-            </p>
-            <ul className="space-y-1.5">
-              {summary.topNeighborhoods.map((item) => (
-                <li
-                  key={item.name}
-                  className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5 text-xs"
-                >
-                  <span className="font-medium text-slate-800">{item.name}</span>
-                  <span className="font-semibold text-slate-900">{item.count} households</span>
-                </li>
-              ))}
-            </ul>
+            </h4>
+            <div className="flex flex-col gap-1.5">
+              {summary.topNeighborhoods.map((item) => {
+                const isSelectedArea = selectedCell?.neighborhoodName === item.name;
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    onClick={() => onSelectNeighborhood?.(item.name)}
+                    className={`flex w-full items-center justify-between gap-4 rounded-md border px-4 py-2.5 text-left transition-colors duration-120 ${
+                      isSelectedArea
+                        ? "border-light-primary bg-light-surface-container"
+                        : "border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container"
+                    }`}
+                  >
+                    <span className="font-body text-title-md text-light-on-surface">
+                      {item.name}
+                    </span>
+                    <span className="font-mono text-mono-md tabular-nums text-light-primary">
+                      {item.count} households
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : null}
       </div>
 
-      <div className="space-y-3 border-t border-slate-100 pt-4">
+      <div className="flex flex-col gap-2.5 border-t border-light-outline-variant pt-4">
         {onOpenHandoff ? (
           <button
             type="button"
             onClick={onOpenHandoff}
-            className="w-full rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-700"
+            className="inline-flex w-full items-center justify-center rounded-full bg-light-primary px-6 py-3 font-label text-label-lg text-light-on-primary transition-colors duration-120 ease-out hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
           >
             See Who&apos;s Near Me
           </button>
         ) : null}
-        <Link
-          href="/waitlist"
-          className="block text-center text-xs font-medium text-slate-600 transition hover:text-orange-700 hover:underline"
-        >
-          Live outside San Antonio? Join the expansion waitlist →
-        </Link>
-        <p className="text-xs leading-relaxed text-slate-500">
+
+        {onOpenWaitlist ? (
+          <button
+            type="button"
+            onClick={onOpenWaitlist}
+            className="text-center font-label text-label-md text-light-primary transition-colors duration-120 hover:underline"
+          >
+            Live outside San Antonio? Join the expansion waitlist →
+          </button>
+        ) : (
+          <Link
+            href="/waitlist"
+            className="text-center font-label text-label-md text-light-primary transition-colors duration-120 hover:underline"
+          >
+            Live outside San Antonio? Join the expansion waitlist →
+          </Link>
+        )}
+
+        <p className="font-body text-body-sm leading-relaxed text-light-on-surface-variant">
           Read-only preview: web maps show aggregated H3 cells (≥ {MIN_HOUSEHOLDS_PER_HEX}{" "}
           households) only. Account creation and neighbor pins require hardware GPS on the mobile
           app.
         </p>
       </div>
-    </aside>
+    </div>
   );
 }

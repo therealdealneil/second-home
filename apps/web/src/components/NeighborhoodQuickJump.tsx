@@ -9,10 +9,14 @@ type NeighborhoodQuickJumpProps = {
 
 export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: NeighborhoodQuickJumpProps) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="San Antonio neighborhoods">
-      <span className="mr-1 text-xs font-medium text-slate-500">Jump to:</span>
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4"
+      aria-label="San Antonio neighborhoods"
+    >
+      <span className="pr-1 font-label text-label-md text-light-on-surface-variant">Jump to:</span>
       <button
         type="button"
+        aria-pressed={activeNeighborhood === null}
         onClick={() =>
           onJump({
             name: null,
@@ -21,10 +25,10 @@ export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: Neighborho
             zoom: 10.5,
           })
         }
-        className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+        className={`rounded-full px-3.5 py-1 font-label text-label-md transition-colors duration-120 ${
           activeNeighborhood === null
-            ? "bg-slate-900 text-white"
-            : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+            ? "bg-light-primary text-light-on-primary"
+            : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"
         }`}
       >
         All San Antonio
@@ -35,6 +39,7 @@ export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: Neighborho
           <button
             key={area.name}
             type="button"
+            aria-pressed={isActive}
             onClick={() =>
               onJump({
                 name: area.name,
@@ -43,10 +48,10 @@ export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: Neighborho
                 zoom: 12.2,
               })
             }
-            className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+            className={`rounded-full px-3.5 py-1 font-label text-label-md transition-colors duration-120 ${
               isActive
-                ? "bg-slate-900 text-white"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+                ? "bg-light-primary text-light-on-primary"
+                : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"
             }`}
           >
             {area.name}

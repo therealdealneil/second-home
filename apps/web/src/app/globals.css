@@ -1,26 +1,189 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --background: #fff8f6;
+  --foreground: #241916;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Fonts */
+  --font-sans: var(--font-source-sans-3), "Source Sans 3", system-ui, sans-serif;
+  --font-display: var(--font-lora), "Lora", Georgia, serif;
+  --font-headline: var(--font-lora), "Lora", Georgia, serif;
+  --font-title: var(--font-source-sans-3), "Source Sans 3", system-ui, sans-serif;
+  --font-body: var(--font-source-sans-3), "Source Sans 3", system-ui, sans-serif;
+  --font-label: var(--font-source-sans-3), "Source Sans 3", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+
+  /* Stitch: Second Home — Worldly Belonging (Light Tokens) */
+  --color-saffron: #d9822b;
+  --color-light-primary: #973311;
+  --color-light-on-primary: #ffffff;
+  --color-light-primary-container: #b84a27;
+  --color-light-on-primary-container: #ffece7;
+  --color-light-secondary: #32685a;
+  --color-light-on-secondary: #ffffff;
+  --color-light-secondary-container: #b5eedd;
+  --color-light-on-secondary-container: #165043;
+  --color-light-tertiary: #814500;
+  --color-light-on-tertiary: #ffffff;
+  --color-light-tertiary-container: #a45a00;
+  --color-light-on-tertiary-container: #ffece0;
+  --color-light-error: #ba1a1a;
+  --color-light-on-error: #ffffff;
+  --color-light-error-container: #ffdad6;
+  --color-light-on-error-container: #93000a;
+  --color-light-background: #fff8f6;
+  --color-light-on-background: #241916;
+  --color-light-surface: #fff8f6;
+  --color-light-surface-dim: #ebd5d0;
+  --color-light-surface-bright: #fff8f6;
+  --color-light-surface-container-lowest: #ffffff;
+  --color-light-surface-container-low: #fff1ed;
+  --color-light-surface-container: #ffe9e4;
+  --color-light-surface-container-high: #f9e4de;
+  --color-light-surface-container-highest: #f4ded8;
+  --color-light-on-surface: #241916;
+  --color-light-surface-variant: #fcdcd3;
+  --color-light-on-surface-variant: #57423c;
+  --color-light-outline: #8b716a;
+  --color-light-outline-variant: #dec0b8;
+  --color-light-inverse-surface: #3a2d2a;
+  --color-light-inverse-on-surface: #ffede8;
+  --color-light-inverse-primary: #ffb59f;
+
+  /* Spacing rhythm */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 48px;
+  --spacing-page-margin: 32px;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Type scale */
+  --text-display-lg: 3rem;
+  --text-display-lg--line-height: 3.5rem;
+  --text-display-lg--letter-spacing: -0.03125rem;
+  --text-display-lg--font-weight: 600;
+
+  --text-display-lg-mobile: 2rem;
+  --text-display-lg-mobile--line-height: 2.5rem;
+  --text-display-lg-mobile--letter-spacing: -0.015625rem;
+  --text-display-lg-mobile--font-weight: 600;
+
+  --text-headline-lg: 2.125rem;
+  --text-headline-lg--line-height: 2.625rem;
+  --text-headline-lg--letter-spacing: -0.015625rem;
+  --text-headline-lg--font-weight: 600;
+
+  --text-headline-lg-mobile: 1.625rem;
+  --text-headline-lg-mobile--line-height: 2.125rem;
+  --text-headline-lg-mobile--letter-spacing: -0.009375rem;
+  --text-headline-lg-mobile--font-weight: 600;
+
+  --text-headline-md: 1.5rem;
+  --text-headline-md--line-height: 2rem;
+  --text-headline-md--letter-spacing: 0px;
+  --text-headline-md--font-weight: 600;
+
+  --text-title-lg: 1.25rem;
+  --text-title-lg--line-height: 1.75rem;
+  --text-title-lg--letter-spacing: 0px;
+  --text-title-lg--font-weight: 600;
+
+  --text-title-md: 1rem;
+  --text-title-md--line-height: 1.5rem;
+  --text-title-md--letter-spacing: 0.1px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-lg: 1.125rem;
+  --text-body-lg--line-height: 1.75rem;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 0.9375rem;
+  --text-body-md--line-height: 1.375rem;
+  --text-body-md--letter-spacing: 0.1px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.125rem;
+  --text-body-sm--letter-spacing: 0.15px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 0.9375rem;
+  --text-label-lg--line-height: 1.25rem;
+  --text-label-lg--letter-spacing: 0.1px;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-md: 0.8125rem;
+  --text-label-md--line-height: 1.125rem;
+  --text-label-md--letter-spacing: 0.25px;
+  --text-label-md--font-weight: 600;
+
+  --text-label-sm: 0.75rem;
+  --text-label-sm--line-height: 1rem;
+  --text-label-sm--letter-spacing: 0.5px;
+  --text-label-sm--font-weight: 600;
+
+  --text-mono-md: 0.8125rem;
+  --text-mono-md--line-height: 1.125rem;
+  --text-mono-md--font-weight: 500;
+
+  /* Motion */
+  --duration-state-change: 120ms;
+  --duration-surface-enter: 220ms;
+  --duration-surface-exit: 160ms;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-light-surface);
+  color: var(--color-light-on-surface);
+  font-family: var(--font-body);
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 1.25rem;
+  line-height: 1 !important;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: "liga";
+  font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+  vertical-align: middle;
+  overflow: hidden;
+  box-sizing: content-box;
+  flex-shrink: 0;
+}
+
+/* Match Mapbox controls to warm sandstone theme */
+.mapboxgl-ctrl-group {
+  border-radius: 9999px !important;
+  border: 1px solid #dec0b8 !important;
+  box-shadow: none !important;
+  overflow: hidden;
+  background: #ffffff !important;
+}
+
+.mapboxgl-ctrl-group button {
+  color: #241916 !important;
 }
