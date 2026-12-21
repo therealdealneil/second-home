@@ -21,7 +21,10 @@ describe("withWindowsCmakeVersion", () => {
     assert.ok(hookIdx > -1, "Expected finalizeDsl hook to be inserted");
     assert.ok(applyIdx > hookIdx, "Expected hook to precede apply plugin: expo-root-project");
     assert.ok(result.includes('sub.findProperty("android.windowsCmakeVersion") ?: "3.31.6"'));
-    assert.ok(result.includes('rootProject.layout.buildDirectory.dir("nm/" + sub.name)'));
+    assert.ok(
+      !result.includes("sub.layout.buildDirectory.set"),
+      "Must not redirect node_modules buildDirectory (breaks codegen CMake paths)",
+    );
     assert.ok(result.includes("extension.externalNativeBuild.cmake.buildStagingDirectory"));
   });
 
