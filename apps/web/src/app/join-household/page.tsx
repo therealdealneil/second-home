@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
+import { SiteHeader } from "@/components/SiteHeader";
 import { buildMobileAppLaunchUrl, resolveAppOrigin } from "@/lib/mobileHandoff";
 
 function JoinHouseholdHandoffContent() {
@@ -22,36 +23,38 @@ function JoinHouseholdHandoffContent() {
   }, []);
 
   return (
-    <div className="w-full max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="w-full max-w-lg space-y-5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-6 md:p-8">
       <div className="space-y-1">
-        <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">
+        <p className="font-label text-label-sm uppercase tracking-wider text-light-primary">
           Household Invite
         </p>
-        <h1 className="text-xl font-bold text-slate-900">
+        <h1 className="font-headline text-headline-md text-light-on-surface">
           Join your family&apos;s Second Home pin
         </h1>
       </div>
 
       {inviteUrl ? (
         <>
-          <p className="text-sm text-slate-600">
+          <p className="font-body text-body-md text-light-on-surface-variant">
             Household linking happens in the Second Home mobile app so your phone&apos;s hardware
             GPS confirms you live in Greater San Antonio.
           </p>
 
-          <div className="flex justify-center py-2">
-            <QrCodeSvg value={inviteUrl} size={200} label="QR code to join household on mobile" />
+          <div className="flex justify-center rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4">
+            <div className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-2">
+              <QrCodeSvg value={inviteUrl} size={192} label="QR code to join household on mobile" />
+            </div>
           </div>
 
           <a
             href={appLaunchUrl ?? inviteUrl}
-            className="block w-full rounded-xl bg-orange-600 px-4 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
+            className="block w-full rounded-full bg-light-primary px-6 py-3 text-center font-label text-label-lg text-light-on-primary transition-colors duration-120 hover:bg-light-primary-container"
           >
             Open Invite in Mobile App
           </a>
         </>
       ) : (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="rounded-md border border-light-error/30 bg-light-error-container p-4 font-body text-body-sm text-light-on-error-container">
           This household invite link is missing or invalid. Ask your family member to share their
           invite link from the mobile app again.
         </p>
@@ -59,9 +62,12 @@ function JoinHouseholdHandoffContent() {
 
       <Link
         href="/"
-        className="block text-center text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline"
+        className="inline-flex w-full items-center justify-center gap-1 font-label text-label-md text-light-primary hover:underline"
       >
-        ← Explore San Antonio H3 neighborhood map
+        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+          arrow_back
+        </span>
+        <span>Explore San Antonio neighborhood map</span>
       </Link>
     </div>
   );
@@ -69,12 +75,17 @@ function JoinHouseholdHandoffContent() {
 
 export default function JoinHouseholdPage() {
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
-      <Suspense
-        fallback={<div className="h-96 w-full max-w-md animate-pulse rounded-2xl bg-slate-200" />}
-      >
-        <JoinHouseholdHandoffContent />
-      </Suspense>
-    </main>
+    <div className="flex flex-1 flex-col">
+      <SiteHeader />
+      <main className="flex flex-1 items-center justify-center p-6">
+        <Suspense
+          fallback={
+            <div className="h-96 w-full max-w-lg animate-pulse rounded-lg bg-light-surface-container-high" />
+          }
+        >
+          <JoinHouseholdHandoffContent />
+        </Suspense>
+      </main>
+    </div>
   );
 }

@@ -112,7 +112,7 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-light-on-surface/50 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -124,14 +124,14 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
     >
       <div
         ref={dialogRef}
-        className="max-h-[calc(100dvh-2rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-lg space-y-4 overflow-y-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-6 md:p-8"
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-orange-600">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <p className="font-label text-label-sm uppercase tracking-wider text-light-primary">
               Continue on Mobile
             </p>
-            <h2 id={titleId} className="text-lg font-bold text-slate-900">
+            <h2 id={titleId} className="font-headline text-headline-md text-light-on-surface">
               Claim your pin in Second Home
             </h2>
           </div>
@@ -140,17 +140,19 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
             type="button"
             onClick={onClose}
             aria-label="Close mobile handoff dialog"
-            className="rounded-lg px-2 py-1 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-light-outline-variant bg-light-surface-container-low text-light-on-surface transition-colors duration-120 hover:bg-light-surface-container"
           >
-            ✕
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
 
-        <div className="rounded-xl bg-orange-50 px-3.5 py-2.5 text-xs text-orange-950">
+        <div className="rounded-md border border-light-outline-variant bg-light-surface-container-low px-4 py-3 font-body text-body-sm text-light-on-surface">
           {selectedOrigin ? (
             <>
               Pre-loaded hometown:{" "}
-              <span className="font-semibold">{selectedOrigin.displayName}</span>
+              <span className="font-semibold text-light-primary">{selectedOrigin.displayName}</span>
             </>
           ) : (
             "You can pick your Gujarat hometown right after opening the app."
@@ -161,14 +163,14 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
           <div className="space-y-3">
             <a
               href={appLaunchUrl}
-              className="block w-full rounded-xl bg-orange-600 px-4 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
+              className="block w-full rounded-full bg-light-primary px-6 py-3 text-center font-label text-label-lg text-light-on-primary transition-colors duration-120 hover:bg-light-primary-container"
             >
               Open in Second Home App
             </a>
             <button
               type="button"
               onClick={() => setShowQrOnMobile((prev) => !prev)}
-              className="w-full text-center text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline"
+              className="w-full text-center font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface hover:underline"
             >
               {showQrOnMobile ? "Hide QR code" : "Show QR code to share"}
             </button>
@@ -179,48 +181,59 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
             ) : null}
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-3 py-1">
-            <QrCodeSvg
-              value={handoffUrl}
-              size={200}
-              label={`QR code for ${selectedOrigin?.displayName ?? "Second Home"}`}
-            />
-            <p className="text-center text-xs text-slate-600">
+          <div className="flex flex-col items-center gap-3 rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4 text-center">
+            <div className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-2">
+              <QrCodeSvg
+                value={handoffUrl}
+                size={180}
+                label={`QR code for ${selectedOrigin?.displayName ?? "Second Home"}`}
+              />
+            </div>
+            <p className="max-w-sm font-body text-body-sm text-light-on-surface-variant">
               Scan with your iPhone or Android camera to launch the app with your hometown
               pre-selected.
             </p>
             <a
               href={appLaunchUrl}
-              className="block w-full rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-center text-xs font-semibold text-orange-800 hover:bg-orange-100"
+              className="block w-full rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 text-center font-label text-label-md text-light-primary transition-colors duration-120 hover:bg-light-surface-container"
             >
               Open in Second Home App
             </a>
           </div>
         )}
 
-        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-          <span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-700">
+        <div className="flex items-center justify-between gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-low px-4 py-1.5">
+          <span className="min-w-0 flex-1 truncate font-mono text-mono-md text-light-on-surface">
             {handoffUrl}
           </span>
           <button
             type="button"
             onClick={handleCopy}
-            className="shrink-0 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-light-primary px-4 py-1.5 font-label text-label-md text-light-on-primary transition-colors duration-120 hover:bg-light-primary-container"
           >
-            {copied ? "Copied!" : "Copy"}
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              content_copy
+            </span>
+            <span>{copied ? "Copied!" : "Copy"}</span>
           </button>
         </div>
 
         {iosStoreUrl || androidStoreUrl ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {iosStoreUrl ? (
               <a
                 href={iosStoreUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-low px-4 py-2.5 font-label text-label-md text-light-on-surface transition-colors duration-120 hover:bg-light-surface-container"
               >
-                App Store (iOS)
+                <span
+                  className="material-symbols-outlined text-[18px] text-light-primary"
+                  aria-hidden="true"
+                >
+                  phone_iphone
+                </span>
+                <span>App Store (iOS)</span>
               </a>
             ) : null}
             {androidStoreUrl ? (
@@ -228,23 +241,37 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
                 href={androidStoreUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-low px-4 py-2.5 font-label text-label-md text-light-on-surface transition-colors duration-120 hover:bg-light-surface-container"
               >
-                Google Play (Android)
+                <span
+                  className="material-symbols-outlined text-[18px] text-light-secondary"
+                  aria-hidden="true"
+                >
+                  android
+                </span>
+                <span>Google Play (Android)</span>
               </a>
             ) : null}
           </div>
         ) : (
-          <p className="text-center text-xs text-slate-500">
+          <p className="text-center font-body text-body-sm text-light-on-surface-variant">
             iOS &amp; Android store links coming soon. Universal Links open the installed app
             directly.
           </p>
         )}
 
-        <p className="text-[11px] leading-relaxed text-slate-500">
-          Why mobile-only? Registration requires hardware GPS + device attestation (App Attest /
-          Play Integrity) so desktop bots cannot spoof San Antonio neighborhoods.
-        </p>
+        <div className="flex items-start gap-2 border-t border-light-outline-variant pt-3">
+          <span
+            className="material-symbols-outlined mt-0.5 shrink-0 text-[18px] text-light-secondary"
+            aria-hidden="true"
+          >
+            verified_user
+          </span>
+          <p className="font-body text-body-sm leading-relaxed text-light-on-surface-variant">
+            Why mobile-only? Registration requires hardware GPS + device attestation (App Attest /
+            Play Integrity) so desktop bots cannot spoof San Antonio neighborhoods.
+          </p>
+        </div>
       </div>
     </div>
   );
