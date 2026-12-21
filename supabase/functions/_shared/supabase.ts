@@ -421,7 +421,10 @@ export function createEdgeDbAdapter(
         .select("exact_current_geog")
         .eq("id", householdId)
         .maybeSingle();
-      if (error || !data) {
+      if (error) {
+        throw new Error(`getHouseholdExactPoint failed: ${error.code ?? "unknown"}`);
+      }
+      if (!data) {
         return null;
       }
       return parsePostgisPoint((data as { exact_current_geog?: unknown }).exact_current_geog);

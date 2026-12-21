@@ -15,6 +15,10 @@ import { InviteCodeSchema } from "./navigation";
 import { haversineDistanceMeters, METERS_PER_MILE, type LatLng } from "./spatial";
 
 export const AUTH_NONCE_TTL_SECONDS = 60;
+export const AUTH_CHALLENGE_RATE_LIMIT_WINDOW_SECONDS = 60;
+export const AUTH_CHALLENGE_NONCE_RATE_LIMIT = 30;
+export const AUTH_CHALLENGE_REGISTER_KEY_WINDOW_SECONDS = 3_600;
+export const AUTH_CHALLENGE_REGISTER_KEY_RATE_LIMIT = 5;
 export const IMPOSSIBLE_TRAVEL_MAX_MPH = 600;
 export const PIN_UPDATE_LOCK_SECONDS = 86_400; // 24 hours
 export const HOUSEHOLD_JOIN_MAX_DISTANCE_METERS = MAX_CURRENT_RADIUS_METERS; // 25 mi (40,233 m)

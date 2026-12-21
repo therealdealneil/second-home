@@ -621,10 +621,127 @@ describe("Edge Function handlers", () => {
       }),
     );
     expect(res.status).toBe(200);
+    expect(res.headers.get("X-RateLimit-Limit")).toBe("30");
+    expect(res.headers.get("X-RateLimit-Remaining")).toBe("29");
+    expect(res.headers.get("X-RateLimit-Reset")).toBeTruthy();
     const body = (await res.json()) as { nonce: string; expiresInSeconds: number };
     expect(body.nonce).toMatch(/^[0-9a-f]{64}$/);
     expect(body.expiresInSeconds).toBe(60);
     expect(await redis.client.get(`auth_nonce:${USER_A}:${body.nonce}`)).toBe("1");
+  });
+
+  it("rate limits auth-challenge nonce issuance (30/min), key enrollment (5/hr), and fails closed (503) on Redis error", async () => {
+    const nowMs = 1_700_000_000_000;
+    const redis = createInMemoryRedis(nowMs);
+    const { db } = createInMemoryDb(authUsers);
+    const handler = createAuthChallengeHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "enforce", appleAppId: APPLE_APP_ID },
+      nowMs: () => nowMs,
+    });
+
+    for (let i = 0; i < 30; i++) {
+      const r = await handler(
+        new Request("https://edge.local/auth-challenge", {
+          method: "GET",
+          headers: { Authorization: "Bearer jwt-a" },
+        }),
+      );
+      expect(r.status).toBe(200);
+    }
+
+    const limitedNonce = await handler(
+      new Request("https://edge.local/auth-challenge", {
+        method: "GET",
+        headers: { Authorization: "Bearer jwt-a" },
+      }),
+    );
+    expect(limitedNonce.status).toBe(429);
+    expect(limitedNonce.headers.get("Retry-After")).toBeTruthy();
+    expect(((await limitedNonce.json()) as { error: string }).error).toBe("rate_limit_exceeded");
+
+    // Separate user for key enrollment rate limit (5 attempts / hr)
+    for (let i = 0; i < 5; i++) {
+      const r = await handler(
+        new Request("https://edge.local/auth-challenge", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-b", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "register_apple_key",
+            keyId: btoa(`key-${i}`),
+            attestationObject: btoa("not-cbor"),
+            nonce: `nonce_reg_${String(i).padStart(12, "0")}`,
+          }),
+        }),
+      );
+      expect(r.status).toBe(403);
+      expect(r.headers.get("X-RateLimit-Limit")).toBe("5");
+    }
+
+    const limitedReg = await handler(
+      new Request("https://edge.local/auth-challenge", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-b", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "register_apple_key",
+          keyId: btoa("key-5"),
+          attestationObject: btoa("not-cbor"),
+          nonce: "nonce_reg_000000000005",
+        }),
+      }),
+    );
+    expect(limitedReg.status).toBe(429);
+    expect(limitedReg.headers.get("Retry-After")).toBeTruthy();
+    expect(((await limitedReg.json()) as { error: string }).error).toBe("rate_limit_exceeded");
+
+    // Redis outage -> 503 rate_limit_unavailable
+    const failingRedis: UpstashRedisClient = {
+      ...redis.client,
+      async slidingWindowLimit() {
+        throw new Error("redis down");
+      },
+    };
+    const failingHandler = createAuthChallengeHandler({ db, redis: failingRedis });
+    const outageRes = await failingHandler(
+      new Request("https://edge.local/auth-challenge", {
+        method: "GET",
+        headers: { Authorization: "Bearer jwt-a" },
+      }),
+    );
+    expect(outageRes.status).toBe(503);
+    expect(((await outageRes.json()) as { error: string }).error).toBe("rate_limit_unavailable");
+
+    // Redis outage on register_apple_key rate limit -> 503 rate_limit_unavailable
+    const regOutageRedis: UpstashRedisClient = {
+      ...redis.client,
+      async slidingWindowLimit(key, limit, windowSeconds, ts) {
+        if (key.startsWith("rl:auth_challenge_register:")) {
+          throw new Error("redis down on register");
+        }
+        return redis.client.slidingWindowLimit(key, limit, windowSeconds, ts);
+      },
+    };
+    const regOutageHandler = createAuthChallengeHandler({
+      db,
+      redis: regOutageRedis,
+      attestation: { redis: regOutageRedis, mode: "enforce", appleAppId: APPLE_APP_ID },
+      nowMs: () => nowMs + 120_000,
+    });
+    const regOutageRes = await regOutageHandler(
+      new Request("https://edge.local/auth-challenge", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "register_apple_key",
+          keyId: btoa("key-outage"),
+          attestationObject: btoa("not-cbor"),
+          nonce: "nonce_reg_outage_0001",
+        }),
+      }),
+    );
+    expect(regOutageRes.status).toBe(503);
+    expect(((await regOutageRes.json()) as { error: string }).error).toBe("rate_limit_unavailable");
   });
 
   it("creates household with Apple App Attest, enforces single-use nonce, and never leaks exact_current_geog or phone_e164", async () => {
@@ -2731,15 +2848,20 @@ describe("Step 3.3 Edge Function handlers", () => {
     // Restore active status for remaining heartbeat flow assertions
     users.get(USER_A)!.status = "active";
 
-    // Low-decimal non-integer coordinates with valid accuracyMeters -> NOT quarantined
+    // Low-decimal non-integer coordinates with valid accuracyMeters -> 403 and quarantined
     const lowDecRes = await sendHeartbeat("hb_nonce_2b_12345", {
       lat: 29.51,
       lng: -98.57,
       accuracyMeters: 10,
       mocked: false,
     });
-    expect(lowDecRes.status).toBe(200);
-    expect(users.get(USER_A)?.status).toBe("active");
+    expect(lowDecRes.status).toBe(403);
+    expect(((await lowDecRes.json()) as { error: string }).error).toBe(
+      "coordinate_precision_anomaly",
+    );
+    expect(users.get(USER_A)?.status).toBe("quarantined");
+    // Restore active status for remaining heartbeat flow assertions
+    users.get(USER_A)!.status = "active";
 
     // Valid San Antonio local heartbeat within 15 mi -> recorded: true
     const saRes = await sendHeartbeat("hb_nonce_3_123456", {
@@ -2809,7 +2931,187 @@ describe("Step 3.3 Edge Function handlers", () => {
     });
     expect(lockedRes.status).toBe(403);
     expect(((await lockedRes.json()) as { error: string }).error).toBe("pin_updates_locked");
-    expect(recordedHeartbeats).toHaveLength(3);
+    expect(recordedHeartbeats).toHaveLength(2);
+  });
+
+  it("persists and enforces impossible travel pin_locked_until in Postgres inside gpsGate even after Redis lock eviction", async () => {
+    const nowMs = 1_700_000_060_000;
+    const redis = createInMemoryRedis(nowMs);
+    const { db, users } = createInMemoryDb(authUsers);
+
+    const hh = await db.createHouseholdWithAdmin({
+      displayLabel: "Existing",
+      lifeStage: "couple",
+      exactPoint: { lat: 29.5124, lng: -98.5742 },
+      publicPoint: { lat: 29.52, lng: -98.58 },
+      h3IndexRes7: "874880102ffffff",
+      neighborhoodName: "Medical Center",
+      userId: USER_A,
+      firstName: "Aarav",
+      avatarUrl: null,
+      phoneE164: "+12105550101",
+      ageBracket: "30s",
+      hometownName: "Vesu, Surat, Gujarat",
+      hometownDistrict: "Surat",
+      hometownPoint: { lat: 21.1418, lng: 72.7709 },
+      interests: [],
+      status: "active",
+      whatsappAlertsOptIn: false,
+      lastVerifiedAt: new Date(nowMs - 60_000).toISOString(),
+    });
+    const existing = users.get(USER_A)!;
+    existing.last_gps_lat = 23.0225;
+    existing.last_gps_lng = 72.5714;
+    existing.last_gps_at = new Date(nowMs - 60_000).toISOString();
+
+    const joinHandler = createJoinHouseholdHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      nowMs: () => nowMs,
+    });
+
+    const sendJoin = async (nonce: string) => {
+      await redis.client.setEx(`auth_nonce:${USER_A}:${nonce}`, 60, "1");
+      const body = {
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 15 },
+        inviteCode: hh.invite_code,
+        hometownLocationId: "surat-vesu",
+        firstName: "Aarav",
+      };
+      const payloadHash = await sha256Hex(canonicalizeAttestationPayload(body));
+      return joinHandler(
+        new Request("https://edge.local/join-household", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attestation: { platform: "android", nonce, token: "tok", payloadHash },
+            ...body,
+          }),
+        }),
+      );
+    };
+
+    // Teleport from Ahmedabad to San Antonio in 60s -> 403 impossible_travel + DB pin_locked_until persisted
+    const teleportRes = await sendJoin("gate_lock_nonce_0001");
+    expect(teleportRes.status).toBe(403);
+    expect(await teleportRes.json()).toMatchObject({ error: "impossible_travel" });
+    expect(await redis.client.get(`pin_lock:${USER_A}`)).toBe("1");
+    expect(users.get(USER_A)?.pin_locked_until).toBe(new Date(nowMs + 86_400 * 1000).toISOString());
+
+    // Evict Redis lock -> DB pin_locked_until still enforces 403 pin_updates_locked
+    redis.store.delete(`pin_lock:${USER_A}`);
+    const evictedRetryRes = await sendJoin("gate_lock_nonce_0002");
+    expect(evictedRetryRes.status).toBe(403);
+    expect(await evictedRetryRes.json()).toMatchObject({ error: "pin_updates_locked" });
+  });
+
+  it("fails closed (503) on gpsGate DB/Redis errors and falls back to last_verified_at + household exact point", async () => {
+    const nowMs = 1_700_000_060_000;
+    const redis = createInMemoryRedis(nowMs);
+    const { db, users } = createInMemoryDb(authUsers);
+
+    const hh = await db.createHouseholdWithAdmin({
+      displayLabel: "Fallback Household",
+      lifeStage: "couple",
+      exactPoint: { lat: 23.0225, lng: 72.5714 }, // Ahmedabad 60s ago -> impossible travel via fallback
+      publicPoint: { lat: 29.52, lng: -98.58 },
+      h3IndexRes7: "874880102ffffff",
+      neighborhoodName: "Medical Center",
+      userId: USER_A,
+      firstName: "Aarav",
+      avatarUrl: null,
+      phoneE164: "+12105550101",
+      ageBracket: "30s",
+      hometownName: "Vesu, Surat, Gujarat",
+      hometownDistrict: "Surat",
+      hometownPoint: { lat: 21.1418, lng: 72.7709 },
+      interests: [],
+      status: "active",
+      whatsappAlertsOptIn: false,
+      lastVerifiedAt: new Date(nowMs - 60_000).toISOString(),
+    });
+    // Ensure last_gps_* columns are null so fallback path executes
+    const userRow = users.get(USER_A)!;
+    userRow.last_gps_lat = null;
+    userRow.last_gps_lng = null;
+    userRow.last_gps_at = null;
+
+    const sendWith = async (
+      overrideDb: EdgeDbAdapter,
+      overrideRedis: UpstashRedisClient,
+      nonce: string,
+    ) => {
+      await redis.client.setEx(`auth_nonce:${USER_A}:${nonce}`, 60, "1");
+      const body = {
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 15 },
+        inviteCode: hh.invite_code,
+        hometownLocationId: "surat-vesu",
+        firstName: "Aarav",
+      };
+      const payloadHash = await sha256Hex(canonicalizeAttestationPayload(body));
+      const handler = createJoinHouseholdHandler({
+        db: overrideDb,
+        redis: overrideRedis,
+        attestation: { redis: redis.client, mode: "dev_bypass" },
+        nowMs: () => nowMs,
+      });
+      return handler(
+        new Request("https://edge.local/join-household", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-a", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            attestation: { platform: "android", nonce, token: "tok", payloadHash },
+            ...body,
+          }),
+        }),
+      );
+    };
+
+    // 1. getUserProfile throws -> 503 service_unavailable
+    const profileErrDb: EdgeDbAdapter = {
+      ...db,
+      async getUserProfile() {
+        throw new Error("db down");
+      },
+    };
+    const profileErrRes = await sendWith(profileErrDb, redis.client, "gate_err_nonce_00001");
+    expect(profileErrRes.status).toBe(503);
+    expect(await profileErrRes.json()).toMatchObject({ error: "service_unavailable" });
+
+    // 2. setUserPinLock throws on impossible travel via last_verified_at fallback -> 503 service_unavailable
+    const lockErrDb: EdgeDbAdapter = {
+      ...db,
+      async setUserPinLock() {
+        throw new Error("db write failed");
+      },
+    };
+    const lockErrRes = await sendWith(lockErrDb, redis.client, "gate_err_nonce_00002");
+    expect(lockErrRes.status).toBe(503);
+    expect(await lockErrRes.json()).toMatchObject({ error: "service_unavailable" });
+
+    // 3. redisReadFailed on last_gps with no DB GPS history -> 503 service_unavailable
+    redis.store.delete(`pin_lock:${USER_A}`);
+    userRow.last_verified_at = null;
+    userRow.pin_locked_until = null;
+    const lastGpsFailRedis: UpstashRedisClient = {
+      ...redis.client,
+      async get(key) {
+        if (key.startsWith("last_gps:")) {
+          throw new Error("redis read failed");
+        }
+        return redis.client.get(key);
+      },
+    };
+    const redisErrRes = await sendWith(db, lastGpsFailRedis, "gate_err_nonce_00003");
+    expect(redisErrRes.status).toBe(503);
+    expect(await redisErrRes.json()).toMatchObject({ error: "service_unavailable" });
+
+    // 4. last_verified_at + getHouseholdExactPoint fallback triggers impossible_travel (403)
+    userRow.last_verified_at = new Date(nowMs - 60_000).toISOString();
+    const fallbackTravelRes = await sendWith(db, redis.client, "gate_err_nonce_00004");
+    expect(fallbackTravelRes.status).toBe(403);
+    expect(await fallbackTravelRes.json()).toMatchObject({ error: "impossible_travel" });
   });
 
   it("waitlist-signup validates inputs, supports idempotent duplicates, attaches optional userId, and enforces IP rate limit", async () => {

@@ -31,6 +31,7 @@ export type GpsGateSuccess = {
   userId: string;
   phoneE164: string;
   accountStatus: "active" | "quarantined";
+  hasExistingProfile: boolean;
   nowMs: number;
 };
 
@@ -108,6 +109,29 @@ export async function runHouseholdGpsAndAttestationGate(params: {
     };
   }
 
+  let existingProfile: Awaited<ReturnType<typeof deps.db.getUserProfile>>;
+  try {
+    existingProfile = await deps.db.getUserProfile(userId);
+  } catch {
+    return {
+      ok: false,
+      response: errorResponse(503, "service_unavailable", "Unable to verify security state."),
+    };
+  }
+  if (existingProfile?.pin_locked_until) {
+    const lockedUntilMs = Date.parse(existingProfile.pin_locked_until);
+    if (Number.isFinite(lockedUntilMs) && lockedUntilMs > nowMs) {
+      return {
+        ok: false,
+        response: errorResponse(
+          403,
+          "pin_updates_locked",
+          "Location updates are temporarily locked for 24 hours.",
+        ),
+      };
+    }
+  }
+
   if (gps.mocked === true) {
     return {
       ok: false,
@@ -132,6 +156,7 @@ export async function runHouseholdGpsAndAttestationGate(params: {
   }
 
   let previousGps: LastGpsRecord | null = null;
+  let redisReadFailed = false;
   try {
     const rawLastGps = await deps.redis.get(`last_gps:${userId}`);
     if (rawLastGps) {
@@ -145,20 +170,57 @@ export async function runHouseholdGpsAndAttestationGate(params: {
       }
     }
   } catch {
+    redisReadFailed = true;
     previousGps = null;
   }
 
-  if (!previousGps) {
-    const existingProfile = await deps.db.getUserProfile(userId);
-    if (existingProfile?.last_verified_at) {
+  if (!previousGps && existingProfile) {
+    if (
+      typeof existingProfile.last_gps_lat === "number" &&
+      typeof existingProfile.last_gps_lng === "number" &&
+      existingProfile.last_gps_at
+    ) {
+      const parsedTs = Date.parse(existingProfile.last_gps_at);
+      if (Number.isFinite(parsedTs)) {
+        previousGps = {
+          lat: existingProfile.last_gps_lat,
+          lng: existingProfile.last_gps_lng,
+          timestampMs: parsedTs,
+        };
+      }
+    }
+
+    if (!previousGps && existingProfile.last_verified_at) {
       const parsedTs = Date.parse(existingProfile.last_verified_at);
       if (Number.isFinite(parsedTs)) {
-        const exactPoint = await deps.db.getHouseholdExactPoint(existingProfile.household_id);
-        if (exactPoint) {
-          previousGps = { lat: exactPoint.lat, lng: exactPoint.lng, timestampMs: parsedTs };
+        try {
+          const exactPoint = await deps.db.getHouseholdExactPoint(existingProfile.household_id);
+          if (exactPoint) {
+            previousGps = { lat: exactPoint.lat, lng: exactPoint.lng, timestampMs: parsedTs };
+          }
+        } catch {
+          return {
+            ok: false,
+            response: errorResponse(
+              503,
+              "service_unavailable",
+              "Unable to verify location history right now.",
+            ),
+          };
         }
       }
     }
+  }
+
+  if (!previousGps && redisReadFailed) {
+    return {
+      ok: false,
+      response: errorResponse(
+        503,
+        "service_unavailable",
+        "Unable to verify location history right now.",
+      ),
+    };
   }
 
   if (previousGps) {
@@ -168,11 +230,26 @@ export async function runHouseholdGpsAndAttestationGate(params: {
       timestampMs: nowMs,
     });
     if (travel.impossible) {
-      try {
-        await deps.redis.setEx(`pin_lock:${userId}`, PIN_UPDATE_LOCK_SECONDS, "1");
-      } catch {
-        // Still reject the request even if lock persistence fails
+      await deps.redis
+        .setEx(`pin_lock:${userId}`, PIN_UPDATE_LOCK_SECONDS, "1")
+        .catch(() => undefined);
+
+      if (existingProfile) {
+        const lockedUntilIso = new Date(nowMs + PIN_UPDATE_LOCK_SECONDS * 1000).toISOString();
+        try {
+          await deps.db.setUserPinLock(userId, lockedUntilIso);
+        } catch {
+          return {
+            ok: false,
+            response: errorResponse(
+              503,
+              "service_unavailable",
+              "Unable to persist security lock right now.",
+            ),
+          };
+        }
       }
+
       return {
         ok: false,
         response: errorResponse(
@@ -194,6 +271,7 @@ export async function runHouseholdGpsAndAttestationGate(params: {
     userId,
     phoneE164,
     accountStatus,
+    hasExistingProfile: existingProfile !== null,
     nowMs,
   };
 }
