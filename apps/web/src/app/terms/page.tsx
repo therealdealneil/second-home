@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Terms of Service | Second Home",
+  title: "Terms of Service",
   description: "Community guidelines and terms of service for Second Home.",
 };
 
 export default function TermsOfServicePage() {
   return (
-    <main className="mx-auto max-w-2xl px-6 py-12 text-slate-900">
+    <main className="mx-auto w-full max-w-2xl flex-1 px-6 py-12 text-slate-900">
       <Link href="/" className="text-sm font-semibold text-teal-700 hover:underline">
         &larr; Back to San Antonio Map
       </Link>
