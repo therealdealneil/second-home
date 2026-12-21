@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import {
   WAITLIST_TARGET_METROS,
   validateWaitlistSubmission,
@@ -7,7 +8,7 @@ import {
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
@@ -111,7 +112,7 @@ export default function MetroWaitlistSheet() {
             {metro === "Other" ? (
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Your City</Text>
-                <TextInput
+                <BottomSheetTextInput
                   accessibilityLabel="Your City"
                   style={styles.input}
                   value={customCity}
@@ -128,7 +129,7 @@ export default function MetroWaitlistSheet() {
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Email or Mobile Number</Text>
-              <TextInput
+              <BottomSheetTextInput
                 accessibilityLabel="Email or Mobile Number"
                 style={styles.input}
                 value={contact}

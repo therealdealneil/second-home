@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import {
   AGE_BRACKET_LABELS,
   ICEBREAKER_MAX_LENGTH,
@@ -23,7 +24,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
@@ -476,7 +476,7 @@ export default function HouseholdDrawerSheet() {
                       <Text style={styles.composerLabel}>
                         Or write a short note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
                       </Text>
-                      <TextInput
+                      <BottomSheetTextInput
                         style={styles.icebreakerInput}
                         value={icebreakerDraft}
                         onChangeText={(txt) => {

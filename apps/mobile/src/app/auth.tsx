@@ -1,16 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { sendLiveSmsOtp } from "@/lib/api";
@@ -240,7 +233,7 @@ export default function SoftAuthSheet() {
         ) : (
           <View style={styles.otpBox}>
             <Text style={styles.inputLabel}>Mobile Number (for WhatsApp)</Text>
-            <TextInput
+            <BottomSheetTextInput
               style={styles.input}
               value={phoneInput}
               onChangeText={(txt) => {
@@ -294,7 +287,7 @@ export default function SoftAuthSheet() {
                     </Text>
                   </Pressable>
                 </View>
-                <TextInput
+                <BottomSheetTextInput
                   style={styles.input}
                   value={otpCode}
                   onChangeText={(txt) => {
