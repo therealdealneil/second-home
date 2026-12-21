@@ -1,18 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { sendLiveSmsOtp } from "@/lib/api";
 import {
   activateVerifiedAccount,
@@ -147,14 +140,11 @@ export default function SoftAuthSheet() {
   const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={styles.container}
-    >
-      <ScrollView
+    <AppBottomSheet snapPoints={["65%", "90%"]}>
+      <SheetScrollView
+        style={styles.container}
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        bottomPadding={20}
       >
         <Text style={styles.eyebrow}>VERIFIED COMMUNITY ACCESS</Text>
         <Text style={styles.title}>
@@ -243,7 +233,7 @@ export default function SoftAuthSheet() {
         ) : (
           <View style={styles.otpBox}>
             <Text style={styles.inputLabel}>Mobile Number (for WhatsApp)</Text>
-            <TextInput
+            <BottomSheetTextInput
               style={styles.input}
               value={phoneInput}
               onChangeText={(txt) => {
@@ -297,7 +287,7 @@ export default function SoftAuthSheet() {
                     </Text>
                   </Pressable>
                 </View>
-                <TextInput
+                <BottomSheetTextInput
                   style={styles.input}
                   value={otpCode}
                   onChangeText={(txt) => {
@@ -355,8 +345,8 @@ export default function SoftAuthSheet() {
             ) : null}
           </View>
         )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
@@ -367,7 +357,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 24,
-    paddingBottom: 36,
     gap: 12,
   },
   eyebrow: {

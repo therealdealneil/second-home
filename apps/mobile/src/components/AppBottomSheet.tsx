@@ -1,0 +1,125 @@
+import BottomSheet, {
+  BottomSheetBackdrop,
+  type BottomSheetBackdropProps,
+} from "@gorhom/bottom-sheet";
+import { useRouter } from "expo-router";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import { dismissOrReturnHome } from "@/lib/navigation";
+
+export type AppBottomSheetProps = {
+  /** Percentage snap points, e.g. `["65%", "90%"]`. */
+  snapPoints: readonly (string | number)[];
+  /** Initial snap point index (default 0). */
+  initialIndex?: number;
+  /** First snap point index at which the backdrop dims (default 0). */
+  dimFromIndex?: number;
+  /** Allow swiping down past the lowest snap point to dismiss (default true). */
+  enablePanDownToClose?: boolean;
+  children: ReactNode;
+};
+
+/**
+ * Shared JS-driven bottom sheet wrapper powered by `@gorhom/bottom-sheet`.
+ *
+ * Replaces `react-native-screens` Android `formSheet` so dragging anywhere on
+ * the sheet, snapping between detents, and scrolling back up inside
+ * `SheetScrollView` (`BottomSheetScrollView`) coordinate smoothly.
+ */
+export function AppBottomSheet({
+  snapPoints,
+  initialIndex = 0,
+  dimFromIndex = 0,
+  enablePanDownToClose = true,
+  children,
+}: AppBottomSheetProps) {
+  const router = useRouter();
+  const sheetRef = useRef<BottomSheet>(null);
+  const dismissedRef = useRef(false);
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+
+  const snapPointsKey = snapPoints.join("|");
+  const stableSnapPoints = useMemo<(string | number)[]>(
+    () =>
+      snapPointsKey
+        .split("|")
+        .filter((p) => p.length > 0)
+        .map((p) => {
+          if (p.endsWith("%")) {
+            return p;
+          }
+          const numeric = Number(p);
+          return Number.isNaN(numeric) ? p : numeric;
+        }),
+    [snapPointsKey],
+  );
+
+  // Only allow swipe-down-to-close once settled at the lowest snap point so a
+  // downward flick from an expanded detent stops at the resting height instead
+  // of skipping past it and closing the drawer.
+  const canPanDownToClose = enablePanDownToClose && currentIndex <= 0;
+
+  const handleChange = useCallback((index: number) => {
+    setCurrentIndex(index);
+  }, []);
+
+  const handleClose = useCallback(() => {
+    if (dismissedRef.current) {
+      return;
+    }
+    dismissedRef.current = true;
+    dismissOrReturnHome(router);
+  }, [router]);
+
+  const renderBackdrop = useCallback(
+    (props: BottomSheetBackdropProps) => (
+      <BottomSheetBackdrop
+        {...props}
+        disappearsOnIndex={dimFromIndex - 1}
+        appearsOnIndex={dimFromIndex}
+        pressBehavior="close"
+        opacity={0.35}
+      />
+    ),
+    [dimFromIndex],
+  );
+
+  return (
+    <View style={styles.overlay} pointerEvents="box-none">
+      <BottomSheet
+        ref={sheetRef}
+        index={initialIndex}
+        snapPoints={stableSnapPoints}
+        enableDynamicSizing={false}
+        enablePanDownToClose={canPanDownToClose}
+        onChange={handleChange}
+        onClose={handleClose}
+        backdropComponent={renderBackdrop}
+        backgroundStyle={styles.background}
+        handleIndicatorStyle={styles.handleIndicator}
+        keyboardBehavior="extend"
+        keyboardBlurBehavior="restore"
+        android_keyboardInputMode="adjustResize"
+      >
+        {children}
+      </BottomSheet>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: "transparent",
+  },
+  background: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+  },
+  handleIndicator: {
+    backgroundColor: "#CBD5E1",
+    width: 38,
+    height: 4,
+  },
+});

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import {
   WAITLIST_TARGET_METROS,
   validateWaitlistSubmission,
@@ -7,17 +8,9 @@ import {
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
 import { dismissOrReturnHome } from "@/lib/navigation";
 
@@ -67,14 +60,11 @@ export default function MetroWaitlistSheet() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={styles.container}
-    >
-      <ScrollView
+    <AppBottomSheet snapPoints={["70%", "90%"]}>
+      <SheetScrollView
+        style={styles.container}
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        bottomPadding={20}
       >
         <Text style={styles.eyebrow}>METRO EXPANSION WAITLIST · F-17</Text>
         <Text style={styles.title}>We&apos;re currently live in San Antonio!</Text>
@@ -122,7 +112,7 @@ export default function MetroWaitlistSheet() {
             {metro === "Other" ? (
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Your City</Text>
-                <TextInput
+                <BottomSheetTextInput
                   accessibilityLabel="Your City"
                   style={styles.input}
                   value={customCity}
@@ -139,7 +129,7 @@ export default function MetroWaitlistSheet() {
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Email or Mobile Number</Text>
-              <TextInput
+              <BottomSheetTextInput
                 accessibilityLabel="Email or Mobile Number"
                 style={styles.input}
                 value={contact}
@@ -185,8 +175,8 @@ export default function MetroWaitlistSheet() {
         >
           <Text style={styles.secondaryButtonText}>Back to San Antonio Map</Text>
         </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
@@ -197,7 +187,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 24,
-    paddingBottom: 36,
     gap: 12,
   },
   eyebrow: {

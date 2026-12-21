@@ -12,7 +12,9 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { SheetScrollView } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -47,11 +49,14 @@ export default function FiltersSheet() {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
-      <Text style={styles.title}>Filter San Antonio Matches</Text>
-
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
+    <AppBottomSheet snapPoints={["70%", "90%"]}>
+      <SheetScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        bottomPadding={16}
+      >
+        <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
+        <Text style={styles.title}>Filter San Antonio Matches</Text>
         <Text style={styles.sectionLabel}>Origin Match</Text>
         <View style={styles.pillsRow}>
           <Pressable
@@ -139,20 +144,19 @@ export default function FiltersSheet() {
             );
           })}
         </View>
-      </ScrollView>
-
-      <View style={styles.footerRow}>
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
-        >
-          <Text style={styles.secondaryButtonText}>Reset</Text>
-        </Pressable>
-        <Pressable style={styles.primaryButton} onPress={() => dismissOrReturnHome(router)}>
-          <Text style={styles.primaryButtonText}>Apply Filters</Text>
-        </Pressable>
-      </View>
-    </View>
+        <View style={styles.footerRow}>
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
+          >
+            <Text style={styles.secondaryButtonText}>Reset</Text>
+          </Pressable>
+          <Pressable style={styles.primaryButton} onPress={() => dismissOrReturnHome(router)}>
+            <Text style={styles.primaryButtonText}>Apply Filters</Text>
+          </Pressable>
+        </View>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
@@ -160,8 +164,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#FFFFFF",
-    padding: 24,
-    gap: 12,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 10,
   },
   eyebrow: {
     fontSize: 11,
@@ -173,10 +180,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: "700",
     color: "#0F172A",
-  },
-  scrollBody: {
-    gap: 10,
-    paddingBottom: 12,
   },
   sectionLabel: {
     marginTop: 4,
@@ -209,7 +212,7 @@ const styles = StyleSheet.create({
   footerRow: {
     flexDirection: "row",
     gap: 10,
-    paddingTop: 4,
+    paddingTop: 12,
   },
   secondaryButton: {
     backgroundColor: "#F1F5F9",

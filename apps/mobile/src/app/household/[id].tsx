@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import {
   AGE_BRACKET_LABELS,
   ICEBREAKER_MAX_LENGTH,
@@ -19,15 +20,14 @@ import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
@@ -35,6 +35,7 @@ import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function HouseholdDrawerSheet() {
   const router = useRouter();
+  const bottomPadding = useSheetBottomPadding(20);
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const {
     state,
@@ -76,30 +77,34 @@ export default function HouseholdDrawerSheet() {
 
   if (!household && isLoadingDiscovery) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <ActivityIndicator size="large" color="#0F766E" />
-        <Text style={styles.body}>Loading household…</Text>
-      </View>
+      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+          <ActivityIndicator size="large" color="#0F766E" />
+          <Text style={styles.body}>Loading household…</Text>
+        </View>
+      </AppBottomSheet>
     );
   }
 
   if (!household || state.blockedHouseholdIds.includes(household.householdId)) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <Text style={styles.title}>
-          {household ? "Household blocked" : "Household unavailable"}
-        </Text>
-        <Text style={styles.body}>
-          {household
-            ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
-            : "This household could not be found."}
-        </Text>
-        <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
-          <Text style={styles.secondaryButtonText}>Back to Map</Text>
-        </Pressable>
-      </View>
+      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+          <Text style={styles.title}>
+            {household ? "Household blocked" : "Household unavailable"}
+          </Text>
+          <Text style={styles.body}>
+            {household
+              ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
+              : "This household could not be found."}
+          </Text>
+          <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
+            <Text style={styles.secondaryButtonText}>Back to Map</Text>
+          </Pressable>
+        </View>
+      </AppBottomSheet>
     );
   }
 
@@ -272,14 +277,11 @@ export default function HouseholdDrawerSheet() {
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      style={styles.container}
-    >
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+    <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+      <SheetScrollView
+        style={styles.container}
         automaticallyAdjustKeyboardInsets
+        bottomPadding={20}
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.header}>
@@ -474,7 +476,7 @@ export default function HouseholdDrawerSheet() {
                       <Text style={styles.composerLabel}>
                         Or write a short note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
                       </Text>
-                      <TextInput
+                      <BottomSheetTextInput
                         style={styles.icebreakerInput}
                         value={icebreakerDraft}
                         onChangeText={(txt) => {
@@ -610,8 +612,8 @@ export default function HouseholdDrawerSheet() {
             <Text style={styles.secondaryButtonText}>Close Drawer</Text>
           </Pressable>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
@@ -620,10 +622,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#FFFFFF",
   },
+  fallbackContainer: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    gap: 12,
+  },
   scrollContent: {
     padding: 20,
     gap: 14,
-    paddingBottom: 32,
   },
   header: {
     gap: 6,
