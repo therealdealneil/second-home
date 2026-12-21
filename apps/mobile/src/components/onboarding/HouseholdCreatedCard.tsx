@@ -117,6 +117,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
+    flexShrink: 1,
+    textAlign: "center",
   },
   statusText: {
     fontSize: 12,

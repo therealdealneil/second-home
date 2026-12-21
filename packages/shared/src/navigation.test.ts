@@ -196,29 +196,55 @@ describe("mobile safety & telemetry helpers", () => {
     expect(scrubbed).toContain("Bearer [REDACTED]");
     expect(scrubbed).toContain("[PHONE_REDACTED]");
     expect(scrubbed).toContain("[COORD_REDACTED]");
+
+    const indianRaw = "Contact +91 98765 43210 or 98765-43210 or 91 98765 43210";
+    const indianScrubbed = scrubSensitiveText(indianRaw);
+    expect(indianScrubbed).not.toContain("98765");
+    expect(indianScrubbed).not.toContain("43210");
+    expect(indianScrubbed).toBe("Contact [PHONE_REDACTED] or [PHONE_REDACTED] or [PHONE_REDACTED]");
+
+    const intlRaw = "UK office +44 20 7946 0958 or +49 30 901820";
+    const intlScrubbed = scrubSensitiveText(intlRaw);
+    expect(intlScrubbed).not.toContain("7946");
+    expect(intlScrubbed).not.toContain("901820");
+    expect(intlScrubbed).toBe("UK office [PHONE_REDACTED] or [PHONE_REDACTED]");
   });
 
   it("redacts sensitive keys and truncates deep telemetry context", () => {
     const sanitized = sanitizeTelemetryContext({
       scope: "blurred_preview",
+      radiusMiles: 10,
+      matchCount: 4,
       phone_e164: "+12105550199",
       exact_current_geog: "POINT(-98.5 29.5)",
       lat: 29.5124,
       lng: -98.5742,
+      GPSLatitude: 29.5124,
+      coordinates: [29.521512, -98.564712],
       accessToken: "secret",
+      APIKey: "sk-test-redacted",
+      apiKey: "sk-test-redacted",
       authorization: "Bearer abc.def.ghi",
       note: "call 210-555-0144",
+      intlMessage: "reach us at +44 20 7946 0958",
       nested: { a: { b: { c: { d: "too deep" } } } },
     }) as Record<string, unknown>;
 
     expect(sanitized.scope).toBe("blurred_preview");
+    expect(sanitized.radiusMiles).toBe(10);
+    expect(sanitized.matchCount).toBe(4);
     expect(sanitized.phone_e164).toBe("[REDACTED]");
     expect(sanitized.exact_current_geog).toBe("[REDACTED]");
     expect(sanitized.lat).toBe("[REDACTED]");
     expect(sanitized.lng).toBe("[REDACTED]");
+    expect(sanitized.GPSLatitude).toBe("[REDACTED]");
+    expect(sanitized.coordinates).toBe("[REDACTED]");
     expect(sanitized.accessToken).toBe("[REDACTED]");
+    expect(sanitized.APIKey).toBe("[REDACTED]");
+    expect(sanitized.apiKey).toBe("[REDACTED]");
     expect(sanitized.authorization).toBe("[REDACTED]");
     expect(sanitized.note).toBe("call [PHONE_REDACTED]");
+    expect(sanitized.intlMessage).toBe("reach us at [PHONE_REDACTED]");
     const nested = sanitized.nested as { a: { b: { c: unknown } } };
     expect(nested.a.b.c).toBe("[TRUNCATED]");
   });

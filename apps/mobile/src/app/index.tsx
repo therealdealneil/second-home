@@ -243,24 +243,17 @@ export default function MapHomeScreen() {
       if (cancelled) {
         return;
       }
-      if (state.phase === "blurred_preview" && blurredPreviewError) {
+      if (state.phase === "blurred_preview") {
         return loadBlurredPreview();
       }
-      if (state.phase === "discovery" && discoveryError) {
+      if (state.phase === "discovery") {
         return refreshLiveDiscovery();
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [
-    blurredPreviewError,
-    discoveryError,
-    isOffline,
-    loadBlurredPreview,
-    refreshLiveDiscovery,
-    state.phase,
-  ]);
+  }, [isOffline, loadBlurredPreview, refreshLiveDiscovery, state.phase]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -679,13 +672,21 @@ export default function MapHomeScreen() {
                   onUnlock={() => openAuthForIntent({ type: "unlock_map" })}
                 />
               ) : blurredPreviewError && !isLoadingBlurredPreview ? (
-                <View style={styles.recoveryRow}>
-                  <Pressable style={styles.recoveryChip} onPress={handleEditOrigin}>
-                    <Text style={styles.recoveryChipText}>Change Hometown</Text>
+                <View style={styles.recoveryCard}>
+                  <Pressable
+                    style={styles.recoveryPrimaryBtn}
+                    onPress={() => openAuthForIntent({ type: "unlock_map" })}
+                  >
+                    <Text style={styles.recoveryPrimaryBtnText}>Unlock Neighbors</Text>
                   </Pressable>
-                  <Pressable style={styles.recoveryChip} onPress={handleEditNeighborhood}>
-                    <Text style={styles.recoveryChipText}>Edit Neighborhood</Text>
-                  </Pressable>
+                  <View style={styles.recoveryRow}>
+                    <Pressable style={styles.recoveryChip} onPress={handleEditOrigin}>
+                      <Text style={styles.recoveryChipText}>Change Hometown</Text>
+                    </Pressable>
+                    <Pressable style={styles.recoveryChip} onPress={handleEditNeighborhood}>
+                      <Text style={styles.recoveryChipText}>Edit Neighborhood</Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : null}
             </>
@@ -846,6 +847,20 @@ const styles = StyleSheet.create({
   },
   bottomStack: {
     gap: 8,
+  },
+  recoveryCard: {
+    gap: 8,
+  },
+  recoveryPrimaryBtn: {
+    backgroundColor: "#0F766E",
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  recoveryPrimaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
   },
   recoveryRow: {
     flexDirection: "row",
