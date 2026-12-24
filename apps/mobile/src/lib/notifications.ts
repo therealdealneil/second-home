@@ -341,7 +341,7 @@ function handleNotificationResponse(
   }
   const payload = parsed.data;
   if (payload.type === "connection_request") {
-    router.push("/requests");
+    router.push({ pathname: "/connections", params: { tab: "requests" } });
     return;
   }
   if (payload.householdId) {

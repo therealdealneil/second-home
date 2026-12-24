@@ -39,7 +39,7 @@ Deno.serve(
       async getAcceptedConnectionForRecipient({ connectionId, recipientUserId }) {
         const { data: conn, error: connErr } = await adminClient
           .from("connections")
-          .select("requester_id, recipient_id, status")
+          .select("requester_id, recipient_id, status, relationship_type")
           .eq("id", connectionId)
           .eq("recipient_id", recipientUserId)
           .eq("status", "accepted")
@@ -69,6 +69,8 @@ Deno.serve(
           requesterId: conn.requester_id as string,
           recipientFirstName: recipient.first_name as string,
           recipientHouseholdId: recipient.household_id as string,
+          relationshipType:
+            conn.relationship_type === "known_friend" ? "known_friend" : "neighbor_intro",
         };
       },
 

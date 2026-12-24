@@ -327,6 +327,8 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
     requester_id: string;
     recipient_id: string;
     status: string;
+    icebreaker_text?: string | null;
+    relationship_type?: "neighbor_intro" | "known_friend";
     created_at: string;
   }> = [];
   const failNextProfileInsert = { value: false };
@@ -461,6 +463,8 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
         requester_id: input.requesterId,
         recipient_id: input.recipientId,
         status: "pending",
+        icebreaker_text: input.icebreakerText,
+        relationship_type: input.relationshipType,
         created_at: createdAt,
       });
       return { id, createdAt };
@@ -3615,6 +3619,44 @@ describe("notify-connection-event handler", () => {
     expect(sent[0]?.data.type).toBe("connection_accepted");
   });
 
+  it("tailors accepted push notification copy for known_friend connections", async () => {
+    const sent: Array<{ title: string; body: string }> = [];
+    const handler = createNotifyConnectionEventHandler({
+      getAuthUser: async () => ({ id: USER_B }),
+      getAcceptedConnectionForRecipient: async () => ({
+        requesterId: USER_A,
+        recipientFirstName: "Meera",
+        recipientHouseholdId: "10000000-0000-4000-8000-000000000002",
+        relationshipType: "known_friend",
+      }),
+      sendPushToUser: async ({ title, body }) => {
+        sent.push({ title, body });
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/notify-connection-event", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          connectionId: "30000000-0000-4000-8000-000000000001",
+          event: "accepted",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(sent).toEqual([
+      {
+        title: "Meera confirmed your connection!",
+        body: "You're now connected in your Second Home circle.",
+      },
+    ]);
+  });
+
   it("returns 404 if accepted connection is not found for caller", async () => {
     const handler = createNotifyConnectionEventHandler({
       getAuthUser: async () => ({ id: USER_B }),
@@ -4572,5 +4614,160 @@ describe("F-16 community pins edge handlers", () => {
       }),
     );
     expect(throttled.status).toBe(429);
+  });
+});
+
+describe("send-connection-request known_friend flow", () => {
+  const REQ_USER = "11111111-1111-4111-8111-111111111111";
+  const REC_USER = "22222222-2222-4222-8222-222222222222";
+  const HH_REQ = "aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const HH_REC = "bbbbbbb2-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const TEST_APPLE_APP_ID = "TEAM123.app.secondhome.mobile";
+
+  async function makeKnownFriendFixture() {
+    const redis = createInMemoryRedis();
+    const { db, households, users, connections } = createInMemoryDb({
+      "jwt-req": { id: REQ_USER, phone: "+12105550101" },
+      "jwt-rec": { id: REC_USER, phone: "+12105550102" },
+    });
+    households.set(HH_REQ, {
+      id: HH_REQ,
+      display_label: "Requester Household",
+      life_stage: "couple",
+      exact_current_geog: { type: "Point", coordinates: [-98.57, 29.51] },
+      public_current_geog: { type: "Point", coordinates: [-98.56, 29.52] },
+      h3_index_res7: "874896c00ffffff",
+      neighborhood_name: "Medical Center",
+      invite_code: "reqinv01",
+      is_verified_local: true,
+    });
+    households.set(HH_REC, {
+      id: HH_REC,
+      display_label: "Recipient Household",
+      life_stage: "couple",
+      exact_current_geog: { type: "Point", coordinates: [-98.48, 29.64] },
+      public_current_geog: { type: "Point", coordinates: [-98.49, 29.63] },
+      h3_index_res7: "874896c01ffffff",
+      neighborhood_name: "Stone Oak",
+      invite_code: "recinv02",
+      is_verified_local: false,
+    });
+    users.set(REQ_USER, {
+      id: REQ_USER,
+      household_id: HH_REQ,
+      status: "active",
+      last_verified_at: "2026-12-24T10:00:00.000Z",
+    });
+    users.set(REC_USER, {
+      id: REC_USER,
+      household_id: HH_REC,
+      status: "active",
+      last_verified_at: "2026-12-24T10:00:00.000Z",
+    });
+
+    const createdEvents: Array<{
+      connectionId: string;
+      recipientId: string;
+      requesterId: string;
+      relationshipType: "neighbor_intro" | "known_friend";
+    }> = [];
+
+    const handler = createSendConnectionRequestHandler({
+      db,
+      redis: redis.client,
+      attestation: {
+        redis: redis.client,
+        mode: "enforce",
+        appleAppId: TEST_APPLE_APP_ID,
+      },
+      onConnectionCreated: async (event) => {
+        createdEvents.push(event);
+      },
+    });
+
+    let seq = 1;
+    async function sendWithAppleAttestation(payload: Record<string, unknown>) {
+      const nonce = `kf_nonce_${seq++}_1234567890`;
+      await redis.client.setEx(`auth_nonce:${REQ_USER}:${nonce}`, 60, "1");
+      const attestation = await createAppleAttestationFixture({
+        appleAppId: TEST_APPLE_APP_ID,
+        userId: REQ_USER,
+        keyId: btoa(`kf-key-${seq}`),
+        nonce,
+        payload,
+        signCount: 1,
+        redis: redis.client,
+      });
+      return handler(
+        new Request("https://edge.local/send-connection-request", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer jwt-req",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ...payload, attestation }),
+        }),
+      );
+    }
+
+    return { connections, createdEvents, sendWithAppleAttestation };
+  }
+
+  it("accepts omitted icebreakerText for known_friend and passes relationshipType to callback", async () => {
+    const { connections, createdEvents, sendWithAppleAttestation } = await makeKnownFriendFixture();
+    const res = await sendWithAppleAttestation({
+      recipientId: REC_USER,
+      relationshipType: "known_friend",
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { relationshipType: string; status: string };
+    expect(body.status).toBe("pending");
+    expect(body.relationshipType).toBe("known_friend");
+    expect(connections[0]?.relationship_type).toBe("known_friend");
+    expect(connections[0]?.icebreaker_text).toBeNull();
+    expect(createdEvents[0]?.relationshipType).toBe("known_friend");
+  });
+
+  it("normalizes blank known_friend note to null and trims valid non-empty notes", async () => {
+    const blank = await makeKnownFriendFixture();
+    const blankRes = await blank.sendWithAppleAttestation({
+      recipientId: REC_USER,
+      relationshipType: "known_friend",
+      icebreakerText: "   ",
+    });
+    expect(blankRes.status).toBe(201);
+    expect(blank.connections[0]?.icebreaker_text).toBeNull();
+
+    const noted = await makeKnownFriendFixture();
+    const notedRes = await noted.sendWithAppleAttestation({
+      recipientId: REC_USER,
+      relationshipType: "known_friend",
+      icebreakerText: "  From our Navratri group!  ",
+    });
+    expect(notedRes.status).toBe(201);
+    expect(noted.connections[0]?.icebreaker_text).toBe("From our Navratri group!");
+  });
+
+  it("rejects URLs and phone numbers in known_friend notes and requires icebreaker for neighbor_intro", async () => {
+    const fixture = await makeKnownFriendFixture();
+    const urlRes = await fixture.sendWithAppleAttestation({
+      recipientId: REC_USER,
+      relationshipType: "known_friend",
+      icebreakerText: "Check https://example.com",
+    });
+    expect(urlRes.status).toBe(400);
+
+    const phoneRes = await fixture.sendWithAppleAttestation({
+      recipientId: REC_USER,
+      relationshipType: "known_friend",
+      icebreakerText: "Text 210-555-0199",
+    });
+    expect(phoneRes.status).toBe(400);
+
+    const defaultEmptyRes = await fixture.sendWithAppleAttestation({
+      recipientId: REC_USER,
+    });
+    expect(defaultEmptyRes.status).toBe(400);
+    expect(fixture.connections).toHaveLength(0);
   });
 });

@@ -7,11 +7,18 @@ import {
   LiveConnectionRecordSchema,
   MapQueryResponseSchema,
   RegisterAppleKeyResponseSchema,
+  RpcConnectedHouseholdRowsSchema,
+  RpcMyConnectionRowsSchema,
   SafeUserProfileRowSchema,
+  SendConnectionResponseSchema,
   SendSmsOtpResponseSchema,
+  WithdrawConnectionRowsSchema,
   mapBlurredPreviewResponseToResult,
+  mapRpcConnectedHouseholdToDetail,
   mapRpcHouseholdToPin,
+  mapRpcMyConnectionRowToRecord,
   shouldSendForegroundHeartbeat,
+  toActiveMatchedHouseholdPin,
 } from "./liveApi";
 
 describe("liveApi schemas and mappers", () => {
@@ -229,5 +236,132 @@ describe("liveApi schemas and mappers", () => {
     expect(SendSmsOtpResponseSchema.safeParse({ sent: true }).success).toBe(true);
     expect(SendSmsOtpResponseSchema.safeParse({ sent: false }).success).toBe(false);
     expect(SendSmsOtpResponseSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("parses list_my_connections RPC rows and suppresses coordinates for paused counterparts", () => {
+    const parsed = RpcMyConnectionRowsSchema.parse([
+      {
+        connection_id: "30000000-0000-4000-8000-000000000001",
+        direction: "incoming",
+        status: "accepted",
+        relationship_type: "known_friend",
+        icebreaker_text: null,
+        created_at: "2026-12-20T12:00:00.000Z",
+        responded_at: "2026-12-21T12:00:00.000Z",
+        counterpart_user_id: "20000000-0000-4000-8000-000000000002",
+        counterpart_first_name: "Meera",
+        counterpart_hometown_name: "Alkapuri, Vadodara",
+        counterpart_hometown_district: "Vadodara",
+        counterpart_hometown_lat: 22.3119,
+        counterpart_hometown_lng: 73.1723,
+        counterpart_is_paused: true,
+        counterpart_household_id: "10000000-0000-4000-8000-000000000002",
+        counterpart_household_label: "Shah Household",
+        counterpart_neighborhood_name: "Stone Oak",
+        counterpart_public_lat: 29.64,
+        counterpart_public_lng: -98.48,
+      },
+    ]);
+
+    const mapped = mapRpcMyConnectionRowToRecord(parsed[0]!);
+    expect(mapped.relationshipType).toBe("known_friend");
+    expect(mapped.icebreakerText).toBe("");
+    expect(mapped.counterpartIsPaused).toBe(true);
+    expect(mapped.counterpartPublicLat).toBeNull();
+    expect(mapped.counterpartPublicLng).toBeNull();
+    expect(mapped.counterpartHometownLat).toBe(22.3119);
+  });
+
+  it("parses list_my_connected_households and returns null active pin when paused", () => {
+    const rows = RpcConnectedHouseholdRowsSchema.parse([
+      {
+        household_id: "10000000-0000-4000-8000-000000000001",
+        display_label: "Patel Household",
+        life_stage: "couple",
+        neighborhood_name: "Medical Center",
+        is_verified_local: true,
+        has_active_pin: true,
+        public_lat: 29.5124,
+        public_lng: -98.5742,
+        distance_meters: 1609.344,
+        members: [
+          {
+            user_id: "20000000-0000-4000-8000-000000000001",
+            first_name: "Rohan",
+            hometown_name: "Ahmedabad",
+            hometown_district: "Ahmedabad",
+            hometown_lat: 23.03,
+            hometown_lng: 72.56,
+            vouch_count: 1,
+            interests: ["Cricket"],
+          },
+        ],
+      },
+      {
+        household_id: "10000000-0000-4000-8000-000000000002",
+        display_label: "Paused Household",
+        life_stage: "family_young_kids",
+        neighborhood_name: "Stone Oak",
+        is_verified_local: false,
+        has_active_pin: false,
+        public_lat: null,
+        public_lng: null,
+        distance_meters: null,
+        members: [
+          {
+            user_id: "20000000-0000-4000-8000-000000000002",
+            first_name: "Priya",
+            hometown_name: "Surat",
+            hometown_district: "Surat",
+            hometown_lat: 21.17,
+            hometown_lng: 72.83,
+            vouch_count: 0,
+            interests: [],
+          },
+        ],
+      },
+    ]);
+
+    const activeDetail = mapRpcConnectedHouseholdToDetail(rows[0]!, "Ahmedabad");
+    expect(activeDetail.hasActivePin).toBe(true);
+    expect(activeDetail.distanceMiles).toBeCloseTo(1, 5);
+    expect(activeDetail.matchesExactHometown).toBe(true);
+    expect(toActiveMatchedHouseholdPin(activeDetail)?.householdId).toBe(
+      "10000000-0000-4000-8000-000000000001",
+    );
+
+    const pausedDetail = mapRpcConnectedHouseholdToDetail(rows[1]!, "Ahmedabad");
+    expect(pausedDetail.hasActivePin).toBe(false);
+    expect(pausedDetail.distanceMiles).toBeNull();
+    expect(toActiveMatchedHouseholdPin(pausedDetail)).toBeNull();
+  });
+
+  it("validates WithdrawConnectionRowsSchema and SendConnectionResponseSchema relationshipType", () => {
+    const withdrawn = WithdrawConnectionRowsSchema.parse([
+      {
+        connection_id: "30000000-0000-4000-8000-000000000001",
+        recipient_id: "20000000-0000-4000-8000-000000000002",
+      },
+    ]);
+    expect(withdrawn[0]?.recipient_id).toBe("20000000-0000-4000-8000-000000000002");
+
+    expect(
+      SendConnectionResponseSchema.parse({
+        connectionId: "30000000-0000-4000-8000-000000000001",
+        recipientId: "20000000-0000-4000-8000-000000000002",
+        status: "pending",
+        createdAt: "2026-12-24T12:00:00.000Z",
+      }).relationshipType,
+    ).toBe("neighbor_intro");
+
+    expect(
+      SendConnectionResponseSchema.parse({
+        connectionId: "30000000-0000-4000-8000-000000000001",
+        recipientId: "20000000-0000-4000-8000-000000000002",
+        status: "pending",
+        relationshipType: "known_friend",
+        createdAt: "2026-12-24T12:00:00.000Z",
+      }).relationshipType,
+    ).toBe("known_friend");
   });
 });

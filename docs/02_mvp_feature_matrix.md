@@ -23,7 +23,7 @@
 | **F-05** | **1-Tap Auth & Phone Capture** | Apple Sign-In + Google Sign-In paired with SMS OTP verification (required to enable WhatsApp handoffs and prevent multi-account spam). | **P0** | Mobile |
 | **F-06** | **Device Integrity & Anti-Spoof** | Enforce Apple App Attest (iOS) and Google Play Integrity (Android) on pin creation; reject mock-GPS providers and non-San Antonio coordinates at launch. | **P0** | Mobile + Backend |
 | **F-07** | **Age-Bracket & Life-Stage Filtering** | 1-tap pill selectors (`20s`–`60+`, `Solo`, `Couple`, `Young Kids`, `Teens`, `Seniors`) with map filter support so families and peers find similar life stages. | **P0** | Mobile + Backend |
-| **F-08** | **Connection & WhatsApp Handoff** | Send/accept connection requests with 1-tap Gujarati/English icebreakers; unlock `wa.me` deep link upon mutual acceptance. | **P0** | Mobile |
+| **F-08** | **Connections Hub, Known Friends & WhatsApp Handoff** | Unified Connections Hub (`Connected` / `Requests` / `Sent` with inline vouching, map Locate, and withdraw pending outgoing requests); support both cold intros (`neighbor_intro`) and `"Already Know Each Other"` confirmations (`known_friend` with optional URL/phone-filtered note and 48h vouch wait preserved); unlock `wa.me` deep link upon mutual acceptance. | **P0** | Mobile + Backend |
 | **F-09** | **Safety, Block & Report** | Instant 1-tap block/report user, ability to pause/hide pin ("Ghost Mode"), and automatic quarantine when `>= 3` `Verified Local` users report an account. | **P0** | Mobile + Backend |
 | **F-10** | **Web Viral Preview & QR Handoff** | Read-only Next.js map showing H3 hexagon density counts for Gujarat → San Antonio, generating a deep-linked QR code to complete setup on mobile. | **P0** | Web |
 | **F-11** | **Household Grouping & Shared Pin** | Link multiple verified accounts at the same San Antonio residence into a single stacked map pin, aggregating all members' Gujarat origins into one searchable household entity. | **P1** | Mobile + Backend |
@@ -33,7 +33,7 @@
 | **F-15** | **Viral "Hometown Card" Share** | Generate an image share card (*"12 households from Surat are near me in San Antonio"*) optimized for 1-tap sharing to WhatsApp Status and groups. | **P1** | Mobile |
 | **F-16** | **"Taste of Home" Community Pins** | Allow verified users to pin trusted local spots in San Antonio (e.g., Gujarati grocery stores, temples, Garba venues, doctors) to boost single-player utility. | **P2** | Mobile + Web |
 | **F-17** | **Metro Expansion Waitlist** | Capture email/phone + city when users outside San Antonio download the app, allowing data-driven selection of Corridor #2 (e.g., Austin, DFW, or Houston). | **P2** | Mobile + Web |
-| **F-18** | **Corridor Flip (San Antonio ⇄ Gujarat)** | Discovery-phase map toggle that flies the camera between San Antonio and Gujarat, projecting matched San Antonio neighbors onto their public Gujarat hometown coordinates (including multi-origin household split pins and deterministic co-located spread). | **P1** | Mobile + Backend |
+| **F-18** | **Corridor Flip (San Antonio ⇄ Gujarat) & My Circle View** | Discovery-phase map toggle that flies the camera between San Antonio and Gujarat, projecting matched San Antonio neighbors onto their public Gujarat hometown coordinates (including multi-origin household split pins and deterministic co-located spread), with a 3-way filter (*All Neighbors* / *My Circle* / *New Neighbors*) and pin connection badges. | **P1** | Mobile + Backend |
 
 ---
 

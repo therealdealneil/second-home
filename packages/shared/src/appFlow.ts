@@ -1,5 +1,5 @@
-import { validateIcebreaker, type ReportReasonCode } from "./discovery";
-import type { ConnectionRecord } from "./enums";
+import { validateIcebreaker, validateKnownFriendNote, type ReportReasonCode } from "./discovery";
+import type { ConnectionRecord, ConnectionRelationshipType } from "./enums";
 import { getGujaratLocationById, type GujaratLocation } from "./locations";
 import {
   DEFAULT_DISCOVERY_FILTERS,
@@ -77,9 +77,11 @@ export type AppFlowAction =
       type: "SEND_CONNECTION_REQUEST";
       userId: string;
       householdId: string;
-      icebreakerText: string;
+      icebreakerText?: string | null;
+      relationshipType?: ConnectionRelationshipType;
       timestamp?: string;
     }
+  | { type: "WITHDRAW_CONNECTION_REQUEST"; userId: string }
   | { type: "VOUCH_MEMBER"; userId: string; isLiveAccepted?: boolean }
   | { type: "SYNC_VOUCHED_USERS"; userIds: readonly string[] }
   | {
@@ -334,9 +336,22 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
       if (existing) {
         return state;
       }
-      const checked = validateIcebreaker(action.icebreakerText);
-      if (!checked.ok) {
-        return state;
+      const relationshipType: ConnectionRelationshipType =
+        action.relationshipType ?? "neighbor_intro";
+      const rawNote = action.icebreakerText ?? "";
+      let normalizedText = "";
+      if (relationshipType === "known_friend") {
+        const checked = validateKnownFriendNote(rawNote);
+        if (!checked.ok) {
+          return state;
+        }
+        normalizedText = checked.text ?? "";
+      } else {
+        const checked = validateIcebreaker(rawNote);
+        if (!checked.ok) {
+          return state;
+        }
+        normalizedText = checked.text;
       }
       return {
         ...state,
@@ -344,10 +359,24 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
           ...state.connectionsByUserId,
           [action.userId]: {
             status: "pending",
-            icebreakerText: checked.text,
+            relationshipType,
+            icebreakerText: normalizedText,
             updatedAt: action.timestamp ?? "1970-01-01T00:00:00.000Z",
           },
         },
+      };
+    }
+
+    case "WITHDRAW_CONNECTION_REQUEST": {
+      const existing = state.connectionsByUserId[action.userId];
+      if (!state.isAuthenticated || !existing || existing.status !== "pending") {
+        return state;
+      }
+      const nextConnections = { ...state.connectionsByUserId };
+      delete nextConnections[action.userId];
+      return {
+        ...state,
+        connectionsByUserId: nextConnections,
       };
     }
 
@@ -394,6 +423,7 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
         const existing = nextConnections[memberId];
         nextConnections[memberId] = {
           status: "blocked",
+          relationshipType: existing?.relationshipType ?? "neighbor_intro",
           icebreakerText: existing?.icebreakerText ?? "",
           updatedAt: timestamp,
         };

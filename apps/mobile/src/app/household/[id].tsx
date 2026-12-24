@@ -7,10 +7,13 @@ import {
   METERS_PER_MILE,
   REPORT_REASON_OPTIONS,
   buildIcebreakerPresets,
+  buildKnownFriendPresets,
   getVouchEligibility,
   haversineDistanceMeters,
   parseHouseholdIdParam,
   validateIcebreaker,
+  validateKnownFriendNote,
+  type ConnectionRelationshipType,
   type PublicHouseholdMember,
   type ReportReasonCode,
 } from "@second-home/shared";
@@ -35,6 +38,11 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
+type ComposerSelection = {
+  memberId: string;
+  mode: ConnectionRelationshipType;
+};
+
 export default function HouseholdDrawerSheet() {
   const router = useRouter();
   const bottomPadding = useSheetBottomPadding(20);
@@ -43,10 +51,13 @@ export default function HouseholdDrawerSheet() {
     state,
     isHydrated,
     liveHouseholds,
+    connectedHouseholds,
     isLoadingDiscovery,
+    isLoadingConnections,
     liveConnectionsByUserId,
     vouchClockMs,
     sendConnectionRequest,
+    withdrawConnectionRequest,
     respondToConnectionRequest,
     getWhatsappHandoffLink,
     vouchMember,
@@ -54,10 +65,15 @@ export default function HouseholdDrawerSheet() {
     reportMember,
   } = useAppFlow();
 
+  const isLiveMode = Boolean(getSupabaseClient());
   const householdId = parseHouseholdIdParam(params.id);
-  const cachedHousehold = householdId
+  const liveMatch = householdId
     ? liveHouseholds.find((h) => h.householdId === householdId)
     : undefined;
+  const connectedFallback =
+    !liveMatch && householdId
+      ? connectedHouseholds.find((h) => h.householdId === householdId)
+      : undefined;
   const [resolvedFallback, setResolvedFallback] = useState<{
     householdId: string;
     household: (typeof liveHouseholds)[number] | null;
@@ -66,17 +82,21 @@ export default function HouseholdDrawerSheet() {
     householdId: string;
     message: string;
   } | null>(null);
-  const [isLoadingFallback, setIsLoadingFallback] = useState(false);
+  const [loadingFallbackForId, setLoadingFallbackForId] = useState<string | null>(null);
+  const isLoadingFallback = loadingFallbackForId === householdId;
 
   const isBlocked = Boolean(householdId && state.blockedHouseholdIds.includes(householdId));
   const hasFallbackError = Boolean(householdId && fallbackError?.householdId === householdId);
   const shouldFetchFallback = Boolean(
     isHydrated &&
     state.isAuthenticated &&
+    isLiveMode &&
     householdId &&
-    !cachedHousehold &&
+    !liveMatch &&
+    !connectedFallback &&
     !isBlocked &&
     !isLoadingDiscovery &&
+    !isLoadingConnections &&
     state.confirmedNeighborhood &&
     resolvedFallback?.householdId !== householdId &&
     !hasFallbackError,
@@ -92,10 +112,10 @@ export default function HouseholdDrawerSheet() {
       if (cancelled) {
         return;
       }
-      setIsLoadingFallback(true);
+      setLoadingFallbackForId(householdId);
       try {
         // Re-query through the authorized map-query Edge Function with unfiltered max-clamped
-        // bounds so households excluded by active discovery filters still resolve safely.
+        // bounds so unconnected households excluded by active discovery filters still resolve safely.
         const allNearby = await fetchLiveMatchingHouseholds({
           center,
           selectedOrigin: null,
@@ -104,6 +124,7 @@ export default function HouseholdDrawerSheet() {
             radiusMiles: 25,
             ageBrackets: [],
             lifeStages: [],
+            connectionView: "all",
           },
         });
         if (!cancelled) {
@@ -119,9 +140,7 @@ export default function HouseholdDrawerSheet() {
           });
         }
       } finally {
-        if (!cancelled) {
-          setIsLoadingFallback(false);
-        }
+        setLoadingFallbackForId((prev) => (prev === householdId ? null : prev));
       }
     });
     return () => {
@@ -129,17 +148,34 @@ export default function HouseholdDrawerSheet() {
     };
   }, [householdId, shouldFetchFallback, state.confirmedNeighborhood]);
 
-  const household =
-    cachedHousehold ??
-    (resolvedFallback?.householdId === householdId ? resolvedFallback.household : null) ??
-    undefined;
+  const fallbackMatch =
+    resolvedFallback?.householdId === householdId ? resolvedFallback.household : null;
+  const household = liveMatch
+    ? {
+        ...liveMatch,
+        hasActivePin: true,
+        publicLat: liveMatch.publicLat as number | null,
+        publicLng: liveMatch.publicLng as number | null,
+      }
+    : connectedFallback
+      ? connectedFallback
+      : fallbackMatch
+        ? {
+            ...fallbackMatch,
+            hasActivePin: true,
+            publicLat: fallbackMatch.publicLat as number | null,
+            publicLng: fallbackMatch.publicLng as number | null,
+          }
+        : undefined;
 
-  const [composingMemberId, setComposingMemberId] = useState<string | null>(null);
-  const composingMemberIdRef = useRef<string | null>(null);
+  const [composer, setComposer] = useState<ComposerSelection | null>(null);
+  const composerRef = useRef<ComposerSelection | null>(null);
   const [icebreakerDraft, setIcebreakerDraft] = useState("");
   const [icebreakerError, setIcebreakerError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyMemberCounts, setBusyMemberCounts] = useState<Record<string, number>>({});
+  const busyMembersRef = useRef<Set<string>>(new Set());
+  const isBlockingRef = useRef(false);
   const [whatsappFallbackNotice, setWhatsappFallbackNotice] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
@@ -152,7 +188,10 @@ export default function HouseholdDrawerSheet() {
     return <Redirect href="/" />;
   }
 
-  if (!household && (isLoadingDiscovery || isLoadingFallback || shouldFetchFallback)) {
+  if (
+    !household &&
+    (isLoadingDiscovery || isLoadingConnections || isLoadingFallback || shouldFetchFallback)
+  ) {
     return (
       <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
         <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
@@ -208,18 +247,28 @@ export default function HouseholdDrawerSheet() {
     );
   }
 
-  const distanceMiles = state.confirmedNeighborhood
-    ? haversineDistanceMeters(state.confirmedNeighborhood.fuzzedCenter, {
-        lat: household.publicLat,
-        lng: household.publicLng,
-      }) / METERS_PER_MILE
-    : null;
+  const distanceMiles =
+    state.confirmedNeighborhood &&
+    household.hasActivePin &&
+    household.publicLat !== null &&
+    household.publicLng !== null
+      ? haversineDistanceMeters(state.confirmedNeighborhood.fuzzedCenter, {
+          lat: household.publicLat,
+          lng: household.publicLng,
+        }) / METERS_PER_MILE
+      : null;
 
-  function beginMemberBusy(memberId: string) {
+  function beginMemberBusy(memberId: string): boolean {
+    if (busyMembersRef.current.has(memberId)) {
+      return false;
+    }
+    busyMembersRef.current.add(memberId);
     setBusyMemberCounts((prev) => ({ ...prev, [memberId]: (prev[memberId] ?? 0) + 1 }));
+    return true;
   }
 
   function endMemberBusy(memberId: string) {
+    busyMembersRef.current.delete(memberId);
     setBusyMemberCounts((prev) => {
       const nextCount = (prev[memberId] ?? 0) - 1;
       if (nextCount > 0) {
@@ -231,44 +280,105 @@ export default function HouseholdDrawerSheet() {
     });
   }
 
-  function openComposer(member: PublicHouseholdMember) {
+  function openComposer(member: PublicHouseholdMember, mode: ConnectionRelationshipType) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setComposingMemberId((prev) => {
-      const next = prev === member.userId ? null : member.userId;
-      composingMemberIdRef.current = next;
+    setComposer((prev) => {
+      const next =
+        prev && prev.memberId === member.userId && prev.mode === mode
+          ? null
+          : { memberId: member.userId, mode };
+      composerRef.current = next;
       return next;
     });
     setIcebreakerDraft("");
     setIcebreakerError(null);
   }
 
-  async function handleSendIcebreaker(member: PublicHouseholdMember, rawText: string) {
-    const validated = validateIcebreaker(rawText);
-    if (!validated.ok) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      setIcebreakerError(validated.error);
+  async function handleSendConnection(
+    member: PublicHouseholdMember,
+    mode: ConnectionRelationshipType,
+    rawText: string,
+  ) {
+    let normalizedNote: string | null;
+    if (mode === "known_friend") {
+      const validated = validateKnownFriendNote(rawText);
+      if (!validated.ok) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        setIcebreakerError(validated.error);
+        return;
+      }
+      normalizedNote = validated.text;
+    } else {
+      const validated = validateIcebreaker(rawText);
+      if (!validated.ok) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        setIcebreakerError(validated.error);
+        return;
+      }
+      normalizedNote = validated.text;
+    }
+
+    if (!beginMemberBusy(member.userId)) {
       return;
     }
-    beginMemberBusy(member.userId);
     setIcebreakerError(null);
     setActionError(null);
     try {
       await sendConnectionRequest({
         userId: member.userId,
         householdId: household!.householdId,
-        icebreakerText: validated.text,
+        icebreakerText: normalizedNote,
+        relationshipType: mode,
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      if (composingMemberIdRef.current === member.userId) {
-        composingMemberIdRef.current = null;
-        setComposingMemberId(null);
+      if (composerRef.current?.memberId === member.userId) {
+        composerRef.current = null;
+        setComposer(null);
         setIcebreakerDraft("");
       }
     } catch (err) {
-      setIcebreakerError(err instanceof Error ? err.message : "Unable to send introduction.");
+      setIcebreakerError(
+        err instanceof Error
+          ? err.message
+          : mode === "known_friend"
+            ? "Unable to send friend confirmation."
+            : "Unable to send introduction.",
+      );
     } finally {
       endMemberBusy(member.userId);
     }
+  }
+
+  function confirmWithdraw(member: PublicHouseholdMember, connectionId: string) {
+    const title = `Withdraw request to ${member.firstName}?`;
+    const message = "They will no longer see your pending request in their inbox.";
+    const execute = () => {
+      if (!beginMemberBusy(member.userId)) {
+        return;
+      }
+      setActionError(null);
+      void withdrawConnectionRequest({ connectionId, userId: member.userId })
+        .then(() => {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        })
+        .catch((err) => {
+          setActionError(err instanceof Error ? err.message : "Unable to withdraw request.");
+        })
+        .finally(() => {
+          endMemberBusy(member.userId);
+        });
+    };
+
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) {
+        execute();
+      }
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: "Keep", style: "cancel" },
+      { text: "Withdraw", style: "destructive", onPress: execute },
+    ]);
   }
 
   async function handleRespondIncoming(
@@ -276,7 +386,9 @@ export default function HouseholdDrawerSheet() {
     connectionId: string,
     action: "accept" | "decline",
   ) {
-    beginMemberBusy(member.userId);
+    if (!beginMemberBusy(member.userId)) {
+      return;
+    }
     setActionError(null);
     try {
       await respondToConnectionRequest({
@@ -293,7 +405,9 @@ export default function HouseholdDrawerSheet() {
   }
 
   async function handleOpenWhatsapp(member: PublicHouseholdMember, connectionId: string) {
-    beginMemberBusy(member.userId);
+    if (!beginMemberBusy(member.userId)) {
+      return;
+    }
     setActionError(null);
     try {
       const url = await getWhatsappHandoffLink(connectionId);
@@ -314,7 +428,9 @@ export default function HouseholdDrawerSheet() {
   }
 
   async function handleVouch(memberId: string) {
-    beginMemberBusy(memberId);
+    if (!beginMemberBusy(memberId)) {
+      return;
+    }
     setActionError(null);
     try {
       await vouchMember(memberId);
@@ -327,7 +443,9 @@ export default function HouseholdDrawerSheet() {
   }
 
   async function handleReport(memberId: string, reasonCode: ReportReasonCode) {
-    beginMemberBusy(memberId);
+    if (!beginMemberBusy(memberId)) {
+      return;
+    }
     setActionError(null);
     try {
       await reportMember(memberId, reasonCode);
@@ -346,6 +464,10 @@ export default function HouseholdDrawerSheet() {
       "This immediately hides their household pin from your map and revokes WhatsApp handoffs.";
 
     function executeBlock() {
+      if (isBlockingRef.current) {
+        return;
+      }
+      isBlockingRef.current = true;
       void blockHousehold({
         householdId: household!.householdId,
         memberUserIds: household!.members.map((m) => m.userId),
@@ -356,6 +478,9 @@ export default function HouseholdDrawerSheet() {
         })
         .catch((err) => {
           setActionError(err instanceof Error ? err.message : "Unable to block household.");
+        })
+        .finally(() => {
+          isBlockingRef.current = false;
         });
     }
 
@@ -402,7 +527,11 @@ export default function HouseholdDrawerSheet() {
           <Text style={styles.title}>{household.displayLabel}</Text>
           <Text style={styles.areaText}>
             Near {household.neighborhoodName}
-            {distanceMiles !== null ? ` (~${distanceMiles.toFixed(1)} mi away)` : ""}
+            {!household.hasActivePin
+              ? " · Pin paused"
+              : distanceMiles !== null
+                ? ` (~${distanceMiles.toFixed(1)} mi away)`
+                : ""}
           </Text>
         </View>
 
@@ -424,9 +553,16 @@ export default function HouseholdDrawerSheet() {
 
         {household.members.map((member) => {
           const liveConn = liveConnectionsByUserId[member.userId];
-          const mockConn = state.connectionsByUserId[member.userId];
+          const mockConn = isLiveMode ? undefined : state.connectionsByUserId[member.userId];
           const connStatus = liveConn?.status ?? mockConn?.status;
-          const icebreakerText = liveConn?.icebreakerText ?? mockConn?.icebreakerText ?? "";
+          const relationshipType =
+            liveConn?.relationshipType ?? mockConn?.relationshipType ?? "neighbor_intro";
+          const isKnownFriend = relationshipType === "known_friend";
+          const icebreakerText = (
+            liveConn?.icebreakerText ??
+            mockConn?.icebreakerText ??
+            ""
+          ).trim();
           const isIncomingPending =
             liveConn?.direction === "incoming" && liveConn.status === "pending";
           const isMemberBusy = (busyMemberCounts[member.userId] ?? 0) > 0;
@@ -447,7 +583,11 @@ export default function HouseholdDrawerSheet() {
             neighborhoodName: household.neighborhoodName,
             sharedInterests,
           });
-          const isComposing = composingMemberId === member.userId;
+          const knownFriendPresets = buildKnownFriendPresets({
+            firstName: member.firstName,
+            neighborhoodName: household.neighborhoodName,
+          });
+          const activeComposerMode = composer?.memberId === member.userId ? composer.mode : null;
 
           return (
             <View key={member.userId} style={styles.memberCard}>
@@ -456,8 +596,9 @@ export default function HouseholdDrawerSheet() {
                   firstName={member.firstName}
                   avatarUrl={member.avatarUrl}
                   size={42}
-                  backgroundColor="#0F766E"
-                  style={styles.avatarCircle}
+                  backgroundColor={
+                    connStatus === "accepted" && isKnownFriend ? "#4F46E5" : "#0F766E"
+                  }
                   textStyle={styles.avatarInitial}
                 />
 
@@ -549,14 +690,44 @@ export default function HouseholdDrawerSheet() {
 
               {!connStatus ? (
                 <View style={styles.actionArea}>
-                  <Pressable style={styles.sayHelloBtn} onPress={() => openComposer(member)}>
-                    <Ionicons name="hand-right" size={15} color="#FFFFFF" />
-                    <Text style={styles.sayHelloText}>
-                      {isComposing ? "Hide Note" : `Say Hello to ${member.firstName}`}
-                    </Text>
-                  </Pressable>
+                  <View style={styles.dualActionRow}>
+                    <Pressable
+                      style={[
+                        styles.sayHelloBtn,
+                        styles.dualActionPrimary,
+                        activeComposerMode === "neighbor_intro" && styles.btnActiveOutline,
+                      ]}
+                      onPress={() => openComposer(member, "neighbor_intro")}
+                    >
+                      <Ionicons name="hand-right" size={15} color="#FFFFFF" />
+                      <Text style={styles.sayHelloText}>
+                        {activeComposerMode === "neighbor_intro" ? "Hide Note" : "Say Hello"}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={[
+                        styles.alreadyKnowBtn,
+                        activeComposerMode === "known_friend" && styles.alreadyKnowBtnActive,
+                      ]}
+                      onPress={() => openComposer(member, "known_friend")}
+                    >
+                      <Ionicons
+                        name="people"
+                        size={15}
+                        color={activeComposerMode === "known_friend" ? "#FFFFFF" : "#4338CA"}
+                      />
+                      <Text
+                        style={[
+                          styles.alreadyKnowText,
+                          activeComposerMode === "known_friend" && styles.alreadyKnowTextActive,
+                        ]}
+                      >
+                        Already Know
+                      </Text>
+                    </Pressable>
+                  </View>
 
-                  {isComposing ? (
+                  {activeComposerMode === "neighbor_intro" ? (
                     <View style={styles.composerBox}>
                       {presets.length > 0 ? (
                         <>
@@ -568,7 +739,9 @@ export default function HouseholdDrawerSheet() {
                               key={preset}
                               style={styles.presetPill}
                               disabled={isMemberBusy}
-                              onPress={() => void handleSendIcebreaker(member, preset)}
+                              onPress={() =>
+                                void handleSendConnection(member, "neighbor_intro", preset)
+                              }
                             >
                               <Text style={styles.presetPillText}>{preset}</Text>
                             </Pressable>
@@ -598,7 +771,9 @@ export default function HouseholdDrawerSheet() {
                       <Pressable
                         style={styles.sendNoteBtn}
                         disabled={isMemberBusy}
-                        onPress={() => void handleSendIcebreaker(member, icebreakerDraft)}
+                        onPress={() =>
+                          void handleSendConnection(member, "neighbor_intro", icebreakerDraft)
+                        }
                       >
                         {isMemberBusy ? (
                           <ActivityIndicator size="small" color="#FFFFFF" />
@@ -608,27 +783,97 @@ export default function HouseholdDrawerSheet() {
                       </Pressable>
                     </View>
                   ) : null}
+
+                  {activeComposerMode === "known_friend" ? (
+                    <View style={styles.knownFriendComposerBox}>
+                      <Text style={styles.knownFriendTitle}>
+                        Skip the stranger icebreaker — ask {member.firstName} to confirm you already
+                        know each other.
+                      </Text>
+                      <Pressable
+                        style={styles.confirmKnownFriendBtn}
+                        disabled={isMemberBusy}
+                        onPress={() =>
+                          void handleSendConnection(member, "known_friend", icebreakerDraft)
+                        }
+                      >
+                        {isMemberBusy ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <>
+                            <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
+                            <Text style={styles.confirmKnownFriendBtnText}>
+                              Confirm We Know Each Other
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+
+                      <Text style={styles.composerLabel}>
+                        Optional note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
+                      </Text>
+                      {knownFriendPresets.map((preset) => (
+                        <Pressable
+                          key={preset}
+                          style={styles.friendPresetPill}
+                          disabled={isMemberBusy}
+                          onPress={() => {
+                            setIcebreakerDraft(preset);
+                            setIcebreakerError(null);
+                          }}
+                        >
+                          <Text style={styles.friendPresetPillText}>{preset}</Text>
+                        </Pressable>
+                      ))}
+                      <BottomSheetTextInput
+                        style={styles.icebreakerInput}
+                        value={icebreakerDraft}
+                        onChangeText={(txt) => {
+                          setIcebreakerDraft(txt);
+                          setIcebreakerError(null);
+                        }}
+                        placeholder="Add an optional quick note..."
+                        placeholderTextColor="#94A3B8"
+                        multiline
+                        editable={!isMemberBusy}
+                        maxLength={ICEBREAKER_MAX_LENGTH + 20}
+                      />
+                      {icebreakerError ? (
+                        <Text style={styles.icebreakerErrorText}>{icebreakerError}</Text>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
 
               {connStatus === "pending" && isIncomingPending && liveConn ? (
-                <View style={styles.pendingBox}>
+                <View style={[styles.pendingBox, isKnownFriend && styles.pendingFriendBox]}>
                   <View style={styles.pendingHeader}>
-                    <Ionicons name="mail-unread" size={14} color="#0369A1" />
-                    <Text style={styles.pendingTitle}>
-                      {member.firstName} sent you an introduction
+                    <Ionicons
+                      name={isKnownFriend ? "people" : "mail-unread"}
+                      size={14}
+                      color={isKnownFriend ? "#4338CA" : "#0369A1"}
+                    />
+                    <Text style={[styles.pendingTitle, isKnownFriend && styles.pendingFriendTitle]}>
+                      {isKnownFriend
+                        ? `${member.firstName} says you already know each other`
+                        : `${member.firstName} sent you an introduction`}
                     </Text>
                   </View>
-                  <Text style={styles.pendingNote}>&ldquo;{icebreakerText}&rdquo;</Text>
+                  {icebreakerText.length > 0 ? (
+                    <Text style={styles.pendingNote}>&ldquo;{icebreakerText}&rdquo;</Text>
+                  ) : null}
                   <View style={styles.incomingActionsRow}>
                     <Pressable
-                      style={styles.acceptBtn}
+                      style={isKnownFriend ? styles.acceptFriendBtn : styles.acceptBtn}
                       disabled={isMemberBusy}
                       onPress={() =>
                         void handleRespondIncoming(member, liveConn.connectionId, "accept")
                       }
                     >
-                      <Text style={styles.acceptBtnText}>Accept</Text>
+                      <Text style={styles.acceptBtnText}>
+                        {isKnownFriend ? "Confirm Friend" : "Accept"}
+                      </Text>
                     </Pressable>
                     <Pressable
                       style={styles.declineBtn}
@@ -644,19 +889,61 @@ export default function HouseholdDrawerSheet() {
               ) : null}
 
               {connStatus === "pending" && !isIncomingPending ? (
-                <View style={styles.pendingBox}>
+                <View style={[styles.pendingBox, isKnownFriend && styles.pendingFriendBox]}>
                   <View style={styles.pendingHeader}>
-                    <Ionicons name="time" size={14} color="#0369A1" />
-                    <Text style={styles.pendingTitle}>Introduction Sent</Text>
+                    <Ionicons
+                      name={isKnownFriend ? "people-outline" : "time"}
+                      size={14}
+                      color={isKnownFriend ? "#4338CA" : "#0369A1"}
+                    />
+                    <Text style={[styles.pendingTitle, isKnownFriend && styles.pendingFriendTitle]}>
+                      {isKnownFriend ? "Friend Confirmation Sent" : "Introduction Sent"}
+                    </Text>
                   </View>
-                  <Text style={styles.pendingNote} numberOfLines={2}>
-                    &ldquo;{icebreakerText}&rdquo;
-                  </Text>
+                  {icebreakerText.length > 0 ? (
+                    <Text style={styles.pendingNote} numberOfLines={2}>
+                      &ldquo;{icebreakerText}&rdquo;
+                    </Text>
+                  ) : null}
+                  {liveConn || (!isLiveMode && mockConn?.status === "pending") ? (
+                    <Pressable
+                      style={styles.withdrawInlineBtn}
+                      disabled={isMemberBusy}
+                      onPress={() => confirmWithdraw(member, liveConn?.connectionId ?? "")}
+                    >
+                      {isMemberBusy ? (
+                        <ActivityIndicator size="small" color="#B91C1C" />
+                      ) : (
+                        <Text style={styles.withdrawInlineBtnText}>Withdraw</Text>
+                      )}
+                    </Pressable>
+                  ) : null}
                 </View>
               ) : null}
 
               {connStatus === "accepted" && liveConn ? (
                 <View style={styles.acceptedBox}>
+                  <View
+                    style={[
+                      styles.connectedBadgePill,
+                      isKnownFriend && styles.connectedFriendBadgePill,
+                    ]}
+                  >
+                    <Ionicons
+                      name={isKnownFriend ? "people" : "checkmark-circle"}
+                      size={13}
+                      color={isKnownFriend ? "#4338CA" : "#15803D"}
+                    />
+                    <Text
+                      style={[
+                        styles.connectedBadgeText,
+                        isKnownFriend && styles.connectedFriendBadgeText,
+                      ]}
+                    >
+                      {isKnownFriend ? "Known Friend ✓" : "Connected Neighbor ✓"}
+                    </Text>
+                  </View>
+
                   <Pressable
                     style={styles.whatsappBtn}
                     disabled={isMemberBusy}
@@ -700,6 +987,13 @@ export default function HouseholdDrawerSheet() {
                       </Text>
                     </View>
                   )}
+                </View>
+              ) : null}
+
+              {connStatus === "declined" ? (
+                <View style={styles.declinedBox}>
+                  <Ionicons name="information-circle-outline" size={14} color="#64748B" />
+                  <Text style={styles.declinedText}>Previous request was declined.</Text>
                 </View>
               ) : null}
             </View>
@@ -859,14 +1153,6 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 12,
   },
-  avatarCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "#0F766E",
-    alignItems: "center",
-    justifyContent: "center",
-  },
   avatarInitial: {
     color: "#FFFFFF",
     fontSize: 17,
@@ -988,6 +1274,17 @@ const styles = StyleSheet.create({
   actionArea: {
     gap: 8,
   },
+  dualActionRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  dualActionPrimary: {
+    flex: 1,
+  },
+  btnActiveOutline: {
+    borderWidth: 2,
+    borderColor: "#115E59",
+  },
   sayHelloBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -1001,6 +1298,71 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "700",
+  },
+  alreadyKnowBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#EEF2FF",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+  },
+  alreadyKnowBtnActive: {
+    backgroundColor: "#4F46E5",
+    borderColor: "#4F46E5",
+  },
+  alreadyKnowText: {
+    color: "#4338CA",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  alreadyKnowTextActive: {
+    color: "#FFFFFF",
+  },
+  knownFriendComposerBox: {
+    backgroundColor: "#EEF2FF",
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+  },
+  knownFriendTitle: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: "#312E81",
+    fontWeight: "600",
+  },
+  confirmKnownFriendBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    backgroundColor: "#4F46E5",
+    borderRadius: 10,
+    paddingVertical: 11,
+  },
+  confirmKnownFriendBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  friendPresetPill: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+  },
+  friendPresetPillText: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: "#3730A3",
+    fontWeight: "600",
   },
   composerBox: {
     backgroundColor: "#FFFFFF",
@@ -1063,15 +1425,83 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#BFDBFE",
   },
+  pendingFriendBox: {
+    backgroundColor: "#EEF2FF",
+    borderColor: "#C7D2FE",
+  },
   pendingHeader: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   pendingTitle: {
+    flex: 1,
     fontSize: 12,
     fontWeight: "700",
     color: "#1E40AF",
+  },
+  pendingFriendTitle: {
+    color: "#3730A3",
+  },
+  acceptFriendBtn: {
+    flex: 1,
+    backgroundColor: "#4F46E5",
+    borderRadius: 10,
+    paddingVertical: 9,
+    alignItems: "center",
+  },
+  withdrawInlineBtn: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FEF2F2",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    marginTop: 2,
+  },
+  withdrawInlineBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#B91C1C",
+  },
+  connectedBadgePill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#DCFCE7",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+  },
+  connectedFriendBadgePill: {
+    backgroundColor: "#EEF2FF",
+    borderColor: "#C7D2FE",
+  },
+  connectedBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#15803D",
+  },
+  connectedFriendBadgeText: {
+    color: "#4338CA",
+  },
+  declinedBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#F1F5F9",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  declinedText: {
+    fontSize: 12,
+    color: "#64748B",
+    fontWeight: "600",
   },
   pendingNote: {
     fontSize: 12,

@@ -41,6 +41,10 @@ export const ORIGIN_MATCH_MODES = ["exact_town", "all_gujarat"] as const;
 export const OriginMatchModeSchema = z.enum(ORIGIN_MATCH_MODES);
 export type OriginMatchMode = z.infer<typeof OriginMatchModeSchema>;
 
+export const CONNECTION_MAP_VIEWS = ["all", "my_circle", "new_neighbors"] as const;
+export const ConnectionMapViewSchema = z.enum(CONNECTION_MAP_VIEWS);
+export type ConnectionMapView = z.infer<typeof ConnectionMapViewSchema>;
+
 export const ONBOARDING_INTERESTS = [
   "Cricket",
   "Garba / Cultural Events",
@@ -73,6 +77,7 @@ export const DiscoveryFiltersSchema = z.object({
   radiusMiles: DiscoveryRadiusMilesSchema.default(10),
   ageBrackets: z.array(AgeBracketSchema).default([]),
   lifeStages: z.array(LifeStageSchema).default([]),
+  connectionView: ConnectionMapViewSchema.default("all"),
 });
 
 export type DiscoveryFilters = {
@@ -80,6 +85,7 @@ export type DiscoveryFilters = {
   radiusMiles: DiscoveryRadiusMiles;
   ageBrackets: AgeBracket[];
   lifeStages: LifeStage[];
+  connectionView: ConnectionMapView;
 };
 
 export const DEFAULT_DISCOVERY_FILTERS: DiscoveryFilters = {
@@ -87,6 +93,7 @@ export const DEFAULT_DISCOVERY_FILTERS: DiscoveryFilters = {
   radiusMiles: 10,
   ageBrackets: [],
   lifeStages: [],
+  connectionView: "all",
 };
 
 export const InviteCodeSchema = z

@@ -7,6 +7,7 @@ import {
   haversineDistanceMeters,
   type CommunityPin,
   type GujaratProjectedPin,
+  type HouseholdConnectionBadge,
   type LatLng,
   type MapRegion,
   type MatchedHouseholdPin,
@@ -39,6 +40,21 @@ type MapIdleState = Parameters<
 const DEFAULT_STYLE_URL = "mapbox://styles/mapbox/streets-v12";
 const PIN_PALETTE = ["#0F766E", "#0369A1", "#B45309", "#7C3AED", "#BE123C"] as const;
 
+const CONNECTION_BADGE_VISUALS: Record<
+  Exclude<HouseholdConnectionBadge, null>,
+  {
+    ringColor: string;
+    dotBg: string;
+    icon: ComponentProps<typeof Ionicons>["name"];
+    label: string;
+  }
+> = {
+  known_friend: { ringColor: "#4F46E5", dotBg: "#4F46E5", icon: "people", label: "Friend" },
+  connected: { ringColor: "#16A34A", dotBg: "#16A34A", icon: "checkmark", label: "Connected" },
+  incoming_pending: { ringColor: "#0284C7", dotBg: "#0284C7", icon: "mail", label: "Request" },
+  outgoing_pending: { ringColor: "#64748B", dotBg: "#64748B", icon: "time", label: "Sent" },
+};
+
 export type MapCameraTarget = {
   center: LatLng;
   zoomLevel: number;
@@ -66,6 +82,7 @@ export type MapCanvasProps = {
   onPressBlurredPin?: (householdId: string) => void;
   discoveryPins?: readonly MatchedHouseholdPin[];
   gujaratPins?: readonly GujaratProjectedPin[];
+  connectionBadgesByHouseholdId?: Readonly<Record<string, HouseholdConnectionBadge>>;
   selectedHouseholdId?: string | null;
   onPressDiscoveryPin?: (householdId: string) => void;
   communityPins?: readonly CommunityPin[];
@@ -96,6 +113,7 @@ export function MapCanvas({
   onPressBlurredPin,
   discoveryPins = [],
   gujaratPins = [],
+  connectionBadgesByHouseholdId,
   selectedHouseholdId = null,
   onPressDiscoveryPin,
   communityPins = [],
@@ -348,23 +366,34 @@ export function MapCanvas({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.fallbackPinsRow}
             >
-              {gujaratPins.slice(0, 8).map((pin, index) => (
-                <Pressable
-                  key={pin.pinId}
-                  style={styles.fallbackPinPill}
-                  onPress={() => handleDiscoveryPinPress(pin.householdId)}
-                >
-                  <View
+              {gujaratPins.slice(0, 8).map((pin, index) => {
+                const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+                const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+                return (
+                  <Pressable
+                    key={pin.pinId}
                     style={[
-                      styles.fallbackDiscoveryDot,
-                      { backgroundColor: PIN_PALETTE[index % PIN_PALETTE.length] },
+                      styles.fallbackPinPill,
+                      badgeVis && { borderColor: badgeVis.ringColor },
                     ]}
-                  />
-                  <Text style={styles.fallbackPinText}>
-                    {pin.displayLabel} · {pin.hometownDistrict}
-                  </Text>
-                </Pressable>
-              ))}
+                    onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                  >
+                    <View
+                      style={[
+                        styles.fallbackDiscoveryDot,
+                        {
+                          backgroundColor:
+                            badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
+                        },
+                      ]}
+                    />
+                    <Text style={styles.fallbackPinText}>
+                      {pin.displayLabel} · {pin.hometownDistrict}
+                      {badgeVis ? ` · ${badgeVis.label}` : ""}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
           ) : null}
 
@@ -374,23 +403,34 @@ export function MapCanvas({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.fallbackPinsRow}
             >
-              {discoveryPins.slice(0, 8).map((pin, index) => (
-                <Pressable
-                  key={pin.householdId}
-                  style={styles.fallbackPinPill}
-                  onPress={() => handleDiscoveryPinPress(pin.householdId)}
-                >
-                  <View
+              {discoveryPins.slice(0, 8).map((pin, index) => {
+                const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+                const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+                return (
+                  <Pressable
+                    key={pin.householdId}
                     style={[
-                      styles.fallbackDiscoveryDot,
-                      { backgroundColor: PIN_PALETTE[index % PIN_PALETTE.length] },
+                      styles.fallbackPinPill,
+                      badgeVis && { borderColor: badgeVis.ringColor },
                     ]}
-                  />
-                  <Text style={styles.fallbackPinText}>
-                    {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
-                  </Text>
-                </Pressable>
-              ))}
+                    onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                  >
+                    <View
+                      style={[
+                        styles.fallbackDiscoveryDot,
+                        {
+                          backgroundColor:
+                            badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
+                        },
+                      ]}
+                    />
+                    <Text style={styles.fallbackPinText}>
+                      {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
+                      {badgeVis ? ` · ${badgeVis.label}` : ""}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
           ) : null}
 
@@ -519,6 +559,8 @@ export function MapCanvas({
         const visibleAvatars = pin.members.slice(0, 2);
         const extraCount = pin.members.length - visibleAvatars.length;
         const isSelected = selectedHouseholdId === pin.householdId;
+        const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+        const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
 
         return (
           <MarkerView
@@ -528,7 +570,7 @@ export function MapCanvas({
             allowOverlap
           >
             <Pressable
-              accessibilityLabel={`${pin.displayLabel}, ${pin.members.length} linked member${pin.members.length === 1 ? "" : "s"}`}
+              accessibilityLabel={`${pin.displayLabel}, ${pin.members.length} linked member${pin.members.length === 1 ? "" : "s"}${badgeVis ? `, ${badgeVis.label}` : ""}`}
               accessibilityRole="button"
               style={styles.discoveryPinContainer}
               onPress={() => handleDiscoveryPinPress(pin.householdId)}
@@ -545,6 +587,7 @@ export function MapCanvas({
                       backgroundColor={avatarColor}
                       style={[
                         styles.discoveryAvatar,
+                        badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
                         memberIndex > 0 && styles.discoveryAvatarOverlap,
                         isSelected && styles.discoveryAvatarSelected,
                       ]}
@@ -557,13 +600,23 @@ export function MapCanvas({
                     <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
                   </View>
                 ) : null}
-                {pin.isVerifiedLocal ? (
+                {badgeVis ? (
+                  <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
+                    <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
+                  </View>
+                ) : pin.isVerifiedLocal ? (
                   <View style={styles.verifiedPinDot}>
                     <Ionicons name="checkmark" size={9} color="#FFFFFF" />
                   </View>
                 ) : null}
               </View>
-              <View style={[styles.pinLabelPill, isSelected && styles.pinLabelPillSelected]}>
+              <View
+                style={[
+                  styles.pinLabelPill,
+                  badgeVis && { borderColor: badgeVis.ringColor },
+                  isSelected && styles.pinLabelPillSelected,
+                ]}
+              >
                 <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
                   {getShortHouseholdLabel(pin.displayLabel)}
                 </Text>
@@ -577,6 +630,8 @@ export function MapCanvas({
         const visibleAvatars = pin.members.slice(0, 2);
         const extraCount = pin.members.length - visibleAvatars.length;
         const isSelected = selectedHouseholdId === pin.householdId;
+        const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+        const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
 
         return (
           <MarkerView
@@ -586,7 +641,7 @@ export function MapCanvas({
             allowOverlap
           >
             <Pressable
-              accessibilityLabel={`${pin.displayLabel} in ${pin.hometownName}`}
+              accessibilityLabel={`${pin.displayLabel} in ${pin.hometownName}${badgeVis ? `, ${badgeVis.label}` : ""}`}
               accessibilityRole="button"
               style={styles.discoveryPinContainer}
               onPress={() => handleDiscoveryPinPress(pin.householdId)}
@@ -603,6 +658,7 @@ export function MapCanvas({
                       backgroundColor={avatarColor}
                       style={[
                         styles.discoveryAvatar,
+                        badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
                         memberIndex > 0 && styles.discoveryAvatarOverlap,
                         isSelected && styles.discoveryAvatarSelected,
                       ]}
@@ -615,7 +671,11 @@ export function MapCanvas({
                     <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
                   </View>
                 ) : null}
-                {pin.isMultiOriginHousehold ? (
+                {badgeVis ? (
+                  <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
+                    <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
+                  </View>
+                ) : pin.isMultiOriginHousehold ? (
                   <View style={styles.multiOriginPinDot}>
                     <Ionicons name="git-branch" size={8} color="#FFFFFF" />
                   </View>
@@ -629,6 +689,7 @@ export function MapCanvas({
                 style={[
                   styles.pinLabelPill,
                   styles.gujaratPinLabelPill,
+                  badgeVis && { borderColor: badgeVis.ringColor },
                   isSelected && styles.pinLabelPillSelected,
                 ]}
               >
@@ -850,6 +911,18 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 9,
     fontWeight: "700",
+  },
+  connectionPinDot: {
+    position: "absolute",
+    bottom: -2,
+    right: -2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
   },
   verifiedPinDot: {
     position: "absolute",

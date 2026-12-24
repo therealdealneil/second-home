@@ -274,6 +274,7 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
       connectionsByUserId: {
         "10000000-0000-4000-8000-000000000003": {
           status: "accepted",
+          relationshipType: "neighbor_intro",
           icebreakerText: "Kem cho! Would love to connect.",
           updatedAt: "2026-11-20T12:00:00.000Z",
         },
@@ -311,6 +312,7 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
         ...state.connectionsByUserId,
         "u-rohan": {
           status: "accepted",
+          relationshipType: "neighbor_intro",
           icebreakerText: "Kem cho! Would love to connect.",
           updatedAt: "2026-11-22T20:05:00.000Z",
         },
@@ -414,6 +416,7 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
       connectionsByUserId: {
         "10000000-0000-4000-8000-000000000003": {
           status: "accepted",
+          relationshipType: "neighbor_intro",
           icebreakerText: "Kem cho! Would love to connect.",
           updatedAt: "2026-11-20T12:00:00.000Z",
         },
@@ -555,5 +558,115 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
         userIds: ["u-live-1"],
       }).vouchedUserIds,
     ).toEqual([]);
+  });
+
+  it("handles known_friend SEND_CONNECTION_REQUEST, WITHDRAW_CONNECTION_REQUEST, and legacy hydration", () => {
+    const discoveryState: AppFlowState = {
+      ...INITIAL_APP_FLOW_STATE,
+      phase: "discovery",
+      confirmedNeighborhood: MEDICAL_CENTER,
+      selectedOrigin: AHMEDABAD,
+      isAuthenticated: true,
+      hasCompletedPersonalization: true,
+    };
+
+    // Empty / whitespace note allowed for known_friend
+    const friendSent = appFlowReducer(discoveryState, {
+      type: "SEND_CONNECTION_REQUEST",
+      userId: "u-friend-1",
+      householdId: "hh-friend-1",
+      relationshipType: "known_friend",
+      icebreakerText: "   ",
+      timestamp: "2026-12-24T12:00:00.000Z",
+    });
+    expect(friendSent.connectionsByUserId["u-friend-1"]).toEqual({
+      status: "pending",
+      relationshipType: "known_friend",
+      icebreakerText: "",
+      updatedAt: "2026-12-24T12:00:00.000Z",
+    });
+
+    // URL/phone blocked even for known_friend
+    expect(
+      appFlowReducer(discoveryState, {
+        type: "SEND_CONNECTION_REQUEST",
+        userId: "u-friend-2",
+        householdId: "hh-friend-2",
+        relationshipType: "known_friend",
+        icebreakerText: "Ping me at wa.me/12105550199",
+      }).connectionsByUserId["u-friend-2"],
+    ).toBeUndefined();
+    expect(
+      appFlowReducer(discoveryState, {
+        type: "SEND_CONNECTION_REQUEST",
+        userId: "u-friend-3",
+        householdId: "hh-friend-3",
+        relationshipType: "known_friend",
+        icebreakerText: "Call 210-555-0199",
+      }).connectionsByUserId["u-friend-3"],
+    ).toBeUndefined();
+
+    // Non-empty valid note preserved
+    const friendWithNote = appFlowReducer(friendSent, {
+      type: "SEND_CONNECTION_REQUEST",
+      userId: "u-friend-4",
+      householdId: "hh-friend-4",
+      relationshipType: "known_friend",
+      icebreakerText: "Hey! From our cricket league!",
+      timestamp: "2026-12-24T12:05:00.000Z",
+    });
+    expect(friendWithNote.connectionsByUserId["u-friend-4"]?.icebreakerText).toBe(
+      "Hey! From our cricket league!",
+    );
+
+    // WITHDRAW_CONNECTION_REQUEST removes pending entry
+    const withdrawn = appFlowReducer(friendWithNote, {
+      type: "WITHDRAW_CONNECTION_REQUEST",
+      userId: "u-friend-1",
+    });
+    expect(withdrawn.connectionsByUserId["u-friend-1"]).toBeUndefined();
+    expect(withdrawn.connectionsByUserId["u-friend-4"]?.status).toBe("pending");
+
+    // Cannot withdraw an accepted connection
+    const withAccepted: AppFlowState = {
+      ...withdrawn,
+      connectionsByUserId: {
+        ...withdrawn.connectionsByUserId,
+        "u-acc-1": {
+          status: "accepted",
+          relationshipType: "known_friend",
+          icebreakerText: "",
+          updatedAt: "2026-12-24T12:10:00.000Z",
+        },
+      },
+    };
+    expect(
+      appFlowReducer(withAccepted, {
+        type: "WITHDRAW_CONNECTION_REQUEST",
+        userId: "u-acc-1",
+      }).connectionsByUserId["u-acc-1"]?.status,
+    ).toBe("accepted");
+
+    // Legacy snapshot missing connectionView and relationshipType hydrates cleanly
+    const legacySnapshot = JSON.stringify({
+      phase: "discovery",
+      confirmedNeighborhood: MEDICAL_CENTER,
+      selectedOriginId: AHMEDABAD.id,
+      pendingInviteCode: null,
+      isAuthenticated: true,
+      hasCompletedPersonalization: true,
+      personalization: { ageBracket: "30s", lifeStage: "couple", interests: [] },
+      filters: { originMode: "exact_town", radiusMiles: 10, ageBrackets: [], lifeStages: [] },
+      connectionsByUserId: {
+        "u-old": {
+          status: "accepted",
+          icebreakerText: "Kem cho!",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        },
+      },
+    });
+    const parsedLegacy = parsePersistedFlowSnapshot(legacySnapshot);
+    expect(parsedLegacy?.filters?.connectionView).toBe("all");
+    expect(parsedLegacy?.connectionsByUserId?.["u-old"]?.relationshipType).toBe("neighbor_intro");
   });
 });

@@ -9,11 +9,14 @@ Deno.serve(
       db,
       redis,
       attestation,
-      onConnectionCreated: async ({ connectionId, recipientId }) => {
+      onConnectionCreated: async ({ connectionId, recipientId, relationshipType }) => {
+        const isKnownFriend = relationshipType === "known_friend";
         await notifyUserPush({
           recipientUserId: recipientId,
-          title: "New neighbor introduction",
-          body: "Someone from Gujarat nearby sent you a hello! Tap to view.",
+          title: isKnownFriend ? "Someone you know wants to connect" : "New neighbor introduction",
+          body: isKnownFriend
+            ? "A neighbor says you already know each other! Tap to confirm."
+            : "Someone from Gujarat nearby sent you a hello! Tap to view.",
           data: { type: "connection_request", connectionId },
         });
       },

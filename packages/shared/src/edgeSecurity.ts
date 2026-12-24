@@ -1,12 +1,14 @@
 import { z } from "zod";
 import {
-  IcebreakerSchema,
   PhoneE164Schema,
   ReportReasonCodeSchema,
   WaitlistMetroSchema,
+  validateIcebreaker,
+  validateKnownFriendNote,
 } from "./discovery";
 import {
   AgeBracketSchema,
+  ConnectionRelationshipTypeSchema,
   LifeStageSchema,
   MAX_CURRENT_RADIUS_METERS,
   MAX_HOMETOWN_RADIUS_METERS,
@@ -105,11 +107,35 @@ export const JoinHouseholdRequestSchema = z.object({
 });
 export type JoinHouseholdRequest = z.infer<typeof JoinHouseholdRequestSchema>;
 
-export const SendConnectionRequestSchema = z.object({
-  attestation: AttestationPayloadSchema,
-  recipientId: z.string().uuid(),
-  icebreakerText: IcebreakerSchema,
-});
+export const SendConnectionRequestSchema = z
+  .object({
+    attestation: AttestationPayloadSchema,
+    recipientId: z.string().uuid(),
+    relationshipType: ConnectionRelationshipTypeSchema.default("neighbor_intro"),
+    icebreakerText: z.string().max(1000).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const raw = data.icebreakerText ?? "";
+    if (data.relationshipType === "known_friend") {
+      const checked = validateKnownFriendNote(raw);
+      if (!checked.ok) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["icebreakerText"],
+          message: checked.error,
+        });
+      }
+      return;
+    }
+    const checked = validateIcebreaker(raw);
+    if (!checked.ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["icebreakerText"],
+        message: checked.error,
+      });
+    }
+  });
 export type SendConnectionRequest = z.infer<typeof SendConnectionRequestSchema>;
 
 export const MapQueryRequestSchema = z
