@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:22d2e41ea45a86427af05cf0fd19605fc8050569cb522a61cf744291e47ed667",
+  "pageVersion": "sha256:3881386e58cd40dfd2ec37f05cdcdb79761415a6ca38cef78df51fd8548c04fc",
   "claims": [
     {
       "id": "claim_97aa1b5e84d24d359826b15281627542",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://supabase/functions/_shared/attestation.ts",
-          "version": "repo-file-v1:sha256:f7e3614f1bbcd4a7e6e4fdc9fedc8571e9106bd79815443459ba394e53441398"
+          "version": "repo-file-v1:sha256:b8cc7a5b9b3495fac4c9baa16638deb7eca1958ffcaf5822eecdec8548c8eef3"
         },
         {
           "resource": "repo://supabase/functions/_shared/gpsGate.ts",
@@ -16,7 +16,7 @@
         },
         {
           "resource": "repo://supabase/functions/_shared/validation.ts",
-          "version": "repo-file-v1:sha256:23e6944603038b7bd7d777481b838d0355eb2db59cb6e63b9fcb187cf7460e7e"
+          "version": "repo-file-v1:sha256:be02476b8be25502577ec75d12f5344f8fba0bce6eab4fd278e849b5c07975ea"
         }
       ]
     },
@@ -54,7 +54,7 @@
         },
         {
           "resource": "repo://supabase/functions/_shared/validation.ts",
-          "version": "repo-file-v1:sha256:23e6944603038b7bd7d777481b838d0355eb2db59cb6e63b9fcb187cf7460e7e"
+          "version": "repo-file-v1:sha256:be02476b8be25502577ec75d12f5344f8fba0bce6eab4fd278e849b5c07975ea"
         }
       ]
     },
@@ -71,10 +71,42 @@
           "version": "repo-file-v1:sha256:c0f1b4295270cffa7a0561a12a27b4a88684345964abeac9fbb43e06cc5a3af9"
         }
       ]
+    },
+    {
+      "id": "claim_c1612e74157c45d7badbdddd1654f05b",
+      "statement": "create-community-pin enforces device attestation + 60s nonce, active account status, Greater San Antonio geofence, and 5 req/24h per-user rate limiting, while web-community-pins serves peer-confirmed pins at 10 req/min per IP.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/_shared/validation.ts",
+          "version": "repo-file-v1:sha256:be02476b8be25502577ec75d12f5344f8fba0bce6eab4fd278e849b5c07975ea"
+        },
+        {
+          "resource": "repo://supabase/functions/create-community-pin/handler.ts",
+          "version": "repo-file-v1:sha256:466a36e10ad2f77208c662459049ac96d70d1598494e15ce7b76d13982bb4259"
+        },
+        {
+          "resource": "repo://supabase/functions/web-community-pins/handler.ts",
+          "version": "repo-file-v1:sha256:e96bf38930c461f14762906a88414e530e4851277e1122a34a7bf47344eb1a43"
+        }
+      ]
+    },
+    {
+      "id": "claim_a5d92b4c32844740bb00adcd5f256e55",
+      "statement": "dispatch-match-alerts supports single-household and sweep modes authorized via Bearer or apikey headers against service_role/secret keys, and activate-account triggers match alert dispatch on activation.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/functions/activate-account/handler.ts",
+          "version": "repo-file-v1:sha256:e7d5c3ea65dd0bf4c1c221f9b3e4620baae0be787bd259a2665dc26f4966632d"
+        },
+        {
+          "resource": "repo://supabase/functions/dispatch-match-alerts/handler.ts",
+          "version": "repo-file-v1:sha256:42af197dcd2094ca6ce246913d1792656f1fecd90a1fb6c562e542aed8cb36bc"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }

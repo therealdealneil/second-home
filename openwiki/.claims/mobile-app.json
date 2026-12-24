@@ -1,14 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8d4741c501a58f1fd4e0a126dc7dc39124ddb769b10a521ca51a7c880c925dab",
+  "pageVersion": "sha256:0625ff64d625c1de2e613e204193f1b4ee73d4eb664cd11a697e5cd0953b2029",
   "claims": [
     {
       "id": "claim_b463ffdc6e6b41848497543048ef0244",
-      "statement": "RootLayout configures Expo Router with full-screen index and join-household routes plus formSheet modal routes for auth, household/[id], filters, waitlist, account, and requests.",
+      "statement": "RootLayout configures Expo Router with full-screen index and join-household routes, transparentModal @gorhom/bottom-sheet drawer routes (auth, household/[id], filters, waitlist, account, requests, hometown-card), and formSheet routes (community-pin/[id], add-community-pin).",
       "evidence": [
         {
           "resource": "repo://apps/mobile/src/app/_layout.tsx",
-          "version": "repo-file-v1:sha256:3e977aa73cc0f059e984e0f0f7d4bde71c8f5287c811508386a13fc721f4b3e5"
+          "version": "repo-file-v1:sha256:7543b95e5bc48f2d1481bdb4d15ed4f4319391ff8bb71823a3c63aecf4599e06"
+        },
+        {
+          "resource": "repo://apps/mobile/src/components/AppBottomSheet.tsx",
+          "version": "repo-file-v1:sha256:3581bb51147f03f5e6672a0f6da4851ceaab9edbe69c476477b040a98ab89c93"
         }
       ]
     },
@@ -18,17 +22,21 @@
       "evidence": [
         {
           "resource": "repo://apps/mobile/src/state/AppFlowContext.tsx",
-          "version": "repo-file-v1:sha256:4c0c25ad91a97f2704128e41f6cda2e97b784d960840d626b9629c6102defb5d"
+          "version": "repo-file-v1:sha256:0a60fd5bcef525084df1ac5e9165780aaca62d549c53d1f7543024f6045c7f07"
         }
       ]
     },
     {
       "id": "claim_8d1aea9104a64912a3d8c1907e70f753",
-      "statement": "buildSignedAttestation fetches a 60-second nonce from GET /auth-challenge, computes a SHA-256 payloadHash with expo-crypto, and throws in release builds (!__DEV__) until native App Attest or Play Integrity modules are linked.",
+      "statement": "buildSignedAttestation fetches a 60-second nonce from GET /auth-challenge, computes a SHA-256 payloadHash with expo-crypto, and signs via @expo/app-integrity (Apple App Attest or Google Play Integrity), falling back to client-attested:<nonce> only in __DEV__ builds.",
       "evidence": [
         {
+          "resource": "repo://apps/mobile/src/app/_layout.tsx",
+          "version": "repo-file-v1:sha256:7543b95e5bc48f2d1481bdb4d15ed4f4319391ff8bb71823a3c63aecf4599e06"
+        },
+        {
           "resource": "repo://apps/mobile/src/lib/attestation.ts",
-          "version": "repo-file-v1:sha256:26994ce23e0fd7daedb97ec9a667c811da7f51db1caa273bb6fc24fd5ce7b5f4"
+          "version": "repo-file-v1:sha256:6611f3d314750acaec924f083387f8923685afee657fe052e0052696e12a16b3"
         }
       ]
     },
@@ -51,10 +59,24 @@
           "version": "repo-file-v1:sha256:e608d89fb130ff6a1e26848bb7495a143e6ff3c694596016dc0086ed7c6fac65"
         }
       ]
+    },
+    {
+      "id": "claim_9076585260fe44c8a51c507ca259364a",
+      "statement": "useForegroundGpsHeartbeat silently submits gps-heartbeat on launch/resume when location permissions are granted, and withWindowsCmakeVersion pins CMake 3.31.6 on Windows without redirecting sub.layout.buildDirectory.",
+      "evidence": [
+        {
+          "resource": "repo://apps/mobile/plugins/withWindowsCmakeVersion.js",
+          "version": "repo-file-v1:sha256:715d78509b0b1127151d325c8544bae8a9cb3234cebf8fac1f4f37d6ed7a5efd"
+        },
+        {
+          "resource": "repo://apps/mobile/src/hooks/useForegroundGpsHeartbeat.ts",
+          "version": "repo-file-v1:sha256:8d6c415bb3d4706bcd4fd1118f55684d9333a59d36e28b72d531eb352f1b11f8"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }

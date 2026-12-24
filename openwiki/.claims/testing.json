@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0cfbd1ad70233891c401f718c235b1eee5a59a2c20b51e48acef3c52b5a25d45",
+  "pageVersion": "sha256:2a5692c3d2ccca043885c7637bcf36c477831dfd2579b72617abda1bf0b96313",
   "claims": [
     {
       "id": "claim_8c13e7c9fc734d56bb9a5e244e5473f5",
@@ -12,7 +12,7 @@
         },
         {
           "resource": "repo://supabase/functions/edgeHandlers.test.ts",
-          "version": "repo-file-v1:sha256:95a5d428eddb33544a78386552b4046d4cb0db47d04c36bc0a1f525bcf97c74a"
+          "version": "repo-file-v1:sha256:9980a79879788f030eb644f6e24010c993f8bd32890aa2fe003b394d8138d658"
         }
       ]
     },
@@ -39,10 +39,36 @@
           "version": "repo-file-v1:sha256:c642dc1d4a3a1723518bffc041295235009a64cd1be0a8ee9afb6b235651a131"
         }
       ]
+    },
+    {
+      "id": "claim_76d86825b88a410495afc08e49307cd5",
+      "statement": "Shared and web test suites cover F-16 community pins, F-15 hometown share cards, waitlist submissions, and legal/SEO routes under Vitest.",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/lib/communityPins.test.ts",
+          "version": "repo-file-v1:sha256:6cf23b5dd628b1891d8ecdf3c88e8d83f640c4e14bf538a00dac4b87d228a9d7"
+        },
+        {
+          "resource": "repo://apps/web/src/lib/legalAndSeo.test.ts",
+          "version": "repo-file-v1:sha256:51bcf9a19d4997c2958ea3818d481057ade7057b5d4bf48c54046515f4391e1f"
+        },
+        {
+          "resource": "repo://apps/web/src/lib/waitlist.test.ts",
+          "version": "repo-file-v1:sha256:7a4435c59f4087ff2f1d7fe21ec0105776693455f4ccafa69d19427c63569bb1"
+        },
+        {
+          "resource": "repo://packages/shared/src/communityPins.test.ts",
+          "version": "repo-file-v1:sha256:6f58dede9a66e15b11c1d91b90cda88b0c3e9d36b051360a4680092ab9cae52a"
+        },
+        {
+          "resource": "repo://packages/shared/src/hometownCard.test.ts",
+          "version": "repo-file-v1:sha256:135d2cf40b40f89c9efc1b42d298b39f595e25220882a484dccc4642a380f9d9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }

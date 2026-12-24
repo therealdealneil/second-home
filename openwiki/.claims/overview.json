@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8997b5c21257c92d5b4e4c6018c53cc58f4736b1d17f3cc62098c50e4c8a47e5",
+  "pageVersion": "sha256:98e488a0868e810ee89e345459c94237e656ec8ebf92907e6ceb37860969d1d7",
   "claims": [
     {
       "id": "claim_53c0cdf422a546abacf694902e42d0e8",
@@ -39,10 +39,24 @@
           "version": "repo-file-v1:sha256:95e27dc6cdd0f20ecbb686775a3a6b495f4796a8b5807b5b61a8814feea3aff1"
         }
       ]
+    },
+    {
+      "id": "claim_fa9fc7ca599743c9b9049c5ab382bd4e",
+      "statement": ".agents/hooks.json configures a SessionStart hook running copy-worktree-envs.mjs to copy mobile and web .env files into new worktrees.",
+      "evidence": [
+        {
+          "resource": "repo://.agents/hooks.json",
+          "version": "repo-file-v1:sha256:4732eeed65bf040ca70f2371b575d8a6cea690ad1ca3e81b4e0009c2614a6b04"
+        },
+        {
+          "resource": "repo://.agents/scripts/copy-worktree-envs.mjs",
+          "version": "repo-file-v1:sha256:c9eb5d50dd465fde63d48b7fb8d67abeb16e08315c34e73638caf02b05af8e4d"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }

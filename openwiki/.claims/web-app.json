@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:73245fad8997ac3d9da7cfe65450a7d751e1373c91dd5329293dfe2752da197d",
+  "pageVersion": "sha256:aa0882584ea6b494dd42fe45f28325e34e48a8f33bd3926679da9d19d229b19b",
   "claims": [
     {
       "id": "claim_9f183083ae9540a49c62bc9b77b9d634",
@@ -18,7 +18,7 @@
       "evidence": [
         {
           "resource": "repo://apps/web/src/app/api/h3-density/route.ts",
-          "version": "repo-file-v1:sha256:48cd3f42a2836dad03f068d6f5bad65ced9636fc17552022fda821005b030b10"
+          "version": "repo-file-v1:sha256:482e0367fc82ce99720009bd0f7e1903613f2e1b9afc56b9c49c233d1a0b6572"
         },
         {
           "resource": "repo://apps/web/src/lib/h3Density.ts",
@@ -32,13 +32,35 @@
       "evidence": [
         {
           "resource": "repo://apps/web/src/app/page.tsx",
-          "version": "repo-file-v1:sha256:a8762035c763cafc7a11621b0ff24a4aebda5fbe8206012c0d65b1df1cd029d5"
+          "version": "repo-file-v1:sha256:ed5788a8f34e2fea127208c85dccd379c0871500a8a55f47b566ce1bf1528b44"
+        }
+      ]
+    },
+    {
+      "id": "claim_a20e7aaa38874d458546aea653f684e6",
+      "statement": "Web App exposes /api/community-pins (proxying peer-confirmed F-16 spots from web-community-pins with SAMPLE_COMMUNITY_PINS fallback) and /api/waitlist (proxying expansion-metro waitlist signups).",
+      "evidence": [
+        {
+          "resource": "repo://apps/web/src/app/api/community-pins/route.ts",
+          "version": "repo-file-v1:sha256:82263363081d6f7c522e704f76b2a49e025ebe8a50376a38e46bf0bccaf00ae3"
+        },
+        {
+          "resource": "repo://apps/web/src/app/api/waitlist/route.ts",
+          "version": "repo-file-v1:sha256:47268fbe4e95236335ec8826ef2b9884570866f5940ea9fc2522bb682e11fa00"
+        },
+        {
+          "resource": "repo://apps/web/src/lib/communityPins.ts",
+          "version": "repo-file-v1:sha256:9f13e9a0e1c80d897b195035babfb26d8e2f7cb114a89d75d0c1ed263ad4da27"
+        },
+        {
+          "resource": "repo://apps/web/src/lib/waitlist.ts",
+          "version": "repo-file-v1:sha256:f0a80ab66414266dc4689cab9a4d3239532345df5dba52eef669e66582f8f3db"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }

@@ -4,7 +4,7 @@ title: "Quickstart"
 openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-16T01:57:14.012Z
+    at: 2026-12-24T19:24:51.168Z
 sources:
   - id: openwiki-source-7c03237a6b57ffb3e526a51b
     resource: repo://.nvmrc
@@ -18,7 +18,7 @@ sources:
     resource: repo://pnpm-workspace.yaml
   - id: openwiki-source-0bf374503e8394b90fa04a7c
     resource: repo://supabase/functions/.env.example
-generated: { by: "antigravity", at: "2026-12-16T01:57:14.012Z" }
+generated: { by: "antigravity", at: "2026-12-24T19:24:51.168Z" }
 ---
 
 # Quickstart
@@ -45,9 +45,11 @@ Copy each `.env.example` to `.env` (never commit `.env` files):
   - Public: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_MAPBOX_TOKEN`, `NEXT_PUBLIC_APP_ORIGIN`, `NEXT_PUBLIC_IOS_APP_STORE_URL`, `NEXT_PUBLIC_ANDROID_PLAY_STORE_URL`
   - Server-only: `WEB_PROXY_RATE_LIMIT_SECRET`, `APPLE_TEAM_ID`, `ANDROID_SHA256_CERT_FINGERPRINTS`
 - **Mobile (`apps/mobile/.env.example`)**:
-  - `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_MAPBOX_TOKEN`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `EXPO_PUBLIC_PRIVACY_POLICY_URL`, `EXPO_PUBLIC_TERMS_URL`
+  - `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_MAPBOX_TOKEN`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_CLOUD_PROJECT_NUMBER`, `EXPO_PUBLIC_PRIVACY_POLICY_URL`, `EXPO_PUBLIC_TERMS_URL`
 - **Supabase Edge Functions (`supabase/functions/.env.example`)**:
   - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `APPLE_APP_ID`, `APPLE_APP_ATTEST_ENV`, `GOOGLE_PLAY_PACKAGE_NAME`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `ATTESTATION_MODE` (`enforce` or `dev_bypass`), `WEB_PROXY_RATE_LIMIT_SECRET`, `APPLE_CLIENT_ID`, `APPLE_CLIENT_SECRET`, `EXPO_ACCESS_TOKEN`, `WHATSAPP_BUSINESS_ACCESS_TOKEN`, `WHATSAPP_BUSINESS_PHONE_NUMBER_ID`, `WHATSAPP_MATCH_ALERT_TEMPLATE_NAME`
+
+> **Worktree auto-copy hook**: `.agents/hooks.json` runs `.agents/scripts/copy-worktree-envs.mjs` on `SessionStart` to automatically copy `apps/mobile/.env` and `apps/web/.env.local` from the main repository root into secondary git worktrees when absent.
 
 ## 3. Run Local Development Servers
 
