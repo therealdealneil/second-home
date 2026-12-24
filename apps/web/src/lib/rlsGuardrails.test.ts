@@ -135,6 +135,73 @@ describe("Supabase migration RLS and privacy guardrails", () => {
       );
     }
   });
+
+  it("restricts H3 web views to service_role only (no direct anon/authenticated SELECT)", () => {
+    for (const viewName of ["web_h3_density_view", "web_h3_cell_totals_view"] as const) {
+      const stmtPattern = new RegExp(
+        `(grant|revoke)\\s+(?:all(?:\\s+privileges)?|select)\\s+on\\s+(?:table\\s+)?(?:"?public"?\\.)?"?${viewName}"?\\s+(?:to|from)\\s+([^;]+);`,
+        "gi",
+      );
+      const grantedRoles = new Set<string>();
+      for (const { sql } of migrations) {
+        for (const stmt of sql.matchAll(stmtPattern)) {
+          const action = (stmt[1] ?? "").toLowerCase();
+          const roles = (stmt[2] ?? "")
+            .toLowerCase()
+            .split(",")
+            .map((r) => r.trim())
+            .filter(Boolean);
+          for (const role of roles) {
+            if (role !== "anon" && role !== "authenticated" && role !== "public") {
+              continue;
+            }
+            if (action === "grant") {
+              grantedRoles.add(role);
+            } else {
+              grantedRoles.delete(role);
+            }
+          }
+        }
+      }
+      expect(
+        [...grantedRoles],
+        `public.${viewName} must not be directly selectable by anon/authenticated/public`,
+      ).toEqual([]);
+    }
+  });
+
+  it("revokes EXECUTE from public, anon, authenticated on trigger-only SECURITY DEFINER functions", () => {
+    for (const fnName of [
+      "rls_auto_enable",
+      "trg_reconcile_household_after_user_delete",
+    ] as const) {
+      const stmtPattern = new RegExp(
+        `(grant|revoke)\\s+(?:all(?:\\s+privileges)?|execute)\\s+on\\s+function\\s+(?:"?public"?\\.)?"?${fnName}"?\\s*\\(\\)\\s+(?:to|from)\\s+([^;]+);`,
+        "gi",
+      );
+      const allowedRoles = new Set(["public", "anon", "authenticated"]);
+      for (const { sql } of migrations) {
+        for (const match of sql.matchAll(stmtPattern)) {
+          const action = (match[1] ?? "").toLowerCase();
+          for (const rawRole of (match[2] ?? "").toLowerCase().split(",")) {
+            const role = rawRole.trim();
+            if (role !== "public" && role !== "anon" && role !== "authenticated") {
+              continue;
+            }
+            if (action === "grant") {
+              allowedRoles.add(role);
+            } else {
+              allowedRoles.delete(role);
+            }
+          }
+        }
+      }
+      expect(
+        [...allowedRoles],
+        `${fnName} must revoke EXECUTE from public, anon, and authenticated`,
+      ).toEqual([]);
+    }
+  });
 });
 
 const LIVE_URL = process.env.SUPABASE_TEST_URL;
