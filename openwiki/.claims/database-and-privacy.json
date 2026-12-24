@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:011a55d316199ba1aa08a37f30d86324f58301e95058422c979406a02c51c646",
+  "pageVersion": "sha256:e5fcf5a45c66af6d94d64ca6ba5d0f8b553da7925aad009fd660600c4414ce9f",
   "claims": [
     {
       "id": "claim_ee9c9ed20ef543e59e3bd6ed37c25e11",
@@ -11,10 +11,42 @@
           "version": "repo-file-v1:sha256:02901cd4c457c01959c6474a078d44f46071d6258e9c56813f8a9ac16642abc0"
         }
       ]
+    },
+    {
+      "id": "claim_87d8edf46d7e49608fe0f89ae42ebf4d",
+      "statement": "F-16 community pins tables (community_pins, community_pin_endorsements, community_pin_reports) lock down direct client access via RLS and table revokes, enforce URL/phone exclusions and 75m residential exclusion in create_community_pin_record, and surface peer-confirmed active pins (>= 2 endorsements with a distinct household) via web_community_pins_view.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/migrations/20261216000000_f16_community_pins.sql",
+          "version": "repo-file-v1:sha256:678349a20c2bf9bd4903b17720c36c4dc813510b2310c67c77a575ccd76adfe7"
+        },
+        {
+          "resource": "repo://supabase/migrations/20261217000000_f16_community_pins_review_fixes.sql",
+          "version": "repo-file-v1:sha256:5608a0d338559eb65fa78474b453e1c34c0f89a12dfaa77792f263c7df7604e3"
+        },
+        {
+          "resource": "repo://supabase/migrations/20261217020000_f16_recheck_active_and_web_view_peers.sql",
+          "version": "repo-file-v1:sha256:c09991fe6449a0d18de27a8cecd447e022e59380128ebdd2a018c1f87c6bb014"
+        }
+      ]
+    },
+    {
+      "id": "claim_ef11c71f5c274db29af19971fbee565e",
+      "statement": "F-14 match alert migrations add retry tracking, quarantine-activation rescan triggers, and invoke_match_alert_sweeper() supporting both sb_secret_ apikey headers and legacy Bearer JWTs.",
+      "evidence": [
+        {
+          "resource": "repo://supabase/migrations/20261215221500_f14_match_alert_triggers_and_sweeper.sql",
+          "version": "repo-file-v1:sha256:2fc3fe7f34770391be242d2caac1c66a2af6e01cdb334ba643c0fa405c8bbf19"
+        },
+        {
+          "resource": "repo://supabase/migrations/20261219221200_f14_sweeper_sb_secret_header.sql",
+          "version": "repo-file-v1:sha256:4051838f30a1f7059f5a9191f31b1dfe7ecc95305751a0223e3bbb79741c607a"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }

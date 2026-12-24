@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:050253b3caa296b18118c2a33356c4ab6cf57c34fc743bff3c70e18deaf7c0f1",
+  "pageVersion": "sha256:c972876e33e533117bf2890afb93e68bbe9e536ccbd383beb61da785abf649fc",
   "claims": [
     {
       "id": "claim_761f9c7ddc5549dba3de6bbbd6f82377",
@@ -26,7 +26,7 @@
       "evidence": [
         {
           "resource": "repo://apps/mobile/.env.example",
-          "version": "repo-file-v1:sha256:c0d35ca62b57d74f6edb91f4dfce120cee8844b8b6a043a5110a04a50f7e5d71"
+          "version": "repo-file-v1:sha256:08c044788c93d4fa7e5c220ef575225be210d1ba7f3b5810494b56f825924b59"
         },
         {
           "resource": "repo://apps/web/.env.example",
@@ -41,6 +41,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-16T01:57:14.012Z"
+    "at": "2026-12-24T19:24:51.168Z"
   }
 }
