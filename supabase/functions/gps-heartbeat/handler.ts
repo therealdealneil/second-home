@@ -155,32 +155,6 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
       );
     }
 
-    const precisionCheck = detectCoordinatePrecisionAnomaly(gps);
-    const hasExactIntegerCoord = Number.isInteger(gps.lat) || Number.isInteger(gps.lng);
-    const missingOrInvalidAccuracy =
-      precisionCheck.reasons.includes("invalid_or_missing_accuracy") ||
-      precisionCheck.reasons.includes("non_finite_coordinates");
-    if (hasExactIntegerCoord || missingOrInvalidAccuracy) {
-      try {
-        await deps.db.quarantineUser(authUser.id);
-      } catch {
-        return errorResponse(
-          503,
-          "service_unavailable",
-          "Unable to update security state.",
-          {},
-          rateHeaders,
-        );
-      }
-      return errorResponse(
-        403,
-        "coordinate_precision_anomaly",
-        "Unable to verify hardware GPS precision.",
-        {},
-        rateHeaders,
-      );
-    }
-
     const hbLockKey = `hb_lock:${authUser.id}`;
     const lockToken = crypto.randomUUID();
     let hbLockAcquired = false;
@@ -237,6 +211,22 @@ export function createGpsHeartbeatHandler(deps: GpsHeartbeatDeps) {
             rateHeaders,
           );
         }
+      }
+
+      const precisionCheck = detectCoordinatePrecisionAnomaly(gps);
+      const hasExactIntegerCoord = Number.isInteger(gps.lat) || Number.isInteger(gps.lng);
+      const missingOrInvalidAccuracy =
+        precisionCheck.reasons.includes("invalid_or_missing_accuracy") ||
+        precisionCheck.reasons.includes("non_finite_coordinates");
+      if (hasExactIntegerCoord || missingOrInvalidAccuracy) {
+        await deps.db.quarantineUser(authUser.id);
+        return errorResponse(
+          403,
+          "coordinate_precision_anomaly",
+          "Unable to verify hardware GPS precision.",
+          {},
+          rateHeaders,
+        );
       }
 
       let previousGps: LastGpsRecord | null = null;

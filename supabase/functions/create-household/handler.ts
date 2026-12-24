@@ -84,18 +84,16 @@ export function createCreateHouseholdHandler(deps: CreateHouseholdDeps) {
       return gate.response;
     }
 
-    let existingProfile: Awaited<ReturnType<typeof deps.db.getUserProfile>>;
+    if (gate.hasExistingProfile) {
+      return errorResponse(
+        409,
+        "user_already_in_household",
+        "Account already belongs to a household.",
+      );
+    }
+
     let hometown: Awaited<ReturnType<typeof deps.db.getGujaratLocation>>;
     try {
-      existingProfile = await deps.db.getUserProfile(authUser.id);
-      if (existingProfile) {
-        return errorResponse(
-          409,
-          "user_already_in_household",
-          "Account already belongs to a household.",
-        );
-      }
-
       hometown = await deps.db.getGujaratLocation(parsed.data.hometownLocationId);
       if (!hometown) {
         return errorResponse(

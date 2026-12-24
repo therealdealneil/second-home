@@ -78,19 +78,18 @@ export function createJoinHouseholdHandler(deps: JoinHouseholdDeps) {
       return gate.response;
     }
 
+    if (gate.hasExistingProfile) {
+      return errorResponse(
+        409,
+        "user_already_in_household",
+        "Account already belongs to a household.",
+      );
+    }
+
     let household: NonNullable<Awaited<ReturnType<typeof deps.db.getHouseholdByInviteCode>>>;
     let hometown: NonNullable<Awaited<ReturnType<typeof deps.db.getGujaratLocation>>>;
     const joinerPoint = { lat: parsed.data.gps.lat, lng: parsed.data.gps.lng };
     try {
-      const existingProfile = await deps.db.getUserProfile(authUser.id);
-      if (existingProfile) {
-        return errorResponse(
-          409,
-          "user_already_in_household",
-          "Account already belongs to a household.",
-        );
-      }
-
       const foundHousehold = await deps.db.getHouseholdByInviteCode(parsed.data.inviteCode);
       if (!foundHousehold) {
         return errorResponse(404, "invalid_invite_code", "Household invite code was not found.");
