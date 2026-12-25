@@ -417,6 +417,13 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
       if (!household) {
         throw new Error("HOUSEHOLD_NOT_FOUND");
       }
+      if (input.accountStatus === "quarantined" && user.status === "active") {
+        user.status = "quarantined";
+      }
+      user.last_verified_at = input.nowIso;
+      user.last_gps_lat = input.exactPoint.lat;
+      user.last_gps_lng = input.exactPoint.lng;
+      user.last_gps_at = input.nowIso;
       household.exact_current_geog = encodeEwkbPoint(input.exactPoint.lng, input.exactPoint.lat);
       household.public_current_geog = encodeEwkbPoint(input.publicPoint.lng, input.publicPoint.lat);
       household.h3_index_res7 = input.h3IndexRes7;

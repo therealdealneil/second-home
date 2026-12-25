@@ -1,7 +1,7 @@
 -- 20261225143000_unblock_households.sql
--- Track block ownership on public.connections so users can list and unblock
--- households they blocked without letting blocked users see who blocked them
--- or remove someone else's block.
+-- Track independent per-user block ownership in public.user_blocks so mutual
+-- blocks never overwrite each other, and invalidate surviving connections when
+-- unblocking a household.
 
 alter table public.connections
   add column if not exists blocked_by uuid references public.users (id) on delete set null;
@@ -24,8 +24,23 @@ grant select (
   relationship_type
 ) on public.connections to authenticated;
 
--- Update block_user to record blocked_by = auth.uid(), without letting a
--- blocked user overwrite ownership of an existing block placed by the other party.
+-- Independent per-user block ownership table (accessed strictly via SECURITY DEFINER RPCs).
+create table if not exists public.user_blocks (
+  blocker_id uuid not null references public.users (id) on delete cascade,
+  blocked_user_id uuid not null references public.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_user_id),
+  check (blocker_id <> blocked_user_id)
+);
+
+create index if not exists idx_user_blocks_blocked_user
+  on public.user_blocks (blocked_user_id);
+
+alter table public.user_blocks enable row level security;
+revoke all on public.user_blocks from anon, authenticated;
+
+-- Update block_user to record independent ownership in public.user_blocks and
+-- keep connections.status = 'blocked' in sync.
 create or replace function public.block_user(
   p_target_user_id uuid
 )
@@ -84,6 +99,10 @@ begin
       0
     )
   );
+
+  insert into public.user_blocks (blocker_id, blocked_user_id)
+  values (v_uid, p_target_user_id)
+  on conflict (blocker_id, blocked_user_id) do nothing;
 
   with updated_connections as (
     update public.connections c
@@ -165,24 +184,24 @@ begin
     h.id as household_id,
     h.display_label,
     h.neighborhood_name,
-    max(coalesce(c.responded_at, c.created_at)) as blocked_at
-  from public.connections c
+    max(ub.created_at) as blocked_at
+  from public.user_blocks ub
   join public.users other
-    on other.id = case when c.requester_id = v_uid then c.recipient_id else c.requester_id end
+    on other.id = ub.blocked_user_id
   join public.households h
     on h.id = other.household_id
-  where c.status = 'blocked'::public.connection_status_enum
-    and c.blocked_by = v_uid
+  where ub.blocker_id = v_uid
   group by h.id, h.display_label, h.neighborhood_name
-  order by max(coalesce(c.responded_at, c.created_at)) desc;
+  order by max(ub.created_at) desc;
 end;
 $$;
 
 revoke execute on function public.list_blocked_households() from public, anon;
 grant execute on function public.list_blocked_households() to authenticated;
 
--- Remove only block rows initiated by the calling user against the target household.
--- Cleanly resets to unconnected without restoring prior accepted connections or WhatsApp handoffs.
+-- Remove only block records initiated by the calling user against the target household.
+-- Invalidates any surviving pending/accepted connections between the caller and the
+-- target household, and preserves any reverse blocks owned by the other user.
 create or replace function public.unblock_household(
   p_target_household_id uuid
 )
@@ -234,9 +253,13 @@ begin
     )
   );
 
+  -- Invalidate any surviving pending/accepted connections between the caller and
+  -- members of the target household so unblocking never restores WhatsApp handoffs.
   delete from public.connections c
-  where c.status = 'blocked'::public.connection_status_enum
-    and c.blocked_by = v_uid
+  where c.status in (
+      'pending'::public.connection_status_enum,
+      'accepted'::public.connection_status_enum
+    )
     and (
       (c.requester_id = v_uid and exists (
         select 1 from public.users u
@@ -249,7 +272,42 @@ begin
       ))
     );
 
+  -- Remove only the caller's own block ownership records for the target household.
+  delete from public.user_blocks ub
+  where ub.blocker_id = v_uid
+    and exists (
+      select 1 from public.users u
+      where u.id = ub.blocked_user_id and u.household_id = p_target_household_id
+    );
+
   get diagnostics v_removed = row_count;
+
+  -- Remove blocked connection rows between the caller and target household members
+  -- only when the other user has NOT independently blocked the caller.
+  delete from public.connections c
+  where c.status = 'blocked'::public.connection_status_enum
+    and (c.blocked_by is null or c.blocked_by = v_uid)
+    and (
+      (c.requester_id = v_uid and exists (
+        select 1 from public.users u
+        where u.id = c.recipient_id
+          and u.household_id = p_target_household_id
+          and not exists (
+            select 1 from public.user_blocks rev
+            where rev.blocker_id = u.id and rev.blocked_user_id = v_uid
+          )
+      ))
+      or
+      (c.recipient_id = v_uid and exists (
+        select 1 from public.users u
+        where u.id = c.requester_id
+          and u.household_id = p_target_household_id
+          and not exists (
+            select 1 from public.user_blocks rev
+            where rev.blocker_id = u.id and rev.blocked_user_id = v_uid
+          )
+      ))
+    );
 
   return query select p_target_household_id, v_removed;
 end;

@@ -63,7 +63,6 @@ export function AppBottomSheet({
   const router = useRouter();
   const sheetRef = useRef<BottomSheet>(null);
   const dismissedRef = useRef(false);
-  const closingRef = useRef(false);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
   const snapPointsKey = snapPoints.join("|");
@@ -100,16 +99,15 @@ export function AppBottomSheet({
   }, [router]);
 
   const requestClose = useCallback(() => {
-    if (dismissedRef.current || closingRef.current) {
+    if (dismissedRef.current) {
       return;
     }
     if (sheetRef.current) {
-      closingRef.current = true;
       try {
         sheetRef.current.close();
         return;
       } catch {
-        closingRef.current = false;
+        // Fall through to handleClose if imperative close is unavailable.
       }
     }
     handleClose();

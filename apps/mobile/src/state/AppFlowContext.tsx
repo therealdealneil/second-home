@@ -25,6 +25,7 @@ import {
   type ConnectionRelationshipType,
   type CreateCommunityPinPayload,
   type DiscoveryFilters,
+  type GujaratLocation,
   type HouseholdConnectionBadge,
   type LatLng,
   type LifeStage,
@@ -280,6 +281,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const profileRequestGenRef = useRef(0);
   const connectionsRequestGenRef = useRef(0);
   const connectionsLoadingGenRef = useRef(0);
+  const blockedMembersByHouseholdRef = useRef<Map<string, readonly string[]>>(new Map());
   const connectedHouseholdsGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
@@ -1302,8 +1304,17 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const blockHousehold = useCallback(
     async (params: { householdId: string; memberUserIds: readonly string[] }) => {
-      if (getSupabaseClient() && authSession?.user?.id && params.memberUserIds.length > 0) {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
+      blockedMembersByHouseholdRef.current.set(params.householdId, params.memberUserIds);
+      if (getSupabaseClient() && initiatingUserId && params.memberUserIds.length > 0) {
         await Promise.all(params.memberUserIds.map((userId) => blockLiveUser(userId)));
+      }
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return;
       }
       trackedDispatch({
         type: "BLOCK_HOUSEHOLD",
@@ -1324,12 +1335,23 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const unblockHousehold = useCallback(
     async (householdId: string) => {
-      if (getSupabaseClient() && authSession?.user?.id) {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
+      if (getSupabaseClient() && initiatingUserId) {
         await unblockLiveHousehold(householdId);
       }
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return;
+      }
+      const memberUserIds = blockedMembersByHouseholdRef.current.get(householdId);
+      blockedMembersByHouseholdRef.current.delete(householdId);
       trackedDispatch({
         type: "UNBLOCK_HOUSEHOLD",
         householdId,
+        memberUserIds,
       });
       await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
     },
@@ -1338,10 +1360,18 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const updateMyHometown = useCallback(
     async (origin: GujaratLocation) => {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
       let nextVerified = false;
-      if (getSupabaseClient() && authSession?.user?.id) {
+      if (getSupabaseClient() && initiatingUserId) {
         const result = await updateLiveMyHometown(origin.id);
         nextVerified = result.is_hometown_visit_verified;
+      }
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return;
       }
       trackedDispatch({ type: "SELECT_ORIGIN", origin });
       setMyHousehold((prev) => (prev ? { ...prev, isHometownVisitVerified: nextVerified } : prev));
@@ -1352,10 +1382,18 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const updateHouseholdLocation = useCallback(
     async (gps: RawGpsFix): Promise<{ neighborhoodName: string; isVerifiedLocal: boolean }> => {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
       const updated = await updateLiveHouseholdLocation(gps);
       const neighborhoodName = updated.neighborhoodName?.trim() || "San Antonio";
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return { neighborhoodName, isVerifiedLocal: updated.isVerifiedLocal };
+      }
       trackedDispatch({
-        type: "CONFIRM_NEIGHBORHOOD",
+        type: "UPDATE_CONFIRMED_NEIGHBORHOOD",
         neighborhood: {
           label: neighborhoodName,
           fuzzedCenter: { lat: updated.publicLat, lng: updated.publicLng },
@@ -1373,7 +1411,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
       return { neighborhoodName, isVerifiedLocal: updated.isVerifiedLocal };
     },
-    [refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
   );
 
   const reportMember = useCallback(
@@ -1394,6 +1432,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     communityPinsGenRef.current += 1;
     currentUserIdRef.current = null;
     accountLifetimeIdRef.current += 1;
+    blockedMembersByHouseholdRef.current.clear();
     setIsLoadingDiscovery(false);
     setIsLoadingConnections(false);
     setDiscoveryError(null);

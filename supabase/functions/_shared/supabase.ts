@@ -156,6 +156,7 @@ export interface EdgeDbAdapter {
     publicPoint: LatLng;
     h3IndexRes7: string;
     neighborhoodName: string;
+    accountStatus: "quarantined" | "active";
     nowIso: string;
   }): Promise<{
     household_id: string;
@@ -390,6 +391,7 @@ export function createEdgeDbAdapter(
         p_public_lat: input.publicPoint.lat,
         p_h3_index_res7: input.h3IndexRes7,
         p_neighborhood_name: input.neighborhoodName,
+        p_account_status: input.accountStatus,
         p_now: input.nowIso,
       });
       if (error) {

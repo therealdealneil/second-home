@@ -99,6 +99,7 @@ export function createUpdateHouseholdLocationHandler(deps: UpdateHouseholdLocati
         publicPoint: fuzzedCenter,
         h3IndexRes7,
         neighborhoodName,
+        accountStatus: gate.accountStatus,
         nowIso: new Date(gate.nowMs).toISOString(),
       });
     } catch (err) {

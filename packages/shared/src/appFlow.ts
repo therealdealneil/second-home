@@ -61,6 +61,7 @@ export type AppFlowAction =
   | { type: "SET_PENDING_INVITE_CODE"; code: string }
   | { type: "CLEAR_PENDING_INVITE_CODE" }
   | { type: "CONFIRM_NEIGHBORHOOD"; neighborhood: ConfirmedNeighborhood }
+  | { type: "UPDATE_CONFIRMED_NEIGHBORHOOD"; neighborhood: ConfirmedNeighborhood }
   | { type: "EDIT_NEIGHBORHOOD" }
   | { type: "SELECT_ORIGIN"; origin: GujaratLocation }
   | { type: "EDIT_ORIGIN" }
@@ -183,6 +184,16 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
         ...state,
         confirmedNeighborhood: action.neighborhood,
         phase: nextPhase,
+      };
+    }
+
+    case "UPDATE_CONFIRMED_NEIGHBORHOOD": {
+      if (!state.isAuthenticated) {
+        return state;
+      }
+      return {
+        ...state,
+        confirmedNeighborhood: action.neighborhood,
       };
     }
 

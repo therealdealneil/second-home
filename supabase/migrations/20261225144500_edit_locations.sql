@@ -1,8 +1,8 @@
 -- 20261225144500_edit_locations.sql
 -- Support editing Gujarat hometown origin (per-user, gazetteer-validated, resets
 -- Hometown Visit badge) and updating San Antonio household location (admin-only,
--- attested GPS Edge Function via service-role RPC, recomputes static fuzzed point,
--- resets Verified Local if moved > 2 miles).
+-- attested GPS Edge Function via service-role RPC, preserves public_current_geog on
+-- unchanged coordinates, persists durable GPS fix, and resets Verified Local if moved > 2 mi).
 
 alter table public.users
   add column if not exists hometown_updated_at timestamptz;
@@ -120,6 +120,7 @@ create or replace function public.update_household_location_atomic(
   p_public_lat double precision,
   p_h3_index_res7 text,
   p_neighborhood_name text,
+  p_account_status public.account_status_enum,
   p_now timestamptz
 )
 returns table (
@@ -142,6 +143,11 @@ declare
   v_new_public extensions.geography(Point, 4326);
   v_moved_meters double precision;
   v_next_verified boolean;
+  v_next_public extensions.geography(Point, 4326);
+  v_next_public_lat double precision;
+  v_next_public_lng double precision;
+  v_next_h3 text;
+  v_next_neighborhood text;
   v_now timestamptz := coalesce(p_now, now());
 begin
   if p_user_id is null then
@@ -151,7 +157,8 @@ begin
   select u.*
   into v_user
   from public.users u
-  where u.id = p_user_id;
+  where u.id = p_user_id
+  for update;
 
   if not found then
     raise exception 'USER_NOT_FOUND';
@@ -187,6 +194,23 @@ begin
   v_new_public := extensions.st_setsrid(extensions.st_makepoint(p_public_lng, p_public_lat), 4326)::extensions.geography;
 
   v_moved_meters := extensions.st_distance(v_household.exact_current_geog, v_new_exact);
+
+  -- Preserve the existing static fuzzed public point when coordinates have not
+  -- meaningfully changed (< 1 m), preventing repeated offset sampling during the 24h window.
+  if v_moved_meters < 1.0 then
+    v_next_public := v_household.public_current_geog;
+    v_next_public_lat := extensions.st_y(v_household.public_current_geog::extensions.geometry);
+    v_next_public_lng := extensions.st_x(v_household.public_current_geog::extensions.geometry);
+    v_next_h3 := v_household.h3_index_res7;
+    v_next_neighborhood := v_household.neighborhood_name;
+  else
+    v_next_public := v_new_public;
+    v_next_public_lat := p_public_lat;
+    v_next_public_lng := p_public_lng;
+    v_next_h3 := p_h3_index_res7;
+    v_next_neighborhood := p_neighborhood_name;
+  end if;
+
   -- Reset Verified Local badge if the household moved more than 2 miles (3,218.688 m).
   v_next_verified := case
     when v_moved_meters > 3218.688 then false
@@ -195,32 +219,52 @@ begin
 
   update public.households h
   set exact_current_geog = v_new_exact,
-      public_current_geog = v_new_public,
-      h3_index_res7 = p_h3_index_res7,
-      neighborhood_name = p_neighborhood_name,
+      public_current_geog = v_next_public,
+      h3_index_res7 = v_next_h3,
+      neighborhood_name = v_next_neighborhood,
       is_verified_local = v_next_verified,
       location_updated_at = v_now,
       updated_at = v_now
   where h.id = v_household.id;
 
+  -- Persist durable GPS fix + verification time atomically without overwriting a
+  -- newer durable GPS fix, and apply gate quarantine without auto-reactivating.
   update public.users u
-  set last_verified_at = v_now
+  set last_verified_at = greatest(coalesce(u.last_verified_at, v_now), v_now),
+      last_gps_lat = case
+        when u.last_gps_at is null or u.last_gps_at <= v_now then p_exact_lat
+        else u.last_gps_lat
+      end,
+      last_gps_lng = case
+        when u.last_gps_at is null or u.last_gps_at <= v_now then p_exact_lng
+        else u.last_gps_lng
+      end,
+      last_gps_at = case
+        when u.last_gps_at is null or u.last_gps_at <= v_now then v_now
+        else u.last_gps_at
+      end,
+      status = case
+        when p_account_status = 'quarantined'::public.account_status_enum
+             and u.status = 'active'::public.account_status_enum
+          then 'quarantined'::public.account_status_enum
+        else u.status
+      end
   where u.id = p_user_id;
 
   return query select
     v_household.id,
-    p_neighborhood_name,
-    p_h3_index_res7,
-    p_public_lat,
-    p_public_lng,
+    v_next_neighborhood,
+    v_next_h3,
+    v_next_public_lat,
+    v_next_public_lng,
     v_next_verified,
     v_now;
 end;
 $$;
 
 revoke execute on function public.update_household_location_atomic(
-  uuid, double precision, double precision, double precision, double precision, text, text, timestamptz
+  uuid, double precision, double precision, double precision, double precision, text, text, public.account_status_enum, timestamptz
 ) from public, anon, authenticated;
 grant execute on function public.update_household_location_atomic(
-  uuid, double precision, double precision, double precision, double precision, text, text, timestamptz
+  uuid, double precision, double precision, double precision, double precision, text, text, public.account_status_enum, timestamptz
 ) to service_role;

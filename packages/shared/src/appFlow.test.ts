@@ -322,6 +322,25 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
     expect(afterUnblock.connectionsByUserId["u-one"]).toBeUndefined();
     expect(afterUnblock.connectionsByUserId["u-two"]?.status).toBe("blocked");
 
+    // UPDATE_CONFIRMED_NEIGHBORHOOD updates coordinates for authenticated users while CONFIRM_NEIGHBORHOOD remains guarded
+    const movedNeighborhood = {
+      label: "Stone Oak",
+      fuzzedCenter: { lat: 29.65, lng: -98.48 },
+    };
+    expect(
+      appFlowReducer(afterUnblock, {
+        type: "CONFIRM_NEIGHBORHOOD",
+        neighborhood: movedNeighborhood,
+      }).confirmedNeighborhood,
+    ).toEqual(MEDICAL_CENTER);
+
+    const updatedLocState = appFlowReducer(afterUnblock, {
+      type: "UPDATE_CONFIRMED_NEIGHBORHOOD",
+      neighborhood: movedNeighborhood,
+    });
+    expect(updatedLocState.confirmedNeighborhood).toEqual(movedNeighborhood);
+    expect(updatedLocState.phase).toBe("discovery");
+
     // Cannot vouch before mutual acceptance
     expect(
       appFlowReducer(state, { type: "VOUCH_MEMBER", userId: "u-rohan" }).vouchedUserIds,

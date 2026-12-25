@@ -10,7 +10,7 @@ import {
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { Redirect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -98,6 +98,7 @@ function AccountSheetBody() {
   const [blockedHouseholds, setBlockedHouseholds] = useState<BlockedHouseholdSummary[]>([]);
   const [isLoadingBlocked, setIsLoadingBlocked] = useState(false);
   const [blockedError, setBlockedError] = useState<string | null>(null);
+  const blockedRequestGenRef = useRef(0);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -105,17 +106,24 @@ function AccountSheetBody() {
     if (!getSupabaseClient() || !authSession?.user?.id) {
       return;
     }
+    const gen = ++blockedRequestGenRef.current;
     setIsLoadingBlocked(true);
     setBlockedError(null);
     try {
       const rows = await fetchBlockedHouseholds();
-      setBlockedHouseholds(rows);
+      if (gen === blockedRequestGenRef.current) {
+        setBlockedHouseholds(rows);
+      }
     } catch (err) {
-      setBlockedError(
-        err instanceof Error ? err.message : "Unable to load blocked families right now.",
-      );
+      if (gen === blockedRequestGenRef.current) {
+        setBlockedError(
+          err instanceof Error ? err.message : "Unable to load blocked families right now.",
+        );
+      }
     } finally {
-      setIsLoadingBlocked(false);
+      if (gen === blockedRequestGenRef.current) {
+        setIsLoadingBlocked(false);
+      }
     }
   }, [authSession?.user?.id]);
 
@@ -198,6 +206,7 @@ function AccountSheetBody() {
     setErrorMessage(null);
     setBusyAction("unblock");
     setUnblockingId(household.householdId);
+    blockedRequestGenRef.current += 1;
     try {
       await unblockHousehold(household.householdId);
       setBlockedHouseholds((prev) =>
