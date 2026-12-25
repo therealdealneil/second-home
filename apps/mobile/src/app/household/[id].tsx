@@ -5,7 +5,9 @@ import {
   ICEBREAKER_MAX_LENGTH,
   LIFE_STAGE_LABELS,
   METERS_PER_MILE,
+  PROFESSION_FIELD_LABELS,
   REPORT_REASON_OPTIONS,
+  YEARS_IN_METRO_BADGE_LABELS,
   buildIcebreakerPresets,
   buildKnownFriendPresets,
   getVouchEligibility,
@@ -50,6 +52,7 @@ export default function HouseholdDrawerSheet() {
   const {
     state,
     isHydrated,
+    myProfile,
     liveHouseholds,
     connectedHouseholds,
     isLoadingDiscovery,
@@ -574,8 +577,9 @@ export default function HouseholdDrawerSheet() {
             connStatus === "accepted" && liveConn
               ? getVouchEligibility(liveConn.respondedAt, vouchClockMs)
               : null;
+          const viewerInterests = myProfile?.interests ?? state.personalization.interests;
           const sharedInterests = member.interests.filter((i) =>
-            state.personalization.interests.some((mine) => mine === i),
+            viewerInterests.some((mine) => mine === i),
           );
           const presets = buildIcebreakerPresets({
             firstName: member.firstName,
@@ -642,6 +646,39 @@ export default function HouseholdDrawerSheet() {
                   />
                 </Pressable>
               </View>
+
+              {member.yearsInMetro || member.professionField || member.almaMater ? (
+                <View style={styles.profileMetaRow}>
+                  {member.yearsInMetro ? (
+                    <View style={styles.profileMetaChip}>
+                      <Ionicons name="time-outline" size={11} color="#475569" />
+                      <Text style={styles.profileMetaChipText}>
+                        {YEARS_IN_METRO_BADGE_LABELS[member.yearsInMetro]}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {member.professionField ? (
+                    <View style={styles.profileMetaChip}>
+                      <Ionicons name="briefcase-outline" size={11} color="#475569" />
+                      <Text style={styles.profileMetaChipText}>
+                        {PROFESSION_FIELD_LABELS[member.professionField]}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {member.almaMater ? (
+                    <View style={styles.profileMetaChip}>
+                      <Ionicons name="school-outline" size={11} color="#475569" />
+                      <Text style={styles.profileMetaChipText} numberOfLines={1}>
+                        {member.almaMater}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {member.bio?.trim() ? (
+                <Text style={styles.memberBioText}>{member.bio.trim()}</Text>
+              ) : null}
 
               {member.interests.length > 0 ? (
                 <View style={styles.interestsRow}>
@@ -1620,5 +1657,32 @@ const styles = StyleSheet.create({
     color: "#0F172A",
     fontSize: 15,
     fontWeight: "600",
+  },
+  profileMetaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  profileMetaChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    maxWidth: "100%",
+  },
+  profileMetaChipText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  memberBioText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#334155",
   },
 });

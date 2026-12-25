@@ -11,6 +11,8 @@ import {
   PersonalizationDraftSchema,
   buildHouseholdInviteUrl,
   buildOriginDeepLinkUrl,
+  extractOAuthAvatarUrl,
+  extractOwnedAvatarStoragePath,
   isSafeAvatarUrl,
   isSyntheticPreviewHouseholdId,
   parseHouseholdIdParam,
@@ -257,5 +259,84 @@ describe("mobile safety & telemetry helpers", () => {
     expect(sanitized.intlMessage).toBe("reach us at [PHONE_REDACTED]");
     const nested = sanitized.nested as { a: { b: { c: unknown } } };
     expect(nested.a.b.c).toBe("[TRUNCATED]");
+  });
+
+  it("extracts validated OAuth avatar URLs from user_metadata", () => {
+    expect(
+      extractOAuthAvatarUrl({
+        avatar_url: "https://lh3.googleusercontent.com/a/photo.jpg",
+        picture: "https://other.example.com/pic.jpg",
+      }),
+    ).toBe("https://lh3.googleusercontent.com/a/photo.jpg");
+    expect(
+      extractOAuthAvatarUrl({
+        avatar_url: "http://insecure.example.com/photo.jpg",
+        picture: "https://lh3.googleusercontent.com/a/fallback.jpg",
+      }),
+    ).toBe("https://lh3.googleusercontent.com/a/fallback.jpg");
+    expect(
+      extractOAuthAvatarUrl({
+        avatar_url: `https://example.com/${"a".repeat(520)}.jpg`,
+      }),
+    ).toBeNull();
+    expect(extractOAuthAvatarUrl(null)).toBeNull();
+  });
+
+  it("extracts owned avatar storage paths and rejects traversal or foreign owners", () => {
+    const userId = "20000000-0000-4000-8000-000000000001";
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/storage/v1/object/public/avatars/${userId}/abc-123.jpg`,
+        userId,
+      ),
+    ).toBe(`${userId}/abc-123.jpg`);
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/storage/v1/object/public/avatars/other-user/abc-123.jpg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/storage/v1/object/public/avatars/${userId}/../other/a.jpg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/storage/v1/object/public/avatars/${userId}/sub/a.jpg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/storage/v1/object/public/avatars/${userId}/bad.svg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/storage/v1/object/public/other-bucket/${userId}/abc.jpg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://xyz.supabase.co/foo/storage/v1/object/public/avatars/${userId}/abc.jpg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `HTTPS://xyz.supabase.co/storage/v1/object/public/avatars/${userId}/abc.jpg`,
+        userId,
+      ),
+    ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://example.com?image=/storage/v1/object/public/avatars/${userId}/photo.jpg`,
+        userId,
+      ),
+    ).toBeNull();
   });
 });

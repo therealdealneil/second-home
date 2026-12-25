@@ -13,6 +13,22 @@ export const LIFE_STAGES = [
 export const ACCOUNT_STATUSES = ["quarantined", "active", "paused", "suspended"] as const;
 export const CONNECTION_STATUSES = ["pending", "accepted", "declined", "blocked"] as const;
 export const CONNECTION_RELATIONSHIP_TYPES = ["neighbor_intro", "known_friend"] as const;
+export const YEARS_IN_METRO = [
+  "under_1_year",
+  "1_to_3_years",
+  "3_to_10_years",
+  "10_plus_years",
+] as const;
+export const PROFESSION_FIELDS = [
+  "tech_engineering",
+  "healthcare",
+  "business_finance",
+  "education",
+  "student",
+  "homemaker_family",
+  "retired",
+  "other",
+] as const;
 export const COMMUNITY_PIN_CATEGORIES = [
   "grocery",
   "temple",
@@ -34,6 +50,8 @@ export const LifeStageSchema = z.enum(LIFE_STAGES);
 export const AccountStatusSchema = z.enum(ACCOUNT_STATUSES);
 export const ConnectionStatusSchema = z.enum(CONNECTION_STATUSES);
 export const ConnectionRelationshipTypeSchema = z.enum(CONNECTION_RELATIONSHIP_TYPES);
+export const YearsInMetroSchema = z.enum(YEARS_IN_METRO);
+export const ProfessionFieldSchema = z.enum(PROFESSION_FIELDS);
 export const CommunityPinCategorySchema = z.enum(COMMUNITY_PIN_CATEGORIES);
 export const CommunityPinStatusSchema = z.enum(COMMUNITY_PIN_STATUSES);
 export const CommunityPinReportReasonSchema = z.enum(COMMUNITY_PIN_REPORT_REASONS);
@@ -43,6 +61,8 @@ export type LifeStage = z.infer<typeof LifeStageSchema>;
 export type AccountStatus = z.infer<typeof AccountStatusSchema>;
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
 export type ConnectionRelationshipType = z.infer<typeof ConnectionRelationshipTypeSchema>;
+export type YearsInMetro = z.infer<typeof YearsInMetroSchema>;
+export type ProfessionField = z.infer<typeof ProfessionFieldSchema>;
 export type CommunityPinCategory = z.infer<typeof CommunityPinCategorySchema>;
 export type CommunityPinStatus = z.infer<typeof CommunityPinStatusSchema>;
 export type CommunityPinReportReason = z.infer<typeof CommunityPinReportReasonSchema>;
@@ -53,6 +73,13 @@ export const MIN_HOUSEHOLDS_PER_HEX = 2;
 export const MAX_CURRENT_RADIUS_METERS = 40_233; // 25 mi
 export const MAX_HOMETOWN_RADIUS_METERS = 80_467; // 50 mi
 export const ICEBREAKER_MAX_LENGTH = 140;
+export const BIO_MAX_LENGTH = 160;
+export const ALMA_MATER_MAX_LENGTH = 60;
+export const FIRST_NAME_MAX_LENGTH = 60;
+export const DISPLAY_LABEL_MAX_LENGTH = 80;
+export const MAX_USER_INTERESTS = 5;
+export const AVATAR_URL_MAX_LENGTH = 512;
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
 export const EntityIdSchema = z
   .string()

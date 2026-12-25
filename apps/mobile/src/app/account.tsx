@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { clearStoredAppleAttestKey } from "@/lib/attestation";
 import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
@@ -51,6 +52,7 @@ export default function AccountSheet() {
     authSession,
     accountStatus,
     myHousehold,
+    myProfile,
     setWhatsappAlertsOptIn,
     signOut,
     deleteAccount,
@@ -69,6 +71,8 @@ export default function AccountSheet() {
 
   const isBusy = busyAction !== null;
   const isPhoneVerified = Boolean(authSession.user.phone_confirmed_at);
+  const canEditProfile =
+    (accountStatus === "active" || accountStatus === "paused") && Boolean(myProfile);
   const privacyUrl =
     process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim() || "https://getsecondhome.com/privacy";
   const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
@@ -154,6 +158,51 @@ export default function AccountSheet() {
             <Ionicons name="close" size={20} color="#475569" />
           </Pressable>
         </View>
+
+        {myProfile ? (
+          <Pressable
+            accessibilityRole={canEditProfile ? "button" : undefined}
+            accessibilityLabel={canEditProfile ? "Edit profile and photo" : undefined}
+            disabled={!canEditProfile || isBusy}
+            style={({ pressed }) => [
+              styles.profileHeaderCard,
+              pressed && canEditProfile && !isBusy && styles.profileHeaderCardPressed,
+              isBusy && styles.buttonDisabled,
+            ]}
+            onPress={() => {
+              if (!canEditProfile) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push("/edit-profile");
+            }}
+          >
+            <View style={styles.avatarWrap}>
+              <MemberAvatar
+                firstName={myProfile.firstName}
+                avatarUrl={myProfile.avatarUrl}
+                size={48}
+                backgroundColor="#0F766E"
+                textStyle={styles.profileAvatarInitial}
+              />
+              {canEditProfile ? (
+                <View style={styles.avatarEditBadge}>
+                  <Ionicons name="camera" size={10} color="#FFFFFF" />
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.profileHeaderText}>
+              <Text style={styles.profileHeaderName}>{myProfile.firstName}</Text>
+              <Text style={styles.profileHeaderBio} numberOfLines={2}>
+                {myProfile.bio?.trim() || "Add a photo & short bio so neighbors recognize you"}
+              </Text>
+            </View>
+            {canEditProfile ? (
+              <View style={styles.profileEditAffordance}>
+                <Text style={styles.profileEditAffordanceText}>Edit</Text>
+                <Ionicons name="chevron-forward" size={16} color="#0F766E" />
+              </View>
+            ) : null}
+          </Pressable>
+        ) : null}
 
         <View style={styles.card}>
           <View style={styles.row}>
@@ -491,6 +540,65 @@ const styles = StyleSheet.create({
   },
   quickActionsCol: {
     gap: 8,
+  },
+  profileHeaderCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  profileHeaderCardPressed: {
+    backgroundColor: "#F1F5F9",
+  },
+  avatarWrap: {
+    position: "relative",
+  },
+  avatarEditBadge: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#0F766E",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileAvatarInitial: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  profileHeaderText: {
+    flex: 1,
+    gap: 2,
+  },
+  profileHeaderName: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  profileHeaderBio: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: "#475569",
+  },
+  profileEditAffordance: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingLeft: 4,
+  },
+  profileEditAffordanceText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0F766E",
   },
   inviteBtn: {
     flexDirection: "row",

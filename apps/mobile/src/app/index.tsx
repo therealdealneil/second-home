@@ -7,6 +7,8 @@ import {
   PRIVACY_RING_DISPLAY_RADIUS_MILES,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
+  extractOAuthAvatarUrl,
+  extractSafeOAuthFirstName,
   filterHouseholdsByConnectionView,
   isSyntheticPreviewHouseholdId,
   parseOriginDeepLinkParam,
@@ -61,7 +63,10 @@ export default function MapHomeScreen() {
   const {
     state,
     isHydrated,
+    authSession,
+    accountStatus,
     myHousehold,
+    myProfile,
     liveHouseholds,
     circleMapHouseholds,
     acceptedHouseholdIds,
@@ -415,8 +420,19 @@ export default function MapHomeScreen() {
     [dispatch, moveCamera, state.confirmedNeighborhood],
   );
 
+  const oauthAvatarUrl = extractOAuthAvatarUrl(
+    authSession?.user?.user_metadata as Record<string, unknown> | undefined,
+  );
+  const authFirstName = extractSafeOAuthFirstName(
+    authSession?.user?.user_metadata as Record<string, unknown> | undefined,
+  );
+
   const handleCompletePersonalization = useCallback(
-    async (draft?: PersonalizationDraft, whatsappAlertsOptIn?: boolean) => {
+    async (
+      draft?: PersonalizationDraft,
+      whatsappAlertsOptIn?: boolean,
+      avatarUrl?: string | null,
+    ) => {
       if (isSubmittingPersonalizationRef.current) {
         return;
       }
@@ -427,6 +443,7 @@ export default function MapHomeScreen() {
         const result = await completePersonalization(draft, {
           gps: location.rawGpsFix,
           whatsappAlertsOptIn,
+          avatarUrl,
         });
         if (result.createdInviteCode) {
           setJustCreatedInviteCode(result.createdInviteCode);
@@ -732,10 +749,12 @@ export default function MapHomeScreen() {
               initialDraft={state.personalization}
               pendingInviteCode={state.pendingInviteCode}
               inviteCode={myHousehold?.inviteCode ?? null}
+              firstName={authFirstName}
+              oauthAvatarUrl={oauthAvatarUrl}
               isSubmitting={isSubmittingPersonalization}
               submitError={personalizeError}
-              onComplete={(draft, whatsappAlertsOptIn) =>
-                void handleCompletePersonalization(draft, whatsappAlertsOptIn)
+              onComplete={(draft, whatsappAlertsOptIn, avatarUrl) =>
+                void handleCompletePersonalization(draft, whatsappAlertsOptIn, avatarUrl)
               }
             />
           ) : null}
@@ -783,6 +802,14 @@ export default function MapHomeScreen() {
                 <HouseholdCreatedCard
                   inviteCode={activeCreatedInviteCode}
                   onDone={() => setJustCreatedInviteCode(null)}
+                  onAddPhotoAndBio={
+                    (accountStatus === "active" || accountStatus === "paused") && Boolean(myProfile)
+                      ? () => {
+                          setJustCreatedInviteCode(null);
+                          router.push("/edit-profile");
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <DiscoveryBottomTray

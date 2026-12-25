@@ -1,11 +1,23 @@
 import { z } from "zod";
 import {
+  ALMA_MATER_MAX_LENGTH,
+  AVATAR_URL_MAX_LENGTH,
+  AgeBracketSchema,
+  BIO_MAX_LENGTH,
+  DISPLAY_LABEL_MAX_LENGTH,
+  FIRST_NAME_MAX_LENGTH,
   ICEBREAKER_MAX_LENGTH,
+  LifeStageSchema,
   MAX_CURRENT_RADIUS_METERS,
+  MAX_USER_INTERESTS,
+  ProfessionFieldSchema,
+  YearsInMetroSchema,
   type AgeBracket,
   type ConnectionRelationshipType,
   type ConnectionStatus,
   type LifeStage,
+  type ProfessionField,
+  type YearsInMetro,
 } from "./enums";
 import type { GujaratLocation } from "./locations";
 import {
@@ -37,6 +49,31 @@ export const LIFE_STAGE_LABELS: Record<LifeStage, string> = {
   family_young_kids: "Young Kids",
   family_teens: "Teens",
   empty_nester_senior: "Seniors",
+};
+
+export const YEARS_IN_METRO_LABELS: Record<YearsInMetro, string> = {
+  under_1_year: "< 1 yr",
+  "1_to_3_years": "1–3 yrs",
+  "3_to_10_years": "3–10 yrs",
+  "10_plus_years": "10+ yrs",
+};
+
+export const YEARS_IN_METRO_BADGE_LABELS: Record<YearsInMetro, string> = {
+  under_1_year: "< 1 yr in SA",
+  "1_to_3_years": "1–3 yrs in SA",
+  "3_to_10_years": "3–10 yrs in SA",
+  "10_plus_years": "10+ yrs in SA",
+};
+
+export const PROFESSION_FIELD_LABELS: Record<ProfessionField, string> = {
+  tech_engineering: "Tech / Engineering",
+  healthcare: "Healthcare",
+  business_finance: "Business / Finance",
+  education: "Education",
+  student: "Student",
+  homemaker_family: "Homemaker / Family",
+  retired: "Retired",
+  other: "Other",
 };
 
 export const CONNECTION_RELATIONSHIP_LABELS: Record<ConnectionRelationshipType, string> = {
@@ -75,6 +112,148 @@ export function hasBlockedPhoneNumber(text: string): boolean {
     "$1 ",
   );
   return /[0-9]{10,}/.test(withoutIsoDates.replace(/[+(). \t\r\n\u00A0-]/g, ""));
+}
+
+const NO_LINKS_MESSAGE = "Links (http, wa.me, t.me) are not allowed in profile fields.";
+const NO_PHONE_MESSAGE = "Phone numbers are not allowed in profile fields.";
+
+export const ProfileFirstNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter your first name.")
+  .max(FIRST_NAME_MAX_LENGTH, `Keep your first name under ${FIRST_NAME_MAX_LENGTH} characters.`)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), { message: NO_LINKS_MESSAGE })
+  .refine((text) => !hasBlockedPhoneNumber(text), { message: NO_PHONE_MESSAGE });
+
+export const HouseholdDisplayLabelSchema = z
+  .string()
+  .trim()
+  .max(
+    DISPLAY_LABEL_MAX_LENGTH,
+    `Keep household name under ${DISPLAY_LABEL_MAX_LENGTH} characters.`,
+  )
+  .refine((text) => text.length === 0 || !ICEBREAKER_URL_REGEX.test(text), {
+    message: NO_LINKS_MESSAGE,
+  })
+  .refine((text) => text.length === 0 || !hasBlockedPhoneNumber(text), {
+    message: NO_PHONE_MESSAGE,
+  })
+  .transform((text) => (text.length === 0 ? null : text));
+
+export const ProfileBioSchema = z
+  .string()
+  .trim()
+  .max(BIO_MAX_LENGTH, `Keep your bio under ${BIO_MAX_LENGTH} characters.`)
+  .refine((text) => text.length === 0 || !ICEBREAKER_URL_REGEX.test(text), {
+    message: NO_LINKS_MESSAGE,
+  })
+  .refine((text) => text.length === 0 || !hasBlockedPhoneNumber(text), {
+    message: NO_PHONE_MESSAGE,
+  })
+  .transform((text) => (text.length === 0 ? null : text));
+
+export const ProfileAlmaMaterSchema = z
+  .string()
+  .trim()
+  .max(ALMA_MATER_MAX_LENGTH, `Keep school / college under ${ALMA_MATER_MAX_LENGTH} characters.`)
+  .refine((text) => text.length === 0 || !ICEBREAKER_URL_REGEX.test(text), {
+    message: NO_LINKS_MESSAGE,
+  })
+  .refine((text) => text.length === 0 || !hasBlockedPhoneNumber(text), {
+    message: NO_PHONE_MESSAGE,
+  })
+  .transform((text) => (text.length === 0 ? null : text));
+
+const ProfileInterestItemSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), { message: NO_LINKS_MESSAGE })
+  .refine((text) => !hasBlockedPhoneNumber(text), { message: NO_PHONE_MESSAGE });
+
+const StrictHttpsUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => value.startsWith("https://"), {
+    message: "Avatar URL must use https://",
+  });
+
+/**
+ * Extracts a validated, link/phone-free OAuth first name from user_metadata,
+ * falling back to "Neighbor" when missing or invalid.
+ */
+export function extractSafeOAuthFirstName(
+  userMetadata: Record<string, unknown> | null | undefined,
+): string {
+  const raw =
+    (typeof userMetadata?.first_name === "string" && userMetadata.first_name.trim()) ||
+    (typeof userMetadata?.full_name === "string" &&
+      userMetadata.full_name.trim().split(/\s+/)[0]) ||
+    (typeof userMetadata?.name === "string" && userMetadata.name.trim().split(/\s+/)[0]) ||
+    "";
+  const candidate = raw.slice(0, FIRST_NAME_MAX_LENGTH);
+  const parsed = ProfileFirstNameSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : "Neighbor";
+}
+
+const ProfileAvatarUrlSchema = z
+  .string()
+  .trim()
+  .max(AVATAR_URL_MAX_LENGTH, "Avatar URL is too long.")
+  .refine((url) => url.length === 0 || StrictHttpsUrlSchema.safeParse(url).success, {
+    message: "Avatar URL must use https://",
+  })
+  .transform((url) => (url.length === 0 ? null : url));
+
+export const ProfileUpdateInputSchema = z.object({
+  firstName: ProfileFirstNameSchema,
+  avatarUrl: ProfileAvatarUrlSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  ageBracket: AgeBracketSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  interests: z
+    .array(ProfileInterestItemSchema)
+    .default([])
+    .transform((items) => Array.from(new Set(items)))
+    .refine((items) => items.length <= MAX_USER_INTERESTS, {
+      message: `Select up to ${MAX_USER_INTERESTS} interests.`,
+    }),
+  bio: ProfileBioSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  yearsInMetro: YearsInMetroSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  professionField: ProfessionFieldSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  almaMater: ProfileAlmaMaterSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  updateHousehold: z.boolean().default(false),
+  displayLabel: HouseholdDisplayLabelSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  lifeStage: LifeStageSchema.nullable()
+    .optional()
+    .transform((v) => v ?? null),
+});
+export type ProfileUpdateInput = z.infer<typeof ProfileUpdateInputSchema>;
+
+export function validateProfileUpdate(
+  raw: unknown,
+): { ok: true; data: ProfileUpdateInput } | { ok: false; error: string } {
+  const parsed = ProfileUpdateInputSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Please review your profile details.",
+    };
+  }
+  return { ok: true, data: parsed.data };
 }
 
 export const IcebreakerSchema = z

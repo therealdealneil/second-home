@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  AVATAR_URL_MAX_LENGTH,
   AgeBracketSchema,
   ConnectionRecordSchema,
   EntityIdSchema,
@@ -247,6 +248,7 @@ export function isSyntheticPreviewHouseholdId(id: string): boolean {
 const SafeAvatarUrlSchema = z
   .string()
   .trim()
+  .max(AVATAR_URL_MAX_LENGTH)
   .url()
   .refine((url) => url.startsWith("https://"), {
     message: "Avatar URL must use https://",
@@ -260,6 +262,77 @@ export function isSafeAvatarUrl(url: string | null | undefined): boolean {
     return false;
   }
   return SafeAvatarUrlSchema.safeParse(url).success;
+}
+
+/**
+ * Extracts a validated HTTPS avatar URL (<= 512 chars) from OAuth user_metadata
+ * (`avatar_url` or `picture` from Google Sign-In).
+ */
+export function extractOAuthAvatarUrl(
+  userMetadata: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!userMetadata) {
+    return null;
+  }
+  for (const key of ["avatar_url", "picture"] as const) {
+    const raw = userMetadata[key];
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (trimmed.length > 0 && trimmed.length <= 512 && isSafeAvatarUrl(trimmed)) {
+        return trimmed;
+      }
+    }
+  }
+  return null;
+}
+
+const AVATAR_PUBLIC_PATH_PREFIX = "/storage/v1/object/public/avatars/";
+const SAFE_AVATAR_FILENAME_REGEX = /^[a-zA-Z0-9_-]{1,128}\.(?:jpg|jpeg|png|webp)$/i;
+
+/**
+ * Returns the relative Storage object path (`<userId>/<filename>`) when `avatarUrl`
+ * points to an object owned by `userId` in the `avatars` bucket; otherwise returns null.
+ */
+export function extractOwnedAvatarStoragePath(
+  avatarUrl: string | null | undefined,
+  userId: string,
+): string | null {
+  if (!avatarUrl || !userId || !isSafeAvatarUrl(avatarUrl)) {
+    return null;
+  }
+  const trimmed = avatarUrl.trim();
+  if (!trimmed.startsWith("https://")) {
+    return null;
+  }
+  try {
+    const withoutScheme = trimmed.slice("https://".length);
+    const authorityEnd = withoutScheme.search(/[/?#]/);
+    if (authorityEnd === -1 || withoutScheme[authorityEnd] !== "/") {
+      return null;
+    }
+    const afterHost = withoutScheme.slice(authorityEnd);
+    const cutIdx = afterHost.search(/[?#]/);
+    const rawPathname = cutIdx === -1 ? afterHost : afterHost.slice(0, cutIdx);
+    const decodedPathname = decodeURIComponent(rawPathname);
+    if (!decodedPathname.startsWith(AVATAR_PUBLIC_PATH_PREFIX)) {
+      return null;
+    }
+    const relative = decodedPathname.slice(AVATAR_PUBLIC_PATH_PREFIX.length);
+    const segments = relative.split("/");
+    if (segments.length !== 2) {
+      return null;
+    }
+    const [ownerSegment, fileSegment] = segments;
+    if (!ownerSegment || ownerSegment !== userId || !fileSegment) {
+      return null;
+    }
+    if (!SAFE_AVATAR_FILENAME_REGEX.test(fileSegment)) {
+      return null;
+    }
+    return `${ownerSegment}/${fileSegment}`;
+  } catch {
+    return null;
+  }
 }
 
 const TELEMETRY_PHONE_PATTERN =

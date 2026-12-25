@@ -5,14 +5,18 @@ import {
   buildKnownFriendPresets,
   buildWhatsappHandoffUrl,
   evaluateDiscoveryMatches,
+  extractSafeOAuthFirstName,
   filterHouseholdsByConnectionView,
   getHouseholdConnectionBadge,
   indexConnectionsByCounterpartUserId,
+  PROFESSION_FIELD_LABELS,
+  YEARS_IN_METRO_LABELS,
   validateIcebreaker,
   validateKnownFriendNote,
+  validateProfileUpdate,
   validateWaitlistSubmission,
 } from "./discovery";
-import { ICEBREAKER_MAX_LENGTH } from "./enums";
+import { ALMA_MATER_MAX_LENGTH, BIO_MAX_LENGTH, ICEBREAKER_MAX_LENGTH } from "./enums";
 import { getGujaratLocationById } from "./locations";
 import { DEFAULT_DISCOVERY_FILTERS } from "./navigation";
 import { MAX_MATCH_RESULTS, type PublicHouseholdPin } from "./spatial";
@@ -628,5 +632,95 @@ describe("known_friend notes, presets, indexing, badges, and 3-way map view", ()
         acceptedHouseholdIds,
       }).map((h) => h.householdId),
     ).toEqual(["hh-2"]);
+  });
+});
+
+describe("profile enrichment validation", () => {
+  it("accepts clean profile and household updates and coerces blanks to null", () => {
+    const result = validateProfileUpdate({
+      firstName: "  Neil  ",
+      avatarUrl: "   ",
+      ageBracket: "30s",
+      interests: ["Cricket", "Food & Chai", "Cricket"],
+      bio: "  From Ahmedabad, moved to SA in 2019-2020. Love chai & trail walks!  ",
+      yearsInMetro: "3_to_10_years",
+      professionField: "tech_engineering",
+      almaMater: "  Nirma University  ",
+      updateHousehold: true,
+      displayLabel: "  Gandhi Family  ",
+      lifeStage: "family_young_kids",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.firstName).toBe("Neil");
+      expect(result.data.avatarUrl).toBeNull();
+      expect(result.data.interests).toEqual(["Cricket", "Food & Chai"]);
+      expect(result.data.almaMater).toBe("Nirma University");
+      expect(result.data.displayLabel).toBe("Gandhi Family");
+      expect(YEARS_IN_METRO_LABELS[result.data.yearsInMetro!]).toBe("3–10 yrs");
+      expect(PROFESSION_FIELD_LABELS[result.data.professionField!]).toBe("Tech / Engineering");
+    }
+  });
+
+  it("rejects URLs, phone numbers, non-HTTPS avatars, and oversized fields", () => {
+    expect(validateProfileUpdate({ firstName: "Neil", bio: "DM wa.me/12105550199" }).ok).toBe(
+      false,
+    );
+    expect(validateProfileUpdate({ firstName: "Neil", bio: "Visit https://example.com" }).ok).toBe(
+      false,
+    );
+    expect(validateProfileUpdate({ firstName: "Neil", bio: "Call +1 (210) 555-0199" }).ok).toBe(
+      false,
+    );
+    expect(validateProfileUpdate({ firstName: "Neil", almaMater: "t.me/spam" }).ok).toBe(false);
+    expect(validateProfileUpdate({ firstName: "210-555-0199" }).ok).toBe(false);
+    expect(
+      validateProfileUpdate({
+        firstName: "Neil",
+        updateHousehold: true,
+        displayLabel: "Patel https://spam.test",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateProfileUpdate({ firstName: "Neil", avatarUrl: "http://cdn.example.com/a.jpg" }).ok,
+    ).toBe(false);
+    expect(
+      validateProfileUpdate({ firstName: "Neil", avatarUrl: "HTTPS://cdn.example.com/a.jpg" }).ok,
+    ).toBe(false);
+    expect(
+      validateProfileUpdate({ firstName: "Neil", bio: "a".repeat(BIO_MAX_LENGTH + 1) }).ok,
+    ).toBe(false);
+    expect(
+      validateProfileUpdate({ firstName: "Neil", almaMater: "a".repeat(ALMA_MATER_MAX_LENGTH + 1) })
+        .ok,
+    ).toBe(false);
+    expect(
+      validateProfileUpdate({
+        firstName: "Neil",
+        interests: ["a", "b", "c", "d", "e", "f"],
+      }).ok,
+    ).toBe(false);
+
+    const deduped = validateProfileUpdate({
+      firstName: "Neil",
+      interests: ["Cricket", "Music", "Cooking", "Reading", "Travel", "Cricket"],
+    });
+    expect(deduped.ok).toBe(true);
+    if (deduped.ok) {
+      expect(deduped.data.interests).toEqual(["Cricket", "Music", "Cooking", "Reading", "Travel"]);
+    }
+  });
+
+  it("extracts safe OAuth first names and falls back to Neighbor for links, phones, or blanks", () => {
+    expect(extractSafeOAuthFirstName({ first_name: "  Priya  " })).toBe("Priya");
+    expect(extractSafeOAuthFirstName({ full_name: "Rohan Patel" })).toBe("Rohan");
+    expect(extractSafeOAuthFirstName({ name: "Meera Shah" })).toBe("Meera");
+    expect(extractSafeOAuthFirstName({ first_name: "wa.me/12105550199" })).toBe("Neighbor");
+    expect(extractSafeOAuthFirstName({ full_name: "210-555-0199 Patel" })).toBe("Neighbor");
+    expect(extractSafeOAuthFirstName({ name: "https://spam.test" })).toBe("Neighbor");
+    expect(extractSafeOAuthFirstName({ first_name: "A".repeat(80) })).toBe("A".repeat(60));
+    expect(extractSafeOAuthFirstName(null)).toBe("Neighbor");
+    expect(extractSafeOAuthFirstName({})).toBe("Neighbor");
   });
 });

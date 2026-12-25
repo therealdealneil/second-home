@@ -3572,6 +3572,74 @@ describe("delete-account handler", () => {
     );
     expect(res.status).toBe(500);
   });
+
+  it("cleans up user avatar storage before deleting the auth user", async () => {
+    const callOrder: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      cleanupUserStorage: async (id) => {
+        callOrder.push(`cleanup:${id}`);
+      },
+      deleteAuthUser: async (id) => {
+        callOrder.push(`delete:${id}`);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+    expect(callOrder).toEqual(["cleanup:user-1", "delete:user-1"]);
+  });
+
+  it("proceeds with account deletion when avatar storage cleanup throws", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      cleanupUserStorage: async () => {
+        throw new Error("storage 503");
+      },
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
+
+  it("proceeds with account deletion when avatar storage cleanup stalls", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      storageCleanupTimeoutMs: 25,
+      cleanupUserStorage: () => new Promise(() => {}),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
 });
 
 describe("notify-connection-event handler", () => {
@@ -4769,5 +4837,98 @@ describe("send-connection-request known_friend flow", () => {
     });
     expect(defaultEmptyRes.status).toBe(400);
     expect(fixture.connections).toHaveLength(0);
+  });
+});
+
+describe("onboarding profile field anti-abuse validation", () => {
+  it("rejects URLs and phone numbers in create-household and join-household payloads", async () => {
+    const redis = createInMemoryRedis();
+    const userId = "11111111-1111-4111-8111-111111111111";
+    const { db } = createInMemoryDb({ "jwt-u": { id: userId, phone: "+12105550101" } });
+
+    const createHandler = createCreateHouseholdHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      latLngToH3Res7: () => "874880102ffffff",
+    });
+    const joinHandler = createJoinHouseholdHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+    });
+
+    const baseAttestation = {
+      platform: "android",
+      nonce: "onboard_nonce_1234567890",
+      token: "t",
+      payloadHash: "a".repeat(64),
+    };
+    const baseGps = { lat: 29.5124, lng: -98.5742, accuracyMeters: 10, mocked: false };
+
+    const createBadPayloads = [
+      {
+        attestation: baseAttestation,
+        gps: baseGps,
+        hometownLocationId: "vadodara-alkapuri",
+        firstName: "https://spam.example",
+      },
+      {
+        attestation: baseAttestation,
+        gps: baseGps,
+        hometownLocationId: "vadodara-alkapuri",
+        firstName: "Aarav",
+        displayLabel: "Patel +1 (210) 555-0199",
+      },
+      {
+        attestation: baseAttestation,
+        gps: baseGps,
+        hometownLocationId: "vadodara-alkapuri",
+        firstName: "Aarav",
+        interests: ["wa.me/12105550199"],
+      },
+    ];
+
+    for (const payload of createBadPayloads) {
+      const res = await createHandler(
+        new Request("https://edge.local/create-household", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-u", "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_request" });
+    }
+
+    const joinBadPayloads = [
+      {
+        attestation: baseAttestation,
+        gps: baseGps,
+        inviteCode: "abc123def456",
+        hometownLocationId: "surat-vesu",
+        firstName: "210-555-0199",
+      },
+      {
+        attestation: baseAttestation,
+        gps: baseGps,
+        inviteCode: "abc123def456",
+        hometownLocationId: "surat-vesu",
+        firstName: "Diya",
+        interests: ["https://evil.example"],
+      },
+    ];
+
+    for (const payload of joinBadPayloads) {
+      const res = await joinHandler(
+        new Request("https://edge.local/join-household", {
+          method: "POST",
+          headers: { Authorization: "Bearer jwt-u", "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "invalid_request" });
+    }
   });
 });

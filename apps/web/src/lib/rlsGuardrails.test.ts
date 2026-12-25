@@ -15,6 +15,39 @@ function readAllMigrations(): Array<{ name: string; sql: string }> {
   }));
 }
 
+function extractNamedConstraintCheck(sql: string, constraintName: string): string | null {
+  const headerPattern = new RegExp(`add\\s+constraint\\s+${constraintName}\\s+check\\s*\\(`, "i");
+  const match = headerPattern.exec(sql);
+  if (!match) {
+    return null;
+  }
+  const startIdx = match.index + match[0].length;
+  let depth = 1;
+  let inSingleQuote = false;
+  for (let i = startIdx; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (inSingleQuote) {
+      if (ch === "'" && sql[i + 1] === "'") {
+        i += 1;
+      } else if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return sql.slice(startIdx, i);
+      }
+    }
+  }
+  return null;
+}
+
 describe("Supabase migration RLS and privacy guardrails", () => {
   const migrations = readAllMigrations();
   const combinedSql = migrations.map((m) => m.sql).join("\n");
@@ -141,6 +174,7 @@ describe("Supabase migration RLS and privacy guardrails", () => {
       "list_my_connected_households",
       "withdraw_connection_request",
       "get_whatsapp_handoff_link",
+      "update_my_profile",
     ] as const) {
       expect(
         auditedFnNames.has(fnName),
@@ -151,6 +185,51 @@ describe("Supabase migration RLS and privacy guardrails", () => {
         "i",
       );
       expect(combinedSql, `${fnName} must revoke execute from public, anon`).toMatch(revokePattern);
+    }
+  });
+
+  it("disallows SVG in the avatars bucket and enforces owner-scoped storage.objects policies", () => {
+    const bucketInsert = combinedSql.match(
+      /insert\s+into\s+storage\.buckets[\s\S]*?'avatars'[\s\S]*?;/i,
+    );
+    expect(bucketInsert, "Expected avatars storage bucket provisioning SQL").not.toBeNull();
+    expect(bucketInsert![0].toLowerCase()).not.toContain("image/svg+xml");
+    expect(bucketInsert![0].toLowerCase()).not.toContain("text/html");
+
+    const avatarPolicies = [
+      ...combinedSql.matchAll(
+        /create\s+policy\s+"Avatars[^"]*"\s+on\s+storage\.objects[\s\S]*?;/gi,
+      ),
+    ];
+    expect(avatarPolicies.length).toBeGreaterThanOrEqual(4);
+    for (const match of avatarPolicies) {
+      expect(match[0]).toMatch(/bucket_id\s*=\s*'avatars'/i);
+      expect(match[0]).toMatch(
+        /\(storage\.foldername\(name\)\)\[1\]\s*=\s*\(select\s+auth\.uid\(\)\)::text/i,
+      );
+    }
+
+    expect(combinedSql).toMatch(
+      /revoke\s+update\s*\(\s*first_name\s*,\s*avatar_url\s*,\s*age_bracket\s*,\s*interests\s*\)\s+on\s+public\.users\s+from\s+authenticated\s*;/i,
+    );
+    expect(combinedSql).toMatch(
+      /drop\s+policy\s+if\s+exists\s+"Active users are viewable by authenticated users"\s+on\s+public\.users\s*;/i,
+    );
+    expect(combinedSql).toMatch(
+      /create\s+policy\s+"Users can view own profile"\s+on\s+public\.users\s+for\s+select\s+to\s+authenticated\s+using\s*\(\s*\(\s*select\s+auth\.uid\(\)\s*\)\s*=\s*id\s*\)\s*;/i,
+    );
+
+    for (const constraintName of [
+      "users_bio_no_phone",
+      "users_alma_mater_no_phone",
+      "users_first_name_no_phone",
+      "households_display_label_no_phone",
+    ] as const) {
+      const checkExpr = extractNamedConstraintCheck(combinedSql, constraintName);
+      expect(checkExpr, `${constraintName} constraint must exist`).not.toBeNull();
+      expect(checkExpr, `${constraintName} must use hardened regexp_replace phone filter`).toMatch(
+        /regexp_replace[\s\S]*?!~\s*'\[0-9\]\{10,\}'/i,
+      );
     }
   });
 

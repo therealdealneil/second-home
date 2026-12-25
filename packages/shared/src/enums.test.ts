@@ -23,6 +23,15 @@ import {
   MAX_CURRENT_RADIUS_METERS,
   MAX_HOMETOWN_RADIUS_METERS,
   MIN_HOUSEHOLDS_PER_HEX,
+  PROFESSION_FIELDS,
+  ProfessionFieldSchema,
+  YEARS_IN_METRO,
+  YearsInMetroSchema,
+  BIO_MAX_LENGTH,
+  ALMA_MATER_MAX_LENGTH,
+  FIRST_NAME_MAX_LENGTH,
+  DISPLAY_LABEL_MAX_LENGTH,
+  MAX_USER_INTERESTS,
   OtpCodeSchema,
   isPermittedAccountStatus,
   normalizePhoneE164,
@@ -151,5 +160,39 @@ describe("phone & OTP validation", () => {
     ).toBe(true);
     expect(DeleteAccountResponseSchema.safeParse({ deleted: false }).success).toBe(false);
     expect(DeleteAccountResponseSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("validates profile enrichment enums and constants", () => {
+    expect(YEARS_IN_METRO).toEqual([
+      "under_1_year",
+      "1_to_3_years",
+      "3_to_10_years",
+      "10_plus_years",
+    ]);
+    for (const value of YEARS_IN_METRO) {
+      expect(YearsInMetroSchema.safeParse(value).success).toBe(true);
+    }
+    expect(YearsInMetroSchema.safeParse("5_years").success).toBe(false);
+
+    expect(PROFESSION_FIELDS).toEqual([
+      "tech_engineering",
+      "healthcare",
+      "business_finance",
+      "education",
+      "student",
+      "homemaker_family",
+      "retired",
+      "other",
+    ]);
+    for (const value of PROFESSION_FIELDS) {
+      expect(ProfessionFieldSchema.safeParse(value).success).toBe(true);
+    }
+    expect(ProfessionFieldSchema.safeParse("finance").success).toBe(false);
+
+    expect(BIO_MAX_LENGTH).toBe(160);
+    expect(ALMA_MATER_MAX_LENGTH).toBe(60);
+    expect(FIRST_NAME_MAX_LENGTH).toBe(60);
+    expect(DISPLAY_LABEL_MAX_LENGTH).toBe(80);
+    expect(MAX_USER_INTERESTS).toBe(5);
   });
 });
