@@ -41,11 +41,6 @@ export async function pickAndPrepareAvatar(
     if (!permission.granted) {
       throw new Error("Camera permission is required to take a profile photo.");
     }
-  } else {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      throw new Error("Photo library permission is required to choose a profile photo.");
-    }
   }
 
   const pickerOptions: ImagePicker.ImagePickerOptions = {

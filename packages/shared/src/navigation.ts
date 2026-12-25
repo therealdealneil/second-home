@@ -306,11 +306,11 @@ export function extractOwnedAvatarStoragePath(
   }
   try {
     const withoutScheme = trimmed.slice("https://".length);
-    const firstSlash = withoutScheme.indexOf("/");
-    if (firstSlash === -1) {
+    const authorityEnd = withoutScheme.search(/[/?#]/);
+    if (authorityEnd === -1 || withoutScheme[authorityEnd] !== "/") {
       return null;
     }
-    const afterHost = withoutScheme.slice(firstSlash);
+    const afterHost = withoutScheme.slice(authorityEnd);
     const cutIdx = afterHost.search(/[?#]/);
     const rawPathname = cutIdx === -1 ? afterHost : afterHost.slice(0, cutIdx);
     const decodedPathname = decodeURIComponent(rawPathname);

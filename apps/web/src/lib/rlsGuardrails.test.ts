@@ -15,6 +15,39 @@ function readAllMigrations(): Array<{ name: string; sql: string }> {
   }));
 }
 
+function extractNamedConstraintCheck(sql: string, constraintName: string): string | null {
+  const headerPattern = new RegExp(`add\\s+constraint\\s+${constraintName}\\s+check\\s*\\(`, "i");
+  const match = headerPattern.exec(sql);
+  if (!match) {
+    return null;
+  }
+  const startIdx = match.index + match[0].length;
+  let depth = 1;
+  let inSingleQuote = false;
+  for (let i = startIdx; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (inSingleQuote) {
+      if (ch === "'" && sql[i + 1] === "'") {
+        i += 1;
+      } else if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return sql.slice(startIdx, i);
+      }
+    }
+  }
+  return null;
+}
+
 describe("Supabase migration RLS and privacy guardrails", () => {
   const migrations = readAllMigrations();
   const combinedSql = migrations.map((m) => m.sql).join("\n");
@@ -192,14 +225,11 @@ describe("Supabase migration RLS and privacy guardrails", () => {
       "users_first_name_no_phone",
       "households_display_label_no_phone",
     ] as const) {
-      const pattern = new RegExp(
-        `add\\s+constraint\\s+${constraintName}\\s+check\\s*\\([\\s\\S]*?regexp_replace[\\s\\S]*?!~\\s*'\\[0-9\\]\\{10,\\}'`,
-        "i",
+      const checkExpr = extractNamedConstraintCheck(combinedSql, constraintName);
+      expect(checkExpr, `${constraintName} constraint must exist`).not.toBeNull();
+      expect(checkExpr, `${constraintName} must use hardened regexp_replace phone filter`).toMatch(
+        /regexp_replace[\s\S]*?!~\s*'\[0-9\]\{10,\}'/i,
       );
-      expect(
-        combinedSql,
-        `${constraintName} must use hardened regexp_replace phone filter`,
-      ).toMatch(pattern);
     }
   });
 

@@ -332,5 +332,11 @@ describe("mobile safety & telemetry helpers", () => {
         userId,
       ),
     ).toBeNull();
+    expect(
+      extractOwnedAvatarStoragePath(
+        `https://example.com?image=/storage/v1/object/public/avatars/${userId}/photo.jpg`,
+        userId,
+      ),
+    ).toBeNull();
   });
 });

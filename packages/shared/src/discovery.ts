@@ -216,9 +216,11 @@ export const ProfileUpdateInputSchema = z.object({
     .transform((v) => v ?? null),
   interests: z
     .array(ProfileInterestItemSchema)
-    .max(MAX_USER_INTERESTS, `Select up to ${MAX_USER_INTERESTS} interests.`)
     .default([])
-    .transform((items) => Array.from(new Set(items))),
+    .transform((items) => Array.from(new Set(items)))
+    .refine((items) => items.length <= MAX_USER_INTERESTS, {
+      message: `Select up to ${MAX_USER_INTERESTS} interests.`,
+    }),
   bio: ProfileBioSchema.nullable()
     .optional()
     .transform((v) => v ?? null),

@@ -267,16 +267,22 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const currentUserIdRef = useRef<string | null>(null);
   const accountLifetimeIdRef = useRef(0);
   const discoveryRequestGenRef = useRef(0);
+  const profileRequestGenRef = useRef(0);
   const connectionsRequestGenRef = useRef(0);
   const connectionsLoadingGenRef = useRef(0);
   const connectedHouseholdsGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
   const communityPinsGenRef = useRef(0);
+  const myHouseholdRef = useRef<MyHouseholdSummary | null>(null);
   const confirmedCenterRef = useRef<LatLng | null>(
     state.confirmedNeighborhood?.fuzzedCenter ?? null,
   );
   const selectedOriginDistrictRef = useRef<string | null>(state.selectedOrigin?.district ?? null);
+
+  useEffect(() => {
+    myHouseholdRef.current = myHousehold;
+  }, [myHousehold]);
 
   useEffect(() => {
     confirmedCenterRef.current = state.confirmedNeighborhood?.fuzzedCenter ?? null;
@@ -294,6 +300,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const loadMyProfileAndConnections = useCallback(async (userId: string) => {
     const startingVouchGen = vouchMutationGenRef.current;
     const startingLifetime = accountLifetimeIdRef.current;
+    const profileGen = ++profileRequestGenRef.current;
     const connGen = ++connectionsRequestGenRef.current;
     const loadingGen = ++connectionsLoadingGenRef.current;
     const hhGen = ++connectedHouseholdsGenRef.current;
@@ -317,36 +324,38 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (profileResult.status === "fulfilled" && profileResult.value) {
-        const { profile, household, inviteCode } = profileResult.value;
-        setMyHousehold({
-          householdId: household.id,
-          inviteCode,
-          displayLabel: household.display_label,
-          lifeStage: household.life_stage,
-          neighborhoodName: household.neighborhood_name,
-          isVerifiedLocal: household.is_verified_local,
-          isHometownVisitVerified: profile.is_hometown_visit_verified,
-          whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
-        });
-        setMyProfile({
-          firstName: profile.first_name,
-          avatarUrl: profile.avatar_url ?? null,
-          ageBracket: profile.age_bracket,
-          interests: profile.interests,
-          bio: profile.bio ?? null,
-          yearsInMetro: profile.years_in_metro ?? null,
-          professionField: profile.profession_field ?? null,
-          almaMater: profile.alma_mater ?? null,
-          isHouseholdAdmin: profile.is_household_admin,
-        });
-        dispatch({
-          type: "TOGGLE_GHOST_MODE",
-          enabled: profile.status === "paused",
-        });
-      } else if (profileResult.status === "fulfilled") {
-        setMyHousehold(null);
-        setMyProfile(null);
+      if (profileGen === profileRequestGenRef.current) {
+        if (profileResult.status === "fulfilled" && profileResult.value) {
+          const { profile, household, inviteCode } = profileResult.value;
+          setMyHousehold({
+            householdId: household.id,
+            inviteCode,
+            displayLabel: household.display_label,
+            lifeStage: household.life_stage,
+            neighborhoodName: household.neighborhood_name,
+            isVerifiedLocal: household.is_verified_local,
+            isHometownVisitVerified: profile.is_hometown_visit_verified,
+            whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
+          });
+          setMyProfile({
+            firstName: profile.first_name,
+            avatarUrl: profile.avatar_url ?? null,
+            ageBracket: profile.age_bracket,
+            interests: profile.interests,
+            bio: profile.bio ?? null,
+            yearsInMetro: profile.years_in_metro ?? null,
+            professionField: profile.profession_field ?? null,
+            almaMater: profile.alma_mater ?? null,
+            isHouseholdAdmin: profile.is_household_admin,
+          });
+          dispatch({
+            type: "TOGGLE_GHOST_MODE",
+            enabled: profile.status === "paused",
+          });
+        } else if (profileResult.status === "fulfilled") {
+          setMyHousehold(null);
+          setMyProfile(null);
+        }
       }
 
       if (connResult.status === "fulfilled" && connGen === connectionsRequestGenRef.current) {
@@ -953,6 +962,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
+      // Invalidate any in-flight profile loads so an older snapshot cannot overwrite this save.
+      profileRequestGenRef.current += 1;
       setMyProfile({
         firstName: updated.first_name,
         avatarUrl: updated.avatar_url,
@@ -973,10 +984,20 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             }
           : prev,
       );
+      if (!myHouseholdRef.current) {
+        // Reconcile household initialization if the user saved before the initial load finished.
+        void loadMyProfileAndConnections(userId);
+      } else {
+        void refreshLiveConnections();
+      }
       void refreshLiveDiscovery();
-      void refreshLiveConnections();
     },
-    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery],
+    [
+      authSession?.user?.id,
+      loadMyProfileAndConnections,
+      refreshLiveConnections,
+      refreshLiveDiscovery,
+    ],
   );
 
   const updateFilters = useCallback(

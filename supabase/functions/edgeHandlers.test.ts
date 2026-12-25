@@ -3618,6 +3618,28 @@ describe("delete-account handler", () => {
     expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
     expect(deletedUsers).toEqual(["user-1"]);
   });
+
+  it("proceeds with account deletion when avatar storage cleanup stalls", async () => {
+    const deletedUsers: string[] = [];
+    const handler = createDeleteAccountHandler({
+      getAuthUser: async () => ({ id: "user-1", isAppleProvider: false }),
+      storageCleanupTimeoutMs: 25,
+      cleanupUserStorage: () => new Promise(() => {}),
+      deleteAuthUser: async (id) => {
+        deletedUsers.push(id);
+      },
+    });
+
+    const res = await handler(
+      new Request("https://edge.local/delete-account", {
+        method: "POST",
+        headers: { Authorization: "Bearer valid-jwt" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true, appleRevocation: "not_applicable" });
+    expect(deletedUsers).toEqual(["user-1"]);
+  });
 });
 
 describe("notify-connection-event handler", () => {

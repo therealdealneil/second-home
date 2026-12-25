@@ -16,6 +16,7 @@ import {
   YEARS_IN_METRO,
   YEARS_IN_METRO_LABELS,
   extractOAuthAvatarUrl,
+  extractOwnedAvatarStoragePath,
   validateProfileUpdate,
   type AgeBracket,
   type LifeStage,
@@ -30,6 +31,7 @@ import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
+import { fetchCurrentUserProfileAndHousehold } from "@/lib/api";
 import {
   pickAndPrepareAvatar,
   removeOwnedStorageAvatar,
@@ -62,6 +64,7 @@ function EditProfileForm({
 }: EditProfileFormProps) {
   const initialAvatarUrlRef = useRef<string | null>(myProfile.avatarUrl);
   const stagedStoragePathRef = useRef<string | null>(null);
+  const indeterminateSaveRef = useRef(false);
   const savedRef = useRef(false);
   const isMountedRef = useRef(true);
   const isUploadingRef = useRef(false);
@@ -99,6 +102,23 @@ function EditProfileForm({
     return merged;
   }, [myProfile.interests]);
 
+  async function removeStagedPathIfUnused(path: string, shouldReconcile: boolean) {
+    if (!shouldReconcile) {
+      await removeStoragePath(path);
+      return;
+    }
+    try {
+      const current = await fetchCurrentUserProfileAndHousehold(userId);
+      const persistedPath = extractOwnedAvatarStoragePath(current?.profile.avatar_url, userId);
+      if (persistedPath === path) {
+        return;
+      }
+      await removeStoragePath(path);
+    } catch {
+      // Preserve the staged object when persistence cannot be verified.
+    }
+  }
+
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -107,17 +127,21 @@ function EditProfileForm({
       const stagedPath = stagedStoragePathRef.current;
       // Only remove staged uploads here when no save is in flight; handleSave owns cleanup on failure.
       if (stagedPath && !savedRef.current && !isSavingRef.current) {
+        const shouldReconcile = indeterminateSaveRef.current;
         stagedStoragePathRef.current = null;
-        void removeStoragePath(stagedPath);
+        indeterminateSaveRef.current = false;
+        void removeStagedPathIfUnused(stagedPath, shouldReconcile);
       }
     };
-  }, [onBusyChange]);
+  }, [onBusyChange, userId]);
 
   async function discardStagedUpload() {
     const prevStaged = stagedStoragePathRef.current;
     if (prevStaged) {
+      const shouldReconcile = indeterminateSaveRef.current;
       stagedStoragePathRef.current = null;
-      await removeStoragePath(prevStaged);
+      indeterminateSaveRef.current = false;
+      await removeStagedPathIfUnused(prevStaged, shouldReconcile);
     }
   }
 
@@ -147,12 +171,14 @@ function EditProfileForm({
         return;
       }
       const supersededPath = stagedStoragePathRef.current;
+      const shouldReconcileSuperseded = indeterminateSaveRef.current;
       stagedStoragePathRef.current = uploaded.storagePath;
+      indeterminateSaveRef.current = false;
       setAvatarUrl(uploaded.publicUrl);
       setPhotoStatus("Photo ready — tap Save Changes to publish.");
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       if (supersededPath && supersededPath !== uploaded.storagePath) {
-        void removeStoragePath(supersededPath);
+        void removeStagedPathIfUnused(supersededPath, shouldReconcileSuperseded);
       }
     } catch (err) {
       if (isMountedRef.current) {
@@ -237,6 +263,7 @@ function EditProfileForm({
     try {
       await onSave(validated.data);
       savedRef.current = true;
+      indeterminateSaveRef.current = false;
       stagedStoragePathRef.current = null;
       const previousAvatarUrl = initialAvatarUrlRef.current;
       if (previousAvatarUrl && previousAvatarUrl !== validated.data.avatarUrl) {
@@ -247,13 +274,18 @@ function EditProfileForm({
         onClose();
       }
     } catch (err) {
+      if (stagedStoragePathRef.current) {
+        indeterminateSaveRef.current = true;
+      }
       if (isMountedRef.current) {
         setErrorMessage(err instanceof Error ? err.message : "Unable to save profile right now.");
       } else {
         const orphanedPath = stagedStoragePathRef.current;
         if (orphanedPath) {
+          const shouldReconcile = indeterminateSaveRef.current;
           stagedStoragePathRef.current = null;
-          void removeStoragePath(orphanedPath);
+          indeterminateSaveRef.current = false;
+          void removeStagedPathIfUnused(orphanedPath, shouldReconcile);
         }
       }
     } finally {

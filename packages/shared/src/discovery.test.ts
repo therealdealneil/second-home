@@ -701,6 +701,15 @@ describe("profile enrichment validation", () => {
         interests: ["a", "b", "c", "d", "e", "f"],
       }).ok,
     ).toBe(false);
+
+    const deduped = validateProfileUpdate({
+      firstName: "Neil",
+      interests: ["Cricket", "Music", "Cooking", "Reading", "Travel", "Cricket"],
+    });
+    expect(deduped.ok).toBe(true);
+    if (deduped.ok) {
+      expect(deduped.data.interests).toEqual(["Cricket", "Music", "Cooking", "Reading", "Travel"]);
+    }
   });
 
   it("extracts safe OAuth first names and falls back to Neighbor for links, phones, or blanks", () => {

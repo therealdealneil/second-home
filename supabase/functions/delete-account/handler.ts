@@ -12,6 +12,7 @@ export type AppleRevocationOutcome = "revoked" | "not_applicable" | "manual_requ
 export type DeleteAccountDeps = {
   getAuthUser: (token: string) => Promise<{ id: string; isAppleProvider?: boolean } | null>;
   cleanupUserStorage?: (userId: string) => Promise<void>;
+  storageCleanupTimeoutMs?: number;
   deleteAuthUser: (userId: string) => Promise<void>;
   revokeAppleAuthorization?: (params: {
     userId: string;
@@ -85,8 +86,20 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
     }
 
     if (deps.cleanupUserStorage) {
-      // Best-effort storage cleanup so transient Storage outages never block account deletion.
-      await deps.cleanupUserStorage(authUser.id).catch(() => undefined);
+      // Best-effort storage cleanup with a bounded deadline so Storage outages
+      // or stalled requests never block account deletion.
+      const timeoutMs = deps.storageCleanupTimeoutMs ?? 5_000;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        deps.cleanupUserStorage(authUser.id).catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timeoutId = setTimeout(resolve, timeoutMs);
+        }),
+      ]).finally(() => {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId);
+        }
+      });
     }
 
     const MAX_DELETE_ATTEMPTS = 3;
