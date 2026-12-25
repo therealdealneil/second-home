@@ -181,6 +181,7 @@ function AccountSheetBody() {
         );
         return;
       }
+      const wasVerifiedLocal = Boolean(myHousehold?.isVerifiedLocal);
       const updated = await updateHouseholdLocation({
         lat: position.coords.latitude,
         lng: position.coords.longitude,
@@ -188,9 +189,9 @@ function AccountSheetBody() {
         mocked: position.mocked === true,
       });
       setLocationNotice(
-        updated.isVerifiedLocal
-          ? `San Antonio area updated to ${updated.neighborhoodName}.`
-          : `San Antonio area updated to ${updated.neighborhoodName}. Verified Local badge reset until your next check-ins.`,
+        wasVerifiedLocal && !updated.isVerifiedLocal
+          ? `San Antonio area updated to ${updated.neighborhoodName}. Verified Local badge reset until your next check-ins.`
+          : `San Antonio area updated to ${updated.neighborhoodName}.`,
       );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
@@ -218,6 +219,7 @@ function AccountSheetBody() {
         err instanceof Error ? err.message : `Unable to unblock ${household.displayLabel}.`,
       );
     } finally {
+      setIsLoadingBlocked(false);
       setUnblockingId(null);
       setBusyAction(null);
     }

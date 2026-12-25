@@ -102,7 +102,7 @@ begin
 
   insert into public.user_blocks (blocker_id, blocked_user_id)
   values (v_uid, p_target_user_id)
-  on conflict (blocker_id, blocked_user_id) do nothing;
+  on conflict on constraint user_blocks_pkey do nothing;
 
   with updated_connections as (
     update public.connections c
@@ -283,15 +283,18 @@ begin
   get diagnostics v_removed = row_count;
 
   -- Remove blocked connection rows between the caller and target household members
-  -- only when the other user has NOT independently blocked the caller.
+  -- whenever neither side has a remaining user_blocks entry.
   delete from public.connections c
   where c.status = 'blocked'::public.connection_status_enum
-    and (c.blocked_by is null or c.blocked_by = v_uid)
     and (
       (c.requester_id = v_uid and exists (
         select 1 from public.users u
         where u.id = c.recipient_id
           and u.household_id = p_target_household_id
+          and not exists (
+            select 1 from public.user_blocks ub
+            where ub.blocker_id = v_uid and ub.blocked_user_id = u.id
+          )
           and not exists (
             select 1 from public.user_blocks rev
             where rev.blocker_id = u.id and rev.blocked_user_id = v_uid
@@ -303,9 +306,38 @@ begin
         where u.id = c.requester_id
           and u.household_id = p_target_household_id
           and not exists (
+            select 1 from public.user_blocks ub
+            where ub.blocker_id = v_uid and ub.blocked_user_id = u.id
+          )
+          and not exists (
             select 1 from public.user_blocks rev
             where rev.blocker_id = u.id and rev.blocked_user_id = v_uid
           )
+      ))
+    );
+
+  -- If a reverse user_blocks entry still exists for a surviving row, reassign
+  -- blocked_by to the remaining blocker so they can still unblock it later.
+  update public.connections c
+  set blocked_by = case
+    when c.requester_id = v_uid then c.recipient_id
+    else c.requester_id
+  end
+  where c.status = 'blocked'::public.connection_status_enum
+    and (c.blocked_by is null or c.blocked_by = v_uid)
+    and (
+      (c.requester_id = v_uid and exists (
+        select 1 from public.users u
+        join public.user_blocks rev
+          on rev.blocker_id = u.id and rev.blocked_user_id = v_uid
+        where u.id = c.recipient_id and u.household_id = p_target_household_id
+      ))
+      or
+      (c.recipient_id = v_uid and exists (
+        select 1 from public.users u
+        join public.user_blocks rev
+          on rev.blocker_id = u.id and rev.blocked_user_id = v_uid
+        where u.id = c.requester_id and u.household_id = p_target_household_id
       ))
     );
 
