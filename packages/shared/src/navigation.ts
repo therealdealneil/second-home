@@ -229,3 +229,83 @@ export function buildHouseholdInviteUrl(
   const parsedCode = InviteCodeSchema.parse(inviteCode);
   return `${normalizeBaseOrigin(baseUrl)}/join-household?code=${encodeURIComponent(parsedCode)}`;
 }
+
+/**
+ * Returns true for anonymous synthetic household IDs emitted by blurred preview responses.
+ */
+export function isSyntheticPreviewHouseholdId(id: string): boolean {
+  return id.startsWith("preview_");
+}
+
+const SafeAvatarUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((url) => url.startsWith("https://"), {
+    message: "Avatar URL must use https://",
+  });
+
+/**
+ * Validates that a member avatar URL is a safe HTTPS URL before rendering it in an Image view.
+ */
+export function isSafeAvatarUrl(url: string | null | undefined): boolean {
+  if (typeof url !== "string") {
+    return false;
+  }
+  return SafeAvatarUrlSchema.safeParse(url).success;
+}
+
+const TELEMETRY_PHONE_PATTERN =
+  /(?:\+?[1-9]\d{0,2}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b|(?:\+?91[\s.-]?)?[6-9]\d{4}[\s.-]?\d{5}\b|\+[1-9]\d{0,2}(?:[\s.-]+\d{2,6}){2,4}\b|\+?[1-9]\d{6,14}/g;
+const TELEMETRY_BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-_.]+/gi;
+const TELEMETRY_COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
+const TELEMETRY_SENSITIVE_KEY_PATTERN =
+  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coord|coords|coordinate|coordinates|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|jwt|session)(?:$|_)/i;
+
+function isSensitiveTelemetryKey(key: string): boolean {
+  const normalized = key
+    .replace(/-/g, "_")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  return TELEMETRY_SENSITIVE_KEY_PATTERN.test(normalized);
+}
+
+/**
+ * Scrubs Bearer JWTs, phone numbers, and high-precision GPS coordinates from telemetry strings.
+ */
+export function scrubSensitiveText(input: string): string {
+  return input
+    .replace(TELEMETRY_BEARER_PATTERN, "Bearer [REDACTED]")
+    .replace(TELEMETRY_PHONE_PATTERN, (match) => {
+      const digitCount = match.replace(/\D/g, "").length;
+      return digitCount >= 7 && digitCount <= 15 ? "[PHONE_REDACTED]" : match;
+    })
+    .replace(TELEMETRY_COORD_PATTERN, "[COORD_REDACTED]");
+}
+
+/**
+ * Recursively redacts sensitive keys and text values from telemetry context objects.
+ */
+export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0): unknown {
+  if (key && isSensitiveTelemetryKey(key)) {
+    return "[REDACTED]";
+  }
+  if (typeof value === "string") {
+    return scrubSensitiveText(value);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (depth >= 4) {
+    return "[TRUNCATED]";
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeTelemetryContext(item, undefined, depth + 1));
+  }
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
+      childKey,
+      sanitizeTelemetryContext(childValue, childKey, depth + 1),
+    ]),
+  );
+}

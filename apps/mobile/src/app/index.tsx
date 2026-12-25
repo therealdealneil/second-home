@@ -7,6 +7,7 @@ import {
   PRIVACY_RING_DISPLAY_RADIUS_MILES,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
+  isSyntheticPreviewHouseholdId,
   parseOriginDeepLinkParam,
   projectGujaratDiscoveryPins,
   type BlurredPreviewResult,
@@ -29,10 +30,13 @@ import {
 import { VouchPromptBanner } from "@/components/discovery/VouchPromptBanner";
 import { BlurredPreviewCard } from "@/components/onboarding/BlurredPreviewCard";
 import { GujaratAutocompleteCard } from "@/components/onboarding/GujaratAutocompleteCard";
+import { HouseholdCreatedCard } from "@/components/onboarding/HouseholdCreatedCard";
 import { NeighborhoodConfirmCard } from "@/components/onboarding/NeighborhoodConfirmCard";
 import { PersonalizeCard } from "@/components/onboarding/PersonalizeCard";
+import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useSanAntonioLocation } from "@/hooks/useSanAntonioLocation";
 import { fetchLiveBlurredPreview, sendLiveGpsHeartbeat } from "@/lib/api";
+import { captureException } from "@/lib/telemetry";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 const DISCOVERY_ZOOM_BY_RADIUS: Record<DiscoveryRadiusMiles, number> = {
@@ -76,10 +80,20 @@ export default function MapHomeScreen() {
   const lastHeartbeatFixRef = useRef<string | null>(null);
   const currentHouseholdIdRef = useRef<string | null>(myHousehold?.householdId ?? null);
   const isMountedRef = useRef(true);
+  const wasOfflineRef = useRef(false);
+  const { isOffline } = useNetworkStatus();
+  const isOfflineRef = useRef(isOffline);
+  useEffect(() => {
+    isOfflineRef.current = isOffline;
+  }, [isOffline]);
+  const previewRequestGenRef = useRef(0);
   const [liveBlurredPreview, setLiveBlurredPreview] = useState<{
     key: string;
     result: BlurredPreviewResult;
   } | null>(null);
+  const [isLoadingBlurredPreview, setIsLoadingBlurredPreview] = useState(false);
+  const [blurredPreviewError, setBlurredPreviewError] = useState<string | null>(null);
+  const [justCreatedInviteCode, setJustCreatedInviteCode] = useState<string | null>(null);
   const [isSubmittingPersonalization, setIsSubmittingPersonalization] = useState(false);
   const isSubmittingPersonalizationRef = useRef(false);
   const [personalizeError, setPersonalizeError] = useState<string | null>(null);
@@ -141,7 +155,9 @@ export default function MapHomeScreen() {
       if (state.phase === "discovery" && state.pendingIntent?.type === "open_household") {
         const targetId = state.pendingIntent.householdId;
         dispatch({ type: "CLEAR_PENDING_INTENT" });
-        router.push({ pathname: "/household/[id]", params: { id: targetId } });
+        if (!isSyntheticPreviewHouseholdId(targetId)) {
+          router.push({ pathname: "/household/[id]", params: { id: targetId } });
+        }
       }
     }, [dispatch, router, state.pendingIntent, state.phase]),
   );
@@ -150,6 +166,45 @@ export default function MapHomeScreen() {
     state.confirmedNeighborhood && state.selectedOrigin
       ? `${state.confirmedNeighborhood.fuzzedCenter.lat}:${state.confirmedNeighborhood.fuzzedCenter.lng}:${state.selectedOrigin.id}`
       : null;
+
+  const loadBlurredPreview = useCallback(async () => {
+    if (
+      !state.confirmedNeighborhood ||
+      !state.selectedOrigin ||
+      !previewKey ||
+      state.phase !== "blurred_preview"
+    ) {
+      return;
+    }
+    const gen = ++previewRequestGenRef.current;
+    const requestKey = previewKey;
+    setIsLoadingBlurredPreview(true);
+    setBlurredPreviewError(null);
+    try {
+      const result = await fetchLiveBlurredPreview({
+        center: state.confirmedNeighborhood.fuzzedCenter,
+        selectedOrigin: state.selectedOrigin,
+      });
+      if (gen === previewRequestGenRef.current) {
+        setLiveBlurredPreview({ key: requestKey, result });
+      }
+    } catch (err) {
+      captureException(err, { scope: "blurred_preview" });
+      if (gen === previewRequestGenRef.current) {
+        setBlurredPreviewError(
+          isOfflineRef.current
+            ? "You're offline. Reconnect to load nearby households."
+            : err instanceof Error
+              ? err.message
+              : "Unable to load nearby households.",
+        );
+      }
+    } finally {
+      if (gen === previewRequestGenRef.current) {
+        setIsLoadingBlurredPreview(false);
+      }
+    }
+  }, [previewKey, state.confirmedNeighborhood, state.phase, state.selectedOrigin]);
 
   useEffect(() => {
     if (
@@ -161,36 +216,44 @@ export default function MapHomeScreen() {
       return;
     }
     let cancelled = false;
-    const requestKey = previewKey;
-    void fetchLiveBlurredPreview({
-      center: state.confirmedNeighborhood.fuzzedCenter,
-      selectedOrigin: state.selectedOrigin,
-    })
-      .then((result) => {
-        if (!cancelled) {
-          setLiveBlurredPreview({ key: requestKey, result });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLiveBlurredPreview({
-            key: requestKey,
-            result: {
-              scope: "exact_hometown",
-              fallbackTriggered: false,
-              activeRadiusMiles: 10,
-              recommendedZoom: 11.4,
-              households: [],
-              exactMatchCount: 0,
-              withinTwoMilesCount: 0,
-            },
-          });
-        }
-      });
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return loadBlurredPreview();
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [previewKey, state.confirmedNeighborhood, state.phase, state.selectedOrigin]);
+  }, [
+    loadBlurredPreview,
+    previewKey,
+    state.confirmedNeighborhood,
+    state.phase,
+    state.selectedOrigin,
+  ]);
+
+  useEffect(() => {
+    const cameBackOnline = wasOfflineRef.current && !isOffline;
+    wasOfflineRef.current = isOffline;
+    if (!cameBackOnline) {
+      return;
+    }
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) {
+        return;
+      }
+      if (state.phase === "blurred_preview") {
+        return loadBlurredPreview();
+      }
+      if (state.phase === "discovery") {
+        return refreshLiveDiscovery();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOffline, loadBlurredPreview, refreshLiveDiscovery, state.phase]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -221,6 +284,13 @@ export default function MapHomeScreen() {
       })
       .catch(() => undefined);
   }, [applyTrustFlags, location.rawGpsFix, myHousehold, state.isAuthenticated]);
+
+  const activeCreatedInviteCode =
+    state.isAuthenticated &&
+    justCreatedInviteCode &&
+    myHousehold?.inviteCode === justCreatedInviteCode
+      ? justCreatedInviteCode
+      : null;
 
   const blurredPreview =
     previewKey && liveBlurredPreview?.key === previewKey ? liveBlurredPreview.result : null;
@@ -330,10 +400,13 @@ export default function MapHomeScreen() {
       setPersonalizeError(null);
       setIsSubmittingPersonalization(true);
       try {
-        await completePersonalization(draft, {
+        const result = await completePersonalization(draft, {
           gps: location.rawGpsFix,
           whatsappAlertsOptIn,
         });
+        if (result.createdInviteCode) {
+          setJustCreatedInviteCode(result.createdInviteCode);
+        }
       } catch (err) {
         setPersonalizeError(
           err instanceof Error ? err.message : "Unable to save your household right now.",
@@ -364,6 +437,8 @@ export default function MapHomeScreen() {
 
   const handleReset = useCallback(() => {
     lastOriginParamRef.current = null;
+    setJustCreatedInviteCode(null);
+    setBlurredPreviewError(null);
     location.resetLocationCapture();
     resetPrototypeFlow();
     moveCamera(SAN_ANTONIO_DEFAULT_CENTER, SAN_ANTONIO_DEFAULT_ZOOM);
@@ -418,8 +493,8 @@ export default function MapHomeScreen() {
   );
 
   const handlePressBlurredPin = useCallback(
-    (householdId: string) => {
-      openAuthForIntent({ type: "open_household", householdId });
+    (_householdId: string) => {
+      openAuthForIntent({ type: "unlock_map" });
     },
     [openAuthForIntent],
   );
@@ -552,6 +627,10 @@ export default function MapHomeScreen() {
           pointerEvents="box-none"
           style={styles.bottomStack}
         >
+          {isOffline ? (
+            <StatusBanner error="You're offline. Some map data and actions require an internet connection." />
+          ) : null}
+
           {state.phase === "confirm_neighborhood" ? (
             <NeighborhoodConfirmCard
               status={location.status}
@@ -575,15 +654,42 @@ export default function MapHomeScreen() {
             />
           ) : null}
 
-          {state.phase === "blurred_preview" && blurredPreview && state.selectedOrigin ? (
-            <BlurredPreviewCard
-              preview={blurredPreview}
-              selectedOrigin={state.selectedOrigin}
-              neighborhoodLabel={state.confirmedNeighborhood?.label ?? "San Antonio"}
-              onChangeOrigin={handleEditOrigin}
-              onEditNeighborhood={handleEditNeighborhood}
-              onUnlock={() => openAuthForIntent({ type: "unlock_map" })}
-            />
+          {state.phase === "blurred_preview" ? (
+            <>
+              <StatusBanner
+                loading={isLoadingBlurredPreview}
+                loadingLabel="Finding nearby Gujarat households..."
+                error={blurredPreviewError}
+                onRetry={() => void loadBlurredPreview()}
+              />
+              {blurredPreview && state.selectedOrigin ? (
+                <BlurredPreviewCard
+                  preview={blurredPreview}
+                  selectedOrigin={state.selectedOrigin}
+                  neighborhoodLabel={state.confirmedNeighborhood?.label ?? "San Antonio"}
+                  onChangeOrigin={handleEditOrigin}
+                  onEditNeighborhood={handleEditNeighborhood}
+                  onUnlock={() => openAuthForIntent({ type: "unlock_map" })}
+                />
+              ) : blurredPreviewError && !isLoadingBlurredPreview ? (
+                <View style={styles.recoveryCard}>
+                  <Pressable
+                    style={styles.recoveryPrimaryBtn}
+                    onPress={() => openAuthForIntent({ type: "unlock_map" })}
+                  >
+                    <Text style={styles.recoveryPrimaryBtnText}>Unlock Neighbors</Text>
+                  </Pressable>
+                  <View style={styles.recoveryRow}>
+                    <Pressable style={styles.recoveryChip} onPress={handleEditOrigin}>
+                      <Text style={styles.recoveryChipText}>Change Hometown</Text>
+                    </Pressable>
+                    <Pressable style={styles.recoveryChip} onPress={handleEditNeighborhood}>
+                      <Text style={styles.recoveryChipText}>Edit Neighborhood</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </>
           ) : null}
 
           {state.phase === "personalize" ? (
@@ -638,18 +744,25 @@ export default function MapHomeScreen() {
                 />
               ) : null}
               <MapFlipButton mapRegion={state.mapRegion} onFlip={toggleMapRegion} />
-              <DiscoveryBottomTray
-                households={discoveryMatches}
-                neighborhoodLabel={state.confirmedNeighborhood?.label ?? "San Antonio"}
-                mapRegion={state.mapRegion}
-                isGhostMode={state.isGhostMode}
-                onSelectHousehold={handlePressDiscoveryPin}
-                onShowAllGujarat={() =>
-                  updateFilters({ originMode: "all_gujarat", radiusMiles: 25 })
-                }
-                onResetFilters={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
-                onOpenShareCard={() => router.push("/hometown-card")}
-              />
+              {activeCreatedInviteCode ? (
+                <HouseholdCreatedCard
+                  inviteCode={activeCreatedInviteCode}
+                  onDone={() => setJustCreatedInviteCode(null)}
+                />
+              ) : (
+                <DiscoveryBottomTray
+                  households={discoveryMatches}
+                  neighborhoodLabel={state.confirmedNeighborhood?.label ?? "San Antonio"}
+                  mapRegion={state.mapRegion}
+                  isGhostMode={state.isGhostMode}
+                  onSelectHousehold={handlePressDiscoveryPin}
+                  onShowAllGujarat={() =>
+                    updateFilters({ originMode: "all_gujarat", radiusMiles: 25 })
+                  }
+                  onResetFilters={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
+                  onOpenShareCard={() => router.push("/hometown-card")}
+                />
+              )}
             </>
           ) : null}
 
@@ -734,6 +847,38 @@ const styles = StyleSheet.create({
   },
   bottomStack: {
     gap: 8,
+  },
+  recoveryCard: {
+    gap: 8,
+  },
+  recoveryPrimaryBtn: {
+    backgroundColor: "#0F766E",
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  recoveryPrimaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  recoveryRow: {
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "center",
+  },
+  recoveryChip: {
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  recoveryChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0F172A",
   },
   resetPill: {
     alignSelf: "center",

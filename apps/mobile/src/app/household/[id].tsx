@@ -16,7 +16,7 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -27,7 +27,9 @@ import {
   View,
 } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
+import { fetchLiveMatchingHouseholds } from "@/lib/api";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
@@ -53,9 +55,84 @@ export default function HouseholdDrawerSheet() {
   } = useAppFlow();
 
   const householdId = parseHouseholdIdParam(params.id);
-  const household = householdId
+  const cachedHousehold = householdId
     ? liveHouseholds.find((h) => h.householdId === householdId)
     : undefined;
+  const [resolvedFallback, setResolvedFallback] = useState<{
+    householdId: string;
+    household: (typeof liveHouseholds)[number] | null;
+  } | null>(null);
+  const [fallbackError, setFallbackError] = useState<{
+    householdId: string;
+    message: string;
+  } | null>(null);
+  const [isLoadingFallback, setIsLoadingFallback] = useState(false);
+
+  const isBlocked = Boolean(householdId && state.blockedHouseholdIds.includes(householdId));
+  const hasFallbackError = Boolean(householdId && fallbackError?.householdId === householdId);
+  const shouldFetchFallback = Boolean(
+    isHydrated &&
+    state.isAuthenticated &&
+    householdId &&
+    !cachedHousehold &&
+    !isBlocked &&
+    !isLoadingDiscovery &&
+    state.confirmedNeighborhood &&
+    resolvedFallback?.householdId !== householdId &&
+    !hasFallbackError,
+  );
+
+  useEffect(() => {
+    if (!shouldFetchFallback || !householdId || !state.confirmedNeighborhood) {
+      return;
+    }
+    let cancelled = false;
+    const center = state.confirmedNeighborhood.fuzzedCenter;
+    void Promise.resolve().then(async () => {
+      if (cancelled) {
+        return;
+      }
+      setIsLoadingFallback(true);
+      try {
+        // Re-query through the authorized map-query Edge Function with unfiltered max-clamped
+        // bounds so households excluded by active discovery filters still resolve safely.
+        const allNearby = await fetchLiveMatchingHouseholds({
+          center,
+          selectedOrigin: null,
+          filters: {
+            originMode: "all_gujarat",
+            radiusMiles: 25,
+            ageBrackets: [],
+            lifeStages: [],
+          },
+        });
+        if (!cancelled) {
+          const match = allNearby.find((h) => h.householdId === householdId) ?? null;
+          setFallbackError(null);
+          setResolvedFallback({ householdId, household: match });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setFallbackError({
+            householdId,
+            message: err instanceof Error ? err.message : "Unable to load household right now.",
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingFallback(false);
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [householdId, shouldFetchFallback, state.confirmedNeighborhood]);
+
+  const household =
+    cachedHousehold ??
+    (resolvedFallback?.householdId === householdId ? resolvedFallback.household : null) ??
+    undefined;
 
   const [composingMemberId, setComposingMemberId] = useState<string | null>(null);
   const composingMemberIdRef = useRef<string | null>(null);
@@ -75,13 +152,36 @@ export default function HouseholdDrawerSheet() {
     return <Redirect href="/" />;
   }
 
-  if (!household && isLoadingDiscovery) {
+  if (!household && (isLoadingDiscovery || isLoadingFallback || shouldFetchFallback)) {
     return (
       <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
         <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
           <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
           <ActivityIndicator size="large" color="#0F766E" />
           <Text style={styles.body}>Loading household…</Text>
+        </View>
+      </AppBottomSheet>
+    );
+  }
+
+  if (!household && hasFallbackError && fallbackError && !isBlocked) {
+    return (
+      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+          <Text style={styles.title}>Unable to load household</Text>
+          <Text style={styles.body}>{fallbackError.message}</Text>
+          <Pressable
+            style={styles.sayHelloBtn}
+            onPress={() => {
+              setFallbackError(null);
+            }}
+          >
+            <Text style={styles.sayHelloText}>Retry</Text>
+          </Pressable>
+          <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
+            <Text style={styles.secondaryButtonText}>Back to Map</Text>
+          </Pressable>
         </View>
       </AppBottomSheet>
     );
@@ -352,11 +452,14 @@ export default function HouseholdDrawerSheet() {
           return (
             <View key={member.userId} style={styles.memberCard}>
               <View style={styles.memberTopRow}>
-                <View style={styles.avatarCircle}>
-                  <Text style={styles.avatarInitial}>
-                    {member.firstName.slice(0, 1).toUpperCase()}
-                  </Text>
-                </View>
+                <MemberAvatar
+                  firstName={member.firstName}
+                  avatarUrl={member.avatarUrl}
+                  size={42}
+                  backgroundColor="#0F766E"
+                  style={styles.avatarCircle}
+                  textStyle={styles.avatarInitial}
+                />
 
                 <View style={styles.memberInfoCol}>
                   <View style={styles.memberNameRow}>

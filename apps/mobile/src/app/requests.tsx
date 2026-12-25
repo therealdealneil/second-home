@@ -10,18 +10,23 @@ import { dismissOrReturnHome } from "@/lib/navigation";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
+type RequestsTab = "incoming" | "sent" | "connected";
+
 export default function IncomingRequestsSheet() {
   const router = useRouter();
   const {
     state,
     isHydrated,
     incomingPendingRequests,
+    outgoingPendingRequests,
+    acceptedConnections,
     liveConnectionsByUserId,
     respondToConnectionRequest,
     getWhatsappHandoffLink,
     refreshLiveConnections,
   } = useAppFlow();
 
+  const [activeTab, setActiveTab] = useState<RequestsTab>("incoming");
   const [busyCounts, setBusyCounts] = useState<Record<string, number>>({});
   const [recentlyAcceptedIds, setRecentlyAcceptedIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -94,6 +99,10 @@ export default function IncomingRequestsSheet() {
     }
   }
 
+  function handleViewHousehold(householdId: string) {
+    router.replace({ pathname: "/household/[id]", params: { id: householdId } });
+  }
+
   return (
     <AppBottomSheet snapPoints={["65%", "90%"]}>
       <SheetScrollView
@@ -103,8 +112,8 @@ export default function IncomingRequestsSheet() {
       >
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.eyebrow}>INCOMING INTRODUCTIONS</Text>
-            <Text style={styles.title}>Connection Requests</Text>
+            <Text style={styles.eyebrow}>INTRODUCTIONS &amp; CONNECTIONS</Text>
+            <Text style={styles.title}>Connections</Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -116,76 +125,199 @@ export default function IncomingRequestsSheet() {
           </Pressable>
         </View>
 
+        <View accessibilityRole="tablist" style={styles.segmentedRow}>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === "incoming" }}
+            style={[styles.segmentBtn, activeTab === "incoming" && styles.segmentBtnActive]}
+            onPress={() => setActiveTab("incoming")}
+          >
+            <Text
+              style={[styles.segmentText, activeTab === "incoming" && styles.segmentTextActive]}
+            >
+              Incoming ({incomingPendingRequests.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === "sent" }}
+            style={[styles.segmentBtn, activeTab === "sent" && styles.segmentBtnActive]}
+            onPress={() => setActiveTab("sent")}
+          >
+            <Text style={[styles.segmentText, activeTab === "sent" && styles.segmentTextActive]}>
+              Sent ({outgoingPendingRequests.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === "connected" }}
+            style={[styles.segmentBtn, activeTab === "connected" && styles.segmentBtnActive]}
+            onPress={() => setActiveTab("connected")}
+          >
+            <Text
+              style={[styles.segmentText, activeTab === "connected" && styles.segmentTextActive]}
+            >
+              Connected ({acceptedConnections.length})
+            </Text>
+          </Pressable>
+        </View>
+
         {errorMessage ? (
           <View style={styles.errorBanner}>
             <Text style={styles.errorText}>{errorMessage}</Text>
           </View>
         ) : null}
 
-        {recentlyAccepted.map((conn) => (
-          <View key={conn.connectionId} style={styles.acceptedCard}>
-            <Text style={styles.acceptedTitle}>Connected with {conn.counterpartFirstName}!</Text>
-            <Text style={styles.acceptedSub}>From {conn.counterpartHometownName}</Text>
-            <Pressable
-              style={styles.whatsappBtn}
-              disabled={(busyCounts[conn.connectionId] ?? 0) > 0}
-              onPress={() => void handleOpenWhatsapp(conn)}
-            >
-              {(busyCounts[conn.connectionId] ?? 0) > 0 ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
-              )}
-              <Text style={styles.whatsappBtnText}>
-                Message {conn.counterpartFirstName} on WhatsApp
-              </Text>
-            </Pressable>
-          </View>
-        ))}
+        {activeTab === "incoming" ? (
+          <>
+            {recentlyAccepted.map((conn) => (
+              <View key={conn.connectionId} style={styles.acceptedCard}>
+                <Text style={styles.acceptedTitle}>
+                  Connected with {conn.counterpartFirstName}!
+                </Text>
+                <Text style={styles.acceptedSub}>From {conn.counterpartHometownName}</Text>
+                <Pressable
+                  style={[
+                    styles.whatsappBtn,
+                    (busyCounts[conn.connectionId] ?? 0) > 0 && styles.buttonDisabled,
+                  ]}
+                  disabled={(busyCounts[conn.connectionId] ?? 0) > 0}
+                  onPress={() => void handleOpenWhatsapp(conn)}
+                >
+                  {(busyCounts[conn.connectionId] ?? 0) > 0 ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.whatsappBtnText}>
+                    Message {conn.counterpartFirstName} on WhatsApp
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
 
-        {incomingPendingRequests.length === 0 && recentlyAccepted.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Ionicons name="mail-open-outline" size={26} color="#64748B" />
-            <Text style={styles.emptyTitle}>No pending introductions</Text>
-            <Text style={styles.emptyBody}>
-              When a neighbor from Gujarat says hello, you can accept or decline here and jump
-              straight into WhatsApp.
-            </Text>
-          </View>
-        ) : (
-          incomingPendingRequests.map((req) => {
-            const isBusy = (busyCounts[req.connectionId] ?? 0) > 0;
-            return (
+            {incomingPendingRequests.length === 0 && recentlyAccepted.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Ionicons name="mail-open-outline" size={26} color="#64748B" />
+                <Text style={styles.emptyTitle}>No pending introductions</Text>
+                <Text style={styles.emptyBody}>
+                  When a neighbor from Gujarat says hello, you can accept or decline here and jump
+                  straight into WhatsApp.
+                </Text>
+              </View>
+            ) : (
+              incomingPendingRequests.map((req) => {
+                const isBusy = (busyCounts[req.connectionId] ?? 0) > 0;
+                return (
+                  <View key={req.connectionId} style={styles.requestCard}>
+                    <View style={styles.cardHeader}>
+                      <Text style={styles.senderName}>{req.counterpartFirstName}</Text>
+                      <Text style={styles.senderOrigin}>{req.counterpartHometownName}</Text>
+                    </View>
+                    <Text style={styles.icebreakerText}>&ldquo;{req.icebreakerText}&rdquo;</Text>
+                    <View style={styles.actionsRow}>
+                      <Pressable
+                        style={[styles.acceptBtn, isBusy && styles.buttonDisabled]}
+                        disabled={isBusy}
+                        onPress={() => void handleRespond(req, "accept")}
+                      >
+                        {isBusy ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <Text style={styles.acceptBtnText}>Accept</Text>
+                        )}
+                      </Pressable>
+                      <Pressable
+                        style={[styles.declineBtn, isBusy && styles.buttonDisabled]}
+                        disabled={isBusy}
+                        onPress={() => void handleRespond(req, "decline")}
+                      >
+                        <Text style={styles.declineBtnText}>Decline</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </>
+        ) : null}
+
+        {activeTab === "sent" ? (
+          outgoingPendingRequests.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="paper-plane-outline" size={26} color="#64748B" />
+              <Text style={styles.emptyTitle}>No sent requests</Text>
+              <Text style={styles.emptyBody}>
+                Introductions you send to nearby households will appear here while you wait for a
+                reply.
+              </Text>
+            </View>
+          ) : (
+            outgoingPendingRequests.map((req) => (
               <View key={req.connectionId} style={styles.requestCard}>
-                <View style={styles.cardHeader}>
-                  <Text style={styles.senderName}>{req.counterpartFirstName}</Text>
-                  <Text style={styles.senderOrigin}>{req.counterpartHometownName}</Text>
+                <View style={styles.cardHeaderRow}>
+                  <View style={styles.cardHeader}>
+                    <Text style={styles.senderName}>{req.counterpartFirstName}</Text>
+                    <Text style={styles.senderOrigin}>{req.counterpartHometownName}</Text>
+                  </View>
+                  <View style={styles.pendingPill}>
+                    <Text style={styles.pendingPillText}>Pending</Text>
+                  </View>
                 </View>
                 <Text style={styles.icebreakerText}>&ldquo;{req.icebreakerText}&rdquo;</Text>
-                <View style={styles.actionsRow}>
+                <Pressable
+                  style={styles.secondaryActionBtn}
+                  onPress={() => handleViewHousehold(req.counterpartHouseholdId)}
+                >
+                  <Text style={styles.secondaryActionBtnText}>View Household</Text>
+                </Pressable>
+              </View>
+            ))
+          )
+        ) : null}
+
+        {activeTab === "connected" ? (
+          acceptedConnections.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="people-outline" size={26} color="#64748B" />
+              <Text style={styles.emptyTitle}>No connections yet</Text>
+              <Text style={styles.emptyBody}>
+                Once you and a neighbor accept each other&apos;s introduction, you can jump straight
+                into WhatsApp here.
+              </Text>
+            </View>
+          ) : (
+            acceptedConnections.map((conn) => {
+              const isBusy = (busyCounts[conn.connectionId] ?? 0) > 0;
+              return (
+                <View key={conn.connectionId} style={styles.acceptedCard}>
+                  <View style={styles.cardHeader}>
+                    <Text style={styles.acceptedTitle}>{conn.counterpartFirstName}</Text>
+                    <Text style={styles.acceptedSub}>{conn.counterpartHometownName}</Text>
+                  </View>
                   <Pressable
-                    style={[styles.acceptBtn, isBusy && styles.buttonDisabled]}
+                    style={[styles.whatsappBtn, isBusy && styles.buttonDisabled]}
                     disabled={isBusy}
-                    onPress={() => void handleRespond(req, "accept")}
+                    onPress={() => void handleOpenWhatsapp(conn)}
                   >
                     {isBusy ? (
                       <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
-                      <Text style={styles.acceptBtnText}>Accept</Text>
+                      <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
                     )}
+                    <Text style={styles.whatsappBtnText}>Message on WhatsApp</Text>
                   </Pressable>
                   <Pressable
-                    style={[styles.declineBtn, isBusy && styles.buttonDisabled]}
-                    disabled={isBusy}
-                    onPress={() => void handleRespond(req, "decline")}
+                    style={styles.secondaryActionBtn}
+                    onPress={() => handleViewHousehold(conn.counterpartHouseholdId)}
                   >
-                    <Text style={styles.declineBtnText}>Decline</Text>
+                    <Text style={styles.secondaryActionBtnText}>View Household</Text>
                   </Pressable>
                 </View>
-              </View>
-            );
-          })
-        )}
+              );
+            })
+          )
+        ) : null}
 
         <Pressable style={styles.closeBtn} onPress={() => dismissOrReturnHome(router)}>
           <Text style={styles.closeBtnText}>Close</Text>
@@ -227,6 +359,38 @@ const styles = StyleSheet.create({
     backgroundColor: "#F1F5F9",
     alignItems: "center",
     justifyContent: "center",
+  },
+  segmentedRow: {
+    flexDirection: "row",
+    backgroundColor: "#F1F5F9",
+    borderRadius: 12,
+    padding: 4,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segmentBtnActive: {
+    backgroundColor: "#FFFFFF",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
+  segmentText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  segmentTextActive: {
+    color: "#0F172A",
+    fontWeight: "700",
   },
   errorBanner: {
     backgroundColor: "#FEF2F2",
@@ -301,8 +465,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
+  cardHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 8,
+  },
   cardHeader: {
+    flex: 1,
     gap: 2,
+  },
+  pendingPill: {
+    backgroundColor: "#FEF3C7",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  pendingPillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#92400E",
   },
   senderName: {
     fontSize: 16,
@@ -346,6 +530,19 @@ const styles = StyleSheet.create({
   declineBtnText: {
     color: "#0F172A",
     fontSize: 14,
+    fontWeight: "600",
+  },
+  secondaryActionBtn: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+  },
+  secondaryActionBtnText: {
+    color: "#0F172A",
+    fontSize: 13,
     fontWeight: "600",
   },
   buttonDisabled: {
