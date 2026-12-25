@@ -248,6 +248,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const accountLifetimeIdRef = useRef(0);
   const discoveryRequestGenRef = useRef(0);
   const connectionsRequestGenRef = useRef(0);
+  const connectionsLoadingGenRef = useRef(0);
   const connectedHouseholdsGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
@@ -274,6 +275,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     const startingVouchGen = vouchMutationGenRef.current;
     const startingLifetime = accountLifetimeIdRef.current;
     const connGen = ++connectionsRequestGenRef.current;
+    const loadingGen = ++connectionsLoadingGenRef.current;
     const hhGen = ++connectedHouseholdsGenRef.current;
     setIsLoadingConnections(true);
     try {
@@ -330,7 +332,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         setPendingVouchSyncTick((t) => t + 1);
       }
     } finally {
-      if (connGen === connectionsRequestGenRef.current) {
+      if (loadingGen === connectionsLoadingGenRef.current) {
         setIsLoadingConnections(false);
       }
     }
@@ -506,10 +508,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const refreshLiveConnections = useCallback(
     async (options?: { throwOnError?: boolean }) => {
       const userId = authSession?.user?.id;
-      if (!userId || !getSupabaseClient()) {
+      const startingLifetime = accountLifetimeIdRef.current;
+      if (!userId || !getSupabaseClient() || currentUserIdRef.current !== userId) {
         return;
       }
-      const startingLifetime = accountLifetimeIdRef.current;
       const connGen = ++connectionsRequestGenRef.current;
       const hhGen = ++connectedHouseholdsGenRef.current;
       const [connResult, connectedHhResult] = await Promise.allSettled([
@@ -926,15 +928,23 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       icebreakerText?: string | null;
       relationshipType?: ConnectionRelationshipType;
     }) => {
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
       let timestamp = new Date().toISOString();
       const relationshipType = params.relationshipType ?? "neighbor_intro";
       const trimmedNote = params.icebreakerText?.trim() ?? "";
-      if (getSupabaseClient() && authSession?.user?.id) {
+      if (getSupabaseClient() && startingUserId) {
         const created = await sendLiveConnectionRequest({
           recipientId: params.userId,
           icebreakerText: params.icebreakerText ?? null,
           relationshipType,
         });
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
         timestamp = created.createdAt;
         const household =
           liveHouseholds.find((h) => h.householdId === params.householdId) ??
@@ -973,6 +983,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           ...prev.filter((conn) => conn.connectionId !== created.connectionId),
         ]);
       }
+      if (
+        currentUserIdRef.current !== startingUserId ||
+        accountLifetimeIdRef.current !== startingAccountLifetime
+      ) {
+        return;
+      }
       trackedDispatch({
         type: "SEND_CONNECTION_REQUEST",
         userId: params.userId,
@@ -994,8 +1010,16 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const withdrawConnectionRequest = useCallback(
     async (params: { connectionId: string; userId: string }) => {
-      if (getSupabaseClient() && authSession?.user?.id) {
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
+      if (getSupabaseClient() && startingUserId) {
         await withdrawLiveConnectionRequest(params.connectionId);
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
       }
       connectionsRequestGenRef.current += 1;
       setLiveConnections((prev) =>
@@ -1012,11 +1036,19 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const respondToConnectionRequest = useCallback(
     async (params: { connectionId: string; userId: string; action: "accept" | "decline" }) => {
-      if (getSupabaseClient() && authSession?.user?.id) {
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
+      if (getSupabaseClient() && startingUserId) {
         const updated = await respondToLiveConnectionRequest({
           connectionId: params.connectionId,
           action: params.action,
         });
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
         connectionsRequestGenRef.current += 1;
         setLiveConnections((prev) =>
           prev.map((conn) =>
@@ -1032,6 +1064,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         if (params.action === "accept") {
           void notifyConnectionAccepted(params.connectionId);
         }
+      }
+      if (
+        currentUserIdRef.current !== startingUserId ||
+        accountLifetimeIdRef.current !== startingAccountLifetime
+      ) {
+        return;
       }
       await refreshLiveConnections().catch(() => undefined);
     },

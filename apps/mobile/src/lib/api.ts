@@ -296,9 +296,19 @@ export async function fetchCurrentUserProfileAndHousehold(
   };
 }
 
-export async function fetchLiveConnections(): Promise<LiveConnectionRecord[]> {
+type ListableConnectionStatus = "pending" | "accepted" | "declined";
+
+async function fetchLiveConnectionsByStatus(params: {
+  status: ListableConnectionStatus;
+  limit: number;
+  offset: number;
+}): Promise<LiveConnectionRecord[]> {
   const supabase = requireSupabase();
-  const { data, error } = await supabase.rpc("list_my_connections");
+  const { data, error } = await supabase.rpc("list_my_connections", {
+    p_status: params.status,
+    p_limit: params.limit,
+    p_offset: params.offset,
+  });
 
   if (error) {
     throw new Error(error.message);
@@ -310,6 +320,57 @@ export async function fetchLiveConnections(): Promise<LiveConnectionRecord[]> {
   }
 
   return parsed.data.map(mapRpcMyConnectionRowToRecord);
+}
+
+const CONNECTIONS_MAX_PAGE_SIZE = 500;
+const CONNECTIONS_MAX_PAGES_PER_STATUS = 20;
+
+async function fetchAllLiveConnectionsByStatus(
+  status: ListableConnectionStatus,
+  pageSize: number,
+): Promise<LiveConnectionRecord[]> {
+  const effectivePageSize = Math.min(Math.max(pageSize, 1), CONNECTIONS_MAX_PAGE_SIZE);
+  const collected: LiveConnectionRecord[] = [];
+
+  for (let page = 0; page < CONNECTIONS_MAX_PAGES_PER_STATUS; page += 1) {
+    const rows = await fetchLiveConnectionsByStatus({
+      status,
+      limit: effectivePageSize,
+      offset: page * effectivePageSize,
+    });
+    collected.push(...rows);
+    if (rows.length < effectivePageSize) {
+      break;
+    }
+  }
+
+  return collected;
+}
+
+export async function fetchLiveConnections(options?: {
+  status?: ListableConnectionStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<LiveConnectionRecord[]> {
+  const limit = options?.limit ?? CONNECTIONS_MAX_PAGE_SIZE;
+  const offset = options?.offset ?? 0;
+
+  if (options?.status) {
+    return fetchLiveConnectionsByStatus({ status: options.status, limit, offset });
+  }
+
+  // Load each status independently across all pages so a large accepted list can never crowd out pending requests.
+  const [pending, accepted, declined] = await Promise.all([
+    fetchAllLiveConnectionsByStatus("pending", limit),
+    fetchAllLiveConnectionsByStatus("accepted", limit),
+    fetchAllLiveConnectionsByStatus("declined", limit),
+  ]);
+
+  const byId = new Map<string, LiveConnectionRecord>();
+  for (const record of [...pending, ...accepted, ...declined]) {
+    byId.set(record.connectionId, record);
+  }
+  return Array.from(byId.values());
 }
 
 export async function fetchLiveConnectedHouseholds(params: {

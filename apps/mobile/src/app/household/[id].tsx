@@ -83,7 +83,7 @@ export default function HouseholdDrawerSheet() {
     message: string;
   } | null>(null);
   const [loadingFallbackForId, setLoadingFallbackForId] = useState<string | null>(null);
-  const isLoadingFallback = loadingFallbackForId === householdId;
+  const isLoadingFallback = householdId !== null && loadingFallbackForId === householdId;
 
   const isBlocked = Boolean(householdId && state.blockedHouseholdIds.includes(householdId));
   const hasFallbackError = Boolean(householdId && fallbackError?.householdId === householdId);
