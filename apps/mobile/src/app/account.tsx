@@ -139,7 +139,15 @@ function AccountSheetBody() {
   }, [authSession?.user?.id]);
 
   useEffect(() => {
-    void loadBlockedHouseholds();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return loadBlockedHouseholds();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadBlockedHouseholds]);
 
   const hometownSuggestions = useMemo(
@@ -457,8 +465,8 @@ function AccountSheetBody() {
               accessibilityLabel={
                 isEditingHometown ? "Cancel editing Gujarat origin" : "Edit Gujarat origin"
               }
-              disabled={isBusy}
-              style={[styles.inlineActionBtn, isBusy && styles.buttonDisabled]}
+              disabled={isBusy || !myHousehold}
+              style={[styles.inlineActionBtn, (isBusy || !myHousehold) && styles.buttonDisabled]}
               onPress={() => {
                 setErrorMessage(null);
                 setLocationNotice(null);
