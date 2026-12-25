@@ -474,3 +474,4 @@ describe("liveApi schemas and mappers", () => {
     expect(updated.neighborhoodName).toBe("Stone Oak");
     expect(updated.isVerifiedLocal).toBe(false);
   });
+});

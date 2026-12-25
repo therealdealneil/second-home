@@ -4871,20 +4871,6 @@ describe("send-connection-request known_friend flow", () => {
   });
 });
 
-    for (const payload of joinBadPayloads) {
-      const res = await joinHandler(
-        new Request("https://edge.local/join-household", {
-          method: "POST",
-          headers: { Authorization: "Bearer jwt-u", "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }),
-      );
-      expect(res.status).toBe(400);
-      expect(await res.json()).toMatchObject({ error: "invalid_request" });
-    }
-  });
-});
-
 describe("update-household-location handler", () => {
   const USER_ADMIN = "10000000-0000-4000-8000-0000000000a1";
 
@@ -5057,6 +5043,5 @@ describe("update-household-location handler", () => {
       }),
     );
     expect(outsideRes.status).toBe(422);
->>>>>>> 05c40fe (feat(mobile,supabase): resolve UX polish, unblock families, and location editing issues)
   });
 });
