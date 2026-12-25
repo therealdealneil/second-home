@@ -459,6 +459,10 @@ verify_jwt = false
 # Public read-only Taste of Home community pins endpoint rate-limited by client IP.
 verify_jwt = false
 
+[functions.send-connection-request]
+# Asymmetric ES256 user JWTs are verified inside the function via supabase.auth.getUser().
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
