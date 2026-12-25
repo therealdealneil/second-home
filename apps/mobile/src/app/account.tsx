@@ -99,6 +99,17 @@ function AccountSheetBody() {
   const [isLoadingBlocked, setIsLoadingBlocked] = useState(false);
   const [blockedError, setBlockedError] = useState<string | null>(null);
   const blockedRequestGenRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const activeUserIdRef = useRef<string | null>(authSession?.user?.id ?? null);
+  useEffect(() => {
+    activeUserIdRef.current = authSession?.user?.id ?? null;
+  }, [authSession?.user?.id]);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -156,11 +167,15 @@ function AccountSheetBody() {
   }
 
   async function runUpdateLocationViaGps() {
+    const initiatingUserId = authSession?.user?.id ?? null;
     setErrorMessage(null);
     setLocationNotice(null);
     setBusyAction("location");
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
+      if (!isMountedRef.current || activeUserIdRef.current !== initiatingUserId) {
+        return;
+      }
       if (permission.status !== "granted") {
         setErrorMessage("Location permission is required to update your San Antonio area.");
         return;
@@ -168,6 +183,9 @@ function AccountSheetBody() {
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      if (!isMountedRef.current || activeUserIdRef.current !== initiatingUserId) {
+        return;
+      }
       const validation = validateCapturedGpsFix({
         lat: position.coords.latitude,
         lng: position.coords.longitude,
@@ -188,6 +206,9 @@ function AccountSheetBody() {
         accuracyMeters: position.coords.accuracy ?? null,
         mocked: position.mocked === true,
       });
+      if (!isMountedRef.current || activeUserIdRef.current !== initiatingUserId) {
+        return;
+      }
       setLocationNotice(
         wasVerifiedLocal && !updated.isVerifiedLocal
           ? `San Antonio area updated to ${updated.neighborhoodName}. Verified Local badge reset until your next check-ins.`
@@ -195,11 +216,15 @@ function AccountSheetBody() {
       );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Unable to update your San Antonio location.",
-      );
+      if (isMountedRef.current && activeUserIdRef.current === initiatingUserId) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Unable to update your San Antonio location.",
+        );
+      }
     } finally {
-      setBusyAction(null);
+      if (isMountedRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 

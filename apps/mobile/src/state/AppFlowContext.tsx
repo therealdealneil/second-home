@@ -282,6 +282,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const connectionsRequestGenRef = useRef(0);
   const connectionsLoadingGenRef = useRef(0);
   const blockedMembersByHouseholdRef = useRef<Map<string, readonly string[]>>(new Map());
+  const locationMutationGenRef = useRef(0);
   const connectedHouseholdsGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
@@ -311,6 +312,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const loadMyProfileAndConnections = useCallback(async (userId: string) => {
     const startingVouchGen = vouchMutationGenRef.current;
+    const startingLocationGen = locationMutationGenRef.current;
     const startingLifetime = accountLifetimeIdRef.current;
     const profileGen = ++profileRequestGenRef.current;
     const connGen = ++connectionsRequestGenRef.current;
@@ -336,7 +338,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (profileGen === profileRequestGenRef.current) {
+      if (
+        profileGen === profileRequestGenRef.current &&
+        startingLocationGen === locationMutationGenRef.current
+      ) {
         if (profileResult.status === "fulfilled" && profileResult.value) {
           const { profile, household, inviteCode } = profileResult.value;
           setMyHousehold({
@@ -1373,6 +1378,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
+      locationMutationGenRef.current += 1;
       trackedDispatch({ type: "SELECT_ORIGIN", origin });
       setMyHousehold((prev) => (prev ? { ...prev, isHometownVisitVerified: nextVerified } : prev));
       await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
@@ -1392,6 +1398,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       ) {
         return { neighborhoodName, isVerifiedLocal: updated.isVerifiedLocal };
       }
+      locationMutationGenRef.current += 1;
       trackedDispatch({
         type: "UPDATE_CONFIRMED_NEIGHBORHOOD",
         neighborhood: {

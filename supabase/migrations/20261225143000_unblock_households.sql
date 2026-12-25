@@ -253,8 +253,19 @@ begin
     )
   );
 
-  -- Invalidate any surviving pending/accepted connections between the caller and
-  -- members of the target household so unblocking never restores WhatsApp handoffs.
+  -- Remove only the caller's own block ownership records for the target household.
+  delete from public.user_blocks ub
+  where ub.blocker_id = v_uid
+    and exists (
+      select 1 from public.users u
+      where u.id = ub.blocked_user_id and u.household_id = p_target_household_id
+    );
+
+  get diagnostics v_removed = row_count;
+
+  -- Invalidate any surviving pending/accepted connections between the caller
+  -- and target household, and household-wide when no blocks remain between them,
+  -- so unblocking never restores prior connections or WhatsApp handoffs.
   delete from public.connections c
   where c.status in (
       'pending'::public.connection_status_enum,
@@ -270,17 +281,35 @@ begin
         select 1 from public.users u
         where u.id = c.requester_id and u.household_id = p_target_household_id
       ))
+      or (
+        not exists (
+          select 1
+          from public.user_blocks ub
+          join public.users u_blocker on u_blocker.id = ub.blocker_id
+          join public.users u_blocked on u_blocked.id = ub.blocked_user_id
+          where (
+            u_blocker.household_id = v_caller_household_id
+            and u_blocked.household_id = p_target_household_id
+          ) or (
+            u_blocker.household_id = p_target_household_id
+            and u_blocked.household_id = v_caller_household_id
+          )
+        )
+        and (
+          (exists (
+            select 1 from public.users u1 where u1.id = c.requester_id and u1.household_id = v_caller_household_id
+          ) and exists (
+            select 1 from public.users u2 where u2.id = c.recipient_id and u2.household_id = p_target_household_id
+          ))
+          or
+          (exists (
+            select 1 from public.users u1 where u1.id = c.requester_id and u1.household_id = p_target_household_id
+          ) and exists (
+            select 1 from public.users u2 where u2.id = c.recipient_id and u2.household_id = v_caller_household_id
+          ))
+        )
+      )
     );
-
-  -- Remove only the caller's own block ownership records for the target household.
-  delete from public.user_blocks ub
-  where ub.blocker_id = v_uid
-    and exists (
-      select 1 from public.users u
-      where u.id = ub.blocked_user_id and u.household_id = p_target_household_id
-    );
-
-  get diagnostics v_removed = row_count;
 
   -- Remove blocked connection rows between the caller and target household members
   -- whenever neither side has a remaining user_blocks entry.
