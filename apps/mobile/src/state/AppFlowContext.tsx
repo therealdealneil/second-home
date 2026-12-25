@@ -56,6 +56,9 @@ import type { RawGpsFix } from "@/hooks/useSanAntonioLocation";
 import { useForegroundGpsHeartbeat } from "@/hooks/useForegroundGpsHeartbeat";
 import {
   blockLiveUser,
+  unblockLiveHousehold,
+  updateLiveHouseholdLocation,
+  updateLiveMyHometown,
   createLiveCommunityPin,
   createLiveHousehold,
   fetchCurrentUserProfileAndHousehold,
@@ -108,6 +111,7 @@ export type MyHouseholdSummary = {
   neighborhoodName: string | null;
   isVerifiedLocal: boolean;
   isHometownVisitVerified: boolean;
+  isHouseholdAdmin: boolean;
   whatsappAlertsOptIn: boolean;
 };
 
@@ -203,8 +207,14 @@ type AppFlowContextValue = {
     householdId: string;
     memberUserIds: readonly string[];
   }) => Promise<void>;
+  unblockHousehold: (householdId: string) => Promise<void>;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => Promise<void>;
   setWhatsappAlertsOptIn: (enabled: boolean) => Promise<void>;
+  updateMyHometown: (origin: GujaratLocation) => Promise<void>;
+  updateHouseholdLocation: (gps: RawGpsFix) => Promise<{
+    neighborhoodName: string;
+    isVerifiedLocal: boolean;
+  }>;
   applyTrustFlags: (flags: { isVerifiedLocal: boolean; isHometownVisitVerified: boolean }) => void;
   refreshCommunityPins: (categoryOverride?: CommunityPinCategory | null) => Promise<void>;
   toggleShowCommunityPins: () => void;
@@ -335,6 +345,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             neighborhoodName: household.neighborhood_name,
             isVerifiedLocal: household.is_verified_local,
             isHometownVisitVerified: profile.is_hometown_visit_verified,
+            isHouseholdAdmin: profile.is_household_admin,
             whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
           });
           setMyProfile({
@@ -872,6 +883,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             neighborhoodName: joined.neighborhoodName,
             isVerifiedLocal: joined.isVerifiedLocal,
             isHometownVisitVerified: false,
+            isHouseholdAdmin: false,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setMyProfile({
@@ -914,6 +926,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             neighborhoodName: created.neighborhoodName,
             isVerifiedLocal: created.isVerifiedLocal,
             isHometownVisitVerified: false,
+            isHouseholdAdmin: true,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setMyProfile({
@@ -1304,9 +1317,63 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       setLiveConnections((prev) =>
         prev.filter((conn) => conn.counterpartHouseholdId !== params.householdId),
       );
-      await refreshLiveConnections().catch(() => undefined);
+      void refreshLiveConnections().catch(() => undefined);
     },
     [authSession?.user?.id, refreshLiveConnections, trackedDispatch],
+  );
+
+  const unblockHousehold = useCallback(
+    async (householdId: string) => {
+      if (getSupabaseClient() && authSession?.user?.id) {
+        await unblockLiveHousehold(householdId);
+      }
+      trackedDispatch({
+        type: "UNBLOCK_HOUSEHOLD",
+        householdId,
+      });
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
+    },
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
+  );
+
+  const updateMyHometown = useCallback(
+    async (origin: GujaratLocation) => {
+      let nextVerified = false;
+      if (getSupabaseClient() && authSession?.user?.id) {
+        const result = await updateLiveMyHometown(origin.id);
+        nextVerified = result.is_hometown_visit_verified;
+      }
+      trackedDispatch({ type: "SELECT_ORIGIN", origin });
+      setMyHousehold((prev) => (prev ? { ...prev, isHometownVisitVerified: nextVerified } : prev));
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
+    },
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
+  );
+
+  const updateHouseholdLocation = useCallback(
+    async (gps: RawGpsFix): Promise<{ neighborhoodName: string; isVerifiedLocal: boolean }> => {
+      const updated = await updateLiveHouseholdLocation(gps);
+      const neighborhoodName = updated.neighborhoodName?.trim() || "San Antonio";
+      trackedDispatch({
+        type: "CONFIRM_NEIGHBORHOOD",
+        neighborhood: {
+          label: neighborhoodName,
+          fuzzedCenter: { lat: updated.publicLat, lng: updated.publicLng },
+        },
+      });
+      setMyHousehold((prev) =>
+        prev
+          ? {
+              ...prev,
+              neighborhoodName,
+              isVerifiedLocal: updated.isVerifiedLocal,
+            }
+          : prev,
+      );
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
+      return { neighborhoodName, isVerifiedLocal: updated.isVerifiedLocal };
+    },
+    [refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
   );
 
   const reportMember = useCallback(
@@ -1631,8 +1698,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       dismissVouchPrompt,
       blockHousehold,
+      unblockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
+      updateMyHometown,
+      updateHouseholdLocation,
       applyTrustFlags,
       refreshCommunityPins,
       toggleShowCommunityPins,
@@ -1691,8 +1761,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       dismissVouchPrompt,
       blockHousehold,
+      unblockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
+      updateMyHometown,
+      updateHouseholdLocation,
       applyTrustFlags,
       refreshCommunityPins,
       toggleShowCommunityPins,

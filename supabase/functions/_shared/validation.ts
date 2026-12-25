@@ -194,6 +194,12 @@ export const CreateHouseholdRequestSchema = z.object({
 });
 export type CreateHouseholdRequest = z.infer<typeof CreateHouseholdRequestSchema>;
 
+export const UpdateHouseholdLocationRequestSchema = z.object({
+  attestation: AttestationPayloadSchema,
+  gps: GpsFixInputSchema,
+});
+export type UpdateHouseholdLocationRequest = z.infer<typeof UpdateHouseholdLocationRequestSchema>;
+
 export const JoinHouseholdRequestSchema = z.object({
   attestation: AttestationPayloadSchema,
   gps: GpsFixInputSchema,

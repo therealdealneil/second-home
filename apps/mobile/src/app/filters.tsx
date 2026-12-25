@@ -14,15 +14,21 @@ import {
   type OriginMatchMode,
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
-import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function FiltersSheet() {
-  const router = useRouter();
+  return (
+    <AppBottomSheet snapPoints={["70%", "90%"]}>
+      <FiltersSheetBody />
+    </AppBottomSheet>
+  );
+}
+
+function FiltersSheetBody() {
+  const closeSheet = useAppBottomSheetClose();
   const { state, updateFilters } = useAppFlow();
 
   function setOriginMode(originMode: OriginMatchMode) {
@@ -57,134 +63,130 @@ export default function FiltersSheet() {
   }
 
   return (
-    <AppBottomSheet snapPoints={["70%", "90%"]}>
-      <SheetScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        bottomPadding={16}
-      >
-        <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
-        <Text style={styles.title}>Filter San Antonio Matches</Text>
-        <Text style={styles.sectionLabel}>Who to Show</Text>
-        <View style={styles.pillsRow}>
-          {CONNECTION_MAP_VIEWS.map((view) => {
-            const selected = state.filters.connectionView === view;
-            return (
-              <Pressable
-                key={view}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                style={[styles.pill, selected && styles.pillSelected]}
-                onPress={() => setConnectionView(view)}
-              >
-                <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
-                  {CONNECTION_MAP_VIEW_LABELS[view]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={styles.sectionLabel}>Origin Match</Text>
-        <View style={styles.pillsRow}>
-          <Pressable
-            style={[styles.pill, state.filters.originMode === "exact_town" && styles.pillSelected]}
-            onPress={() => setOriginMode("exact_town")}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                state.filters.originMode === "exact_town" && styles.pillTextSelected,
-              ]}
+    <SheetScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      bottomPadding={16}
+    >
+      <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
+      <Text style={styles.title}>Filter San Antonio Matches</Text>
+      <Text style={styles.sectionLabel}>Who to Show</Text>
+      <View style={styles.pillsRow}>
+        {CONNECTION_MAP_VIEWS.map((view) => {
+          const selected = state.filters.connectionView === view;
+          return (
+            <Pressable
+              key={view}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              style={[styles.pill, selected && styles.pillSelected]}
+              onPress={() => setConnectionView(view)}
             >
-              Exact Town{state.selectedOrigin ? ` (${state.selectedOrigin.name})` : ""}
-            </Text>
-          </Pressable>
-          <Pressable
-            style={[styles.pill, state.filters.originMode === "all_gujarat" && styles.pillSelected]}
-            onPress={() => setOriginMode("all_gujarat")}
+              <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
+                {CONNECTION_MAP_VIEW_LABELS[view]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Text style={styles.sectionLabel}>Origin Match</Text>
+      <View style={styles.pillsRow}>
+        <Pressable
+          style={[styles.pill, state.filters.originMode === "exact_town" && styles.pillSelected]}
+          onPress={() => setOriginMode("exact_town")}
+        >
+          <Text
+            style={[
+              styles.pillText,
+              state.filters.originMode === "exact_town" && styles.pillTextSelected,
+            ]}
           >
-            <Text
-              style={[
-                styles.pillText,
-                state.filters.originMode === "all_gujarat" && styles.pillTextSelected,
-              ]}
+            Exact Town{state.selectedOrigin ? ` (${state.selectedOrigin.name})` : ""}
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[styles.pill, state.filters.originMode === "all_gujarat" && styles.pillSelected]}
+          onPress={() => setOriginMode("all_gujarat")}
+        >
+          <Text
+            style={[
+              styles.pillText,
+              state.filters.originMode === "all_gujarat" && styles.pillTextSelected,
+            ]}
+          >
+            All Gujarat
+          </Text>
+        </Pressable>
+      </View>
+
+      <Text style={styles.sectionLabel}>San Antonio Radius (max 25 mi)</Text>
+      <View style={styles.pillsRow}>
+        {DISCOVERY_RADIUS_OPTIONS_MILES.map((miles) => {
+          const selected = state.filters.radiusMiles === miles;
+          return (
+            <Pressable
+              key={miles}
+              style={[styles.pill, selected && styles.pillSelected]}
+              onPress={() => setRadius(miles)}
             >
-              All Gujarat
-            </Text>
-          </Pressable>
-        </View>
+              <Text style={[styles.pillText, selected && styles.pillTextSelected]}>{miles} mi</Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
-        <Text style={styles.sectionLabel}>San Antonio Radius (max 25 mi)</Text>
-        <View style={styles.pillsRow}>
-          {DISCOVERY_RADIUS_OPTIONS_MILES.map((miles) => {
-            const selected = state.filters.radiusMiles === miles;
-            return (
-              <Pressable
-                key={miles}
-                style={[styles.pill, selected && styles.pillSelected]}
-                onPress={() => setRadius(miles)}
-              >
-                <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
-                  {miles} mi
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+      <Text style={styles.sectionLabel}>Age Bracket</Text>
+      <View style={styles.pillsRow}>
+        {AGE_BRACKETS.map((bracket) => {
+          const selected = state.filters.ageBrackets.includes(bracket);
+          return (
+            <Pressable
+              key={bracket}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: selected }}
+              style={[styles.pill, selected && styles.pillSelected]}
+              onPress={() => toggleAgeBracket(bracket)}
+            >
+              <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
+                {AGE_BRACKET_LABELS[bracket]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
-        <Text style={styles.sectionLabel}>Age Bracket</Text>
-        <View style={styles.pillsRow}>
-          {AGE_BRACKETS.map((bracket) => {
-            const selected = state.filters.ageBrackets.includes(bracket);
-            return (
-              <Pressable
-                key={bracket}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected }}
-                style={[styles.pill, selected && styles.pillSelected]}
-                onPress={() => toggleAgeBracket(bracket)}
-              >
-                <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
-                  {AGE_BRACKET_LABELS[bracket]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={styles.sectionLabel}>Life Stage</Text>
-        <View style={styles.pillsRow}>
-          {LIFE_STAGES.map((stage) => {
-            const selected = state.filters.lifeStages.includes(stage);
-            return (
-              <Pressable
-                key={stage}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected }}
-                style={[styles.pill, selected && styles.pillSelected]}
-                onPress={() => toggleLifeStage(stage)}
-              >
-                <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
-                  {LIFE_STAGE_LABELS[stage]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <View style={styles.footerRow}>
-          <Pressable
-            style={styles.secondaryButton}
-            onPress={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
-          >
-            <Text style={styles.secondaryButtonText}>Reset</Text>
-          </Pressable>
-          <Pressable style={styles.primaryButton} onPress={() => dismissOrReturnHome(router)}>
-            <Text style={styles.primaryButtonText}>Apply Filters</Text>
-          </Pressable>
-        </View>
-      </SheetScrollView>
-    </AppBottomSheet>
+      <Text style={styles.sectionLabel}>Life Stage</Text>
+      <View style={styles.pillsRow}>
+        {LIFE_STAGES.map((stage) => {
+          const selected = state.filters.lifeStages.includes(stage);
+          return (
+            <Pressable
+              key={stage}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: selected }}
+              style={[styles.pill, selected && styles.pillSelected]}
+              onPress={() => toggleLifeStage(stage)}
+            >
+              <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
+                {LIFE_STAGE_LABELS[stage]}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.footerRow}>
+        <Pressable
+          style={styles.secondaryButton}
+          onPress={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
+        >
+          <Text style={styles.secondaryButtonText}>Reset</Text>
+        </Pressable>
+        <Pressable style={styles.primaryButton} onPress={closeSheet}>
+          <Text style={styles.primaryButtonText}>Apply Filters</Text>
+        </Pressable>
+      </View>
+    </SheetScrollView>
   );
 }
 

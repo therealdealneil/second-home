@@ -90,6 +90,7 @@ export type AppFlowAction =
       memberUserIds: readonly string[];
       timestamp?: string;
     }
+  | { type: "UNBLOCK_HOUSEHOLD"; householdId: string; memberUserIds?: readonly string[] }
   | { type: "REPORT_MEMBER"; userId: string; reasonCode: ReportReasonCode }
   | { type: "RESET_FLOW" };
 
@@ -432,6 +433,25 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
       return {
         ...state,
         blockedHouseholdIds,
+        connectionsByUserId: nextConnections,
+      };
+    }
+
+    case "UNBLOCK_HOUSEHOLD": {
+      if (!state.blockedHouseholdIds.includes(action.householdId)) {
+        return state;
+      }
+      const nextConnections = { ...state.connectionsByUserId };
+      if (action.memberUserIds && action.memberUserIds.length > 0) {
+        for (const memberId of action.memberUserIds) {
+          if (nextConnections[memberId]?.status === "blocked") {
+            delete nextConnections[memberId];
+          }
+        }
+      }
+      return {
+        ...state,
+        blockedHouseholdIds: state.blockedHouseholdIds.filter((id) => id !== action.householdId),
         connectionsByUserId: nextConnections,
       };
     }

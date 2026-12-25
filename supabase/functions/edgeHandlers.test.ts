@@ -31,6 +31,7 @@ import { createWaitlistSignupHandler } from "./waitlist-signup/handler.ts";
 import { createWebCommunityPinsHandler } from "./web-community-pins/handler.ts";
 import { createWebH3DensityHandler } from "./web-h3-density/handler.ts";
 import { createCreateCommunityPinHandler } from "./create-community-pin/handler.ts";
+import { createUpdateHouseholdLocationHandler } from "./update-household-location/handler.ts";
 
 function createInMemoryRedis(initialNowMs = 1_700_000_000_000): {
   client: UpstashRedisClient;
@@ -405,6 +406,29 @@ function createInMemoryDb(authUsers: Record<string, AuthUser>): {
         neighborhood_name: row.neighborhood_name,
         invite_code: row.invite_code,
         is_verified_local: row.is_verified_local,
+      };
+    },
+    async updateHouseholdLocationAtomic(input) {
+      const user = users.get(input.userId);
+      if (!user) {
+        throw new Error("USER_NOT_FOUND");
+      }
+      const household = households.get(user.household_id);
+      if (!household) {
+        throw new Error("HOUSEHOLD_NOT_FOUND");
+      }
+      household.exact_current_geog = encodeEwkbPoint(input.exactPoint.lng, input.exactPoint.lat);
+      household.public_current_geog = encodeEwkbPoint(input.publicPoint.lng, input.publicPoint.lat);
+      household.h3_index_res7 = input.h3IndexRes7;
+      household.neighborhood_name = input.neighborhoodName;
+      return {
+        household_id: household.id,
+        neighborhood_name: input.neighborhoodName,
+        h3_index_res7: input.h3IndexRes7,
+        public_lat: input.publicPoint.lat,
+        public_lng: input.publicPoint.lng,
+        is_verified_local: household.is_verified_local,
+        location_updated_at: input.nowIso,
       };
     },
     async createUserProfile(input) {
@@ -4840,85 +4864,6 @@ describe("send-connection-request known_friend flow", () => {
   });
 });
 
-describe("onboarding profile field anti-abuse validation", () => {
-  it("rejects URLs and phone numbers in create-household and join-household payloads", async () => {
-    const redis = createInMemoryRedis();
-    const userId = "11111111-1111-4111-8111-111111111111";
-    const { db } = createInMemoryDb({ "jwt-u": { id: userId, phone: "+12105550101" } });
-
-    const createHandler = createCreateHouseholdHandler({
-      db,
-      redis: redis.client,
-      attestation: { redis: redis.client, mode: "dev_bypass" },
-      latLngToH3Res7: () => "874880102ffffff",
-    });
-    const joinHandler = createJoinHouseholdHandler({
-      db,
-      redis: redis.client,
-      attestation: { redis: redis.client, mode: "dev_bypass" },
-    });
-
-    const baseAttestation = {
-      platform: "android",
-      nonce: "onboard_nonce_1234567890",
-      token: "t",
-      payloadHash: "a".repeat(64),
-    };
-    const baseGps = { lat: 29.5124, lng: -98.5742, accuracyMeters: 10, mocked: false };
-
-    const createBadPayloads = [
-      {
-        attestation: baseAttestation,
-        gps: baseGps,
-        hometownLocationId: "vadodara-alkapuri",
-        firstName: "https://spam.example",
-      },
-      {
-        attestation: baseAttestation,
-        gps: baseGps,
-        hometownLocationId: "vadodara-alkapuri",
-        firstName: "Aarav",
-        displayLabel: "Patel +1 (210) 555-0199",
-      },
-      {
-        attestation: baseAttestation,
-        gps: baseGps,
-        hometownLocationId: "vadodara-alkapuri",
-        firstName: "Aarav",
-        interests: ["wa.me/12105550199"],
-      },
-    ];
-
-    for (const payload of createBadPayloads) {
-      const res = await createHandler(
-        new Request("https://edge.local/create-household", {
-          method: "POST",
-          headers: { Authorization: "Bearer jwt-u", "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        }),
-      );
-      expect(res.status).toBe(400);
-      expect(await res.json()).toMatchObject({ error: "invalid_request" });
-    }
-
-    const joinBadPayloads = [
-      {
-        attestation: baseAttestation,
-        gps: baseGps,
-        inviteCode: "abc123def456",
-        hometownLocationId: "surat-vesu",
-        firstName: "210-555-0199",
-      },
-      {
-        attestation: baseAttestation,
-        gps: baseGps,
-        inviteCode: "abc123def456",
-        hometownLocationId: "surat-vesu",
-        firstName: "Diya",
-        interests: ["https://evil.example"],
-      },
-    ];
-
     for (const payload of joinBadPayloads) {
       const res = await joinHandler(
         new Request("https://edge.local/join-household", {
@@ -4930,5 +4875,181 @@ describe("onboarding profile field anti-abuse validation", () => {
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ error: "invalid_request" });
     }
+  });
+});
+
+describe("update-household-location handler", () => {
+  const USER_ADMIN = "10000000-0000-4000-8000-0000000000a1";
+
+  async function makeRequest(
+    redis: ReturnType<typeof createInMemoryRedis>,
+    userId: string,
+    nonce: string,
+    gps: { lat: number; lng: number; accuracyMeters?: number; mocked?: boolean },
+  ) {
+    await redis.client.setEx(`auth_nonce:${userId}:${nonce}`, 60, "1");
+    const body = { gps };
+    const payloadHash = await sha256Hex(canonicalizeAttestationPayload(body));
+    return new Request("https://edge.local/update-household-location", {
+      method: "POST",
+      headers: { Authorization: "Bearer jwt-admin", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...body,
+        attestation: {
+          platform: "android",
+          nonce,
+          token: "t",
+          payloadHash,
+        },
+      }),
+    });
+  }
+
+  it("updates household location for an existing admin inside San Antonio with static fuzzing", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb({
+      "jwt-admin": { id: USER_ADMIN, phone: "+12105550199" },
+    });
+    await db.createHouseholdWithAdmin({
+      displayLabel: "Admin Home",
+      lifeStage: "couple",
+      exactPoint: { lat: 29.51, lng: -98.57 },
+      publicPoint: { lat: 29.52, lng: -98.56 },
+      h3IndexRes7: "874880102ffffff",
+      neighborhoodName: "Medical Center",
+      userId: USER_ADMIN,
+      firstName: "Aarav",
+      avatarUrl: null,
+      phoneE164: "+12105550199",
+      ageBracket: "30s",
+      hometownName: "Alkapuri, Vadodara",
+      hometownDistrict: "Vadodara",
+      hometownPoint: { lat: 22.3119, lng: 73.1723 },
+      interests: [],
+      status: "active",
+      whatsappAlertsOptIn: false,
+      lastVerifiedAt: "2023-11-14T20:00:00.000Z",
+    });
+
+    const handler = createUpdateHouseholdLocationHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      latLngToH3Res7: () => "87489e64cffffff",
+      rng: () => 0.5,
+      nowMs: () => 1_700_000_100_000,
+    });
+
+    const res = await handler(
+      await makeRequest(redis, USER_ADMIN, "update_loc_nonce_0001", {
+        lat: 29.6512,
+        lng: -98.4811,
+        accuracyMeters: 12,
+      }),
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json.h3IndexRes7).toBe("87489e64cffffff");
+    expect(json.publicLat).not.toBe(29.6512);
+    expect(json.exact_current_geog).toBeUndefined();
+  });
+
+  it("maps ADMIN_REQUIRED to 403 and LOCATION_COOLDOWN_ACTIVE to 429", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb({
+      "jwt-admin": { id: USER_ADMIN, phone: "+12105550199" },
+    });
+    await db.createHouseholdWithAdmin({
+      displayLabel: "Shared Home",
+      lifeStage: "couple",
+      exactPoint: { lat: 29.51, lng: -98.57 },
+      publicPoint: { lat: 29.52, lng: -98.56 },
+      h3IndexRes7: "874880102ffffff",
+      neighborhoodName: "Medical Center",
+      userId: USER_ADMIN,
+      firstName: "Meera",
+      avatarUrl: null,
+      phoneE164: "+12105550199",
+      ageBracket: "30s",
+      hometownName: "Alkapuri, Vadodara",
+      hometownDistrict: "Vadodara",
+      hometownPoint: { lat: 22.3119, lng: 73.1723 },
+      interests: [],
+      status: "active",
+      whatsappAlertsOptIn: false,
+      lastVerifiedAt: "2026-12-01T00:00:00.000Z",
+    });
+
+    const nonAdminHandler = createUpdateHouseholdLocationHandler({
+      db: {
+        ...db,
+        async updateHouseholdLocationAtomic() {
+          throw new Error("ADMIN_REQUIRED: Only the household admin can update.");
+        },
+      },
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      latLngToH3Res7: () => "87489e64cffffff",
+    });
+    const forbiddenRes = await nonAdminHandler(
+      await makeRequest(redis, USER_ADMIN, "update_loc_nonce_0002", {
+        lat: 29.5124,
+        lng: -98.5742,
+        accuracyMeters: 10,
+      }),
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    const cooldownHandler = createUpdateHouseholdLocationHandler({
+      db: {
+        ...db,
+        async updateHouseholdLocationAtomic() {
+          throw new Error("LOCATION_COOLDOWN_ACTIVE: wait 30 days");
+        },
+      },
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      latLngToH3Res7: () => "87489e64cffffff",
+    });
+    const cooldownRes = await cooldownHandler(
+      await makeRequest(redis, USER_ADMIN, "update_loc_nonce_0003", {
+        lat: 29.5124,
+        lng: -98.5742,
+        accuracyMeters: 10,
+      }),
+    );
+    expect(cooldownRes.status).toBe(429);
+  });
+
+  it("rejects users without a household (404) and coordinates outside San Antonio (422)", async () => {
+    const redis = createInMemoryRedis();
+    const { db } = createInMemoryDb({
+      "jwt-admin": { id: USER_ADMIN, phone: "+12105550199" },
+    });
+    const handler = createUpdateHouseholdLocationHandler({
+      db,
+      redis: redis.client,
+      attestation: { redis: redis.client, mode: "dev_bypass" },
+      latLngToH3Res7: () => "87489e64cffffff",
+    });
+
+    const missingRes = await handler(
+      await makeRequest(redis, USER_ADMIN, "update_loc_nonce_0004", {
+        lat: 29.5124,
+        lng: -98.5742,
+        accuracyMeters: 10,
+      }),
+    );
+    expect(missingRes.status).toBe(404);
+
+    const outsideRes = await handler(
+      await makeRequest(redis, USER_ADMIN, "update_loc_nonce_0005", {
+        lat: 30.2672,
+        lng: -97.7431,
+        accuracyMeters: 10,
+      }),
+    );
+    expect(outsideRes.status).toBe(422);
+>>>>>>> 05c40fe (feat(mobile,supabase): resolve UX polish, unblock families, and location editing issues)
   });
 });

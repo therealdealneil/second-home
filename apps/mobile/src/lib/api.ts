@@ -9,6 +9,7 @@ import {
   MapQueryResponseSchema,
   MyVouchRowsSchema,
   RespondConnectionRowsSchema,
+  RpcBlockedHouseholdRowsSchema,
   RpcCommunityPinRowsSchema,
   RpcConnectedHouseholdRowsSchema,
   RpcMyConnectionRowsSchema,
@@ -17,11 +18,15 @@ import {
   SendConnectionResponseSchema,
   SendSmsOtpResponseSchema,
   ToggleCommunityPinEndorsementResponseSchema,
+  UnblockHouseholdRowsSchema,
+  UpdateHouseholdLocationResponseSchema,
+  UpdateMyHometownRowsSchema,
   UpdateMyProfileRpcRowsSchema,
   VouchForUserRowsSchema,
   WaitlistSignupResponseSchema,
   WithdrawConnectionRowsSchema,
   mapBlurredPreviewResponseToResult,
+  mapRpcBlockedHouseholdRow,
   mapRpcCommunityPinRowToPin,
   mapRpcConnectedHouseholdToDetail,
   mapRpcHouseholdToPin,
@@ -29,6 +34,7 @@ import {
   mapWebCommunityPinRowToPin,
   normalizePhoneE164,
   type AgeBracket,
+  type BlockedHouseholdSummary,
   type BlurredPreviewResult,
   type CommunityPin,
   type CommunityPinCategory,
@@ -52,6 +58,8 @@ import {
   type SchemaParser,
   type SendConnectionResponse,
   type ToggleCommunityPinEndorsementResponse,
+  type UpdateHouseholdLocationResponse,
+  type UpdateMyHometownRow,
   type UpdateMyProfileRpcRow,
   type VouchForUserRow,
   type WaitlistMetro,
@@ -500,6 +508,70 @@ export async function blockLiveUser(targetUserId: string): Promise<void> {
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function fetchBlockedHouseholds(): Promise<BlockedHouseholdSummary[]> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("list_blocked_households");
+  if (error) {
+    throw new Error(error.message);
+  }
+  return RpcBlockedHouseholdRowsSchema.parse(data ?? []).map(mapRpcBlockedHouseholdRow);
+}
+
+export async function unblockLiveHousehold(targetHouseholdId: string): Promise<void> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("unblock_household", {
+    p_target_household_id: targetHouseholdId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  UnblockHouseholdRowsSchema.parse(data ?? []);
+}
+
+export async function updateLiveMyHometown(locationId: string): Promise<UpdateMyHometownRow> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("update_my_hometown", {
+    p_location_id: locationId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const rows = UpdateMyHometownRowsSchema.parse(data ?? []);
+  const first = rows[0];
+  if (!first) {
+    throw new Error("Hometown update did not return a confirmation.");
+  }
+  return first;
+}
+
+export async function updateLiveHouseholdLocation(gps: {
+  lat: number;
+  lng: number;
+  accuracyMeters?: number | null;
+  mocked?: boolean;
+}): Promise<UpdateHouseholdLocationResponse> {
+  const normalizedGps: Record<string, unknown> = {
+    lat: gps.lat,
+    lng: gps.lng,
+  };
+  if (
+    typeof gps.accuracyMeters === "number" &&
+    Number.isFinite(gps.accuracyMeters) &&
+    gps.accuracyMeters > 0
+  ) {
+    normalizedGps.accuracyMeters = gps.accuracyMeters;
+  }
+  if (typeof gps.mocked === "boolean") {
+    normalizedGps.mocked = gps.mocked;
+  }
+  return invokeAttestedEdgeFunction(
+    "update-household-location",
+    { gps: normalizedGps },
+    UpdateHouseholdLocationResponseSchema,
+    "Unable to update household location right now.",
+  );
 }
 
 export async function fetchMyVouchedUserIds(userId: string): Promise<string[]> {

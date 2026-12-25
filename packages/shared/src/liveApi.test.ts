@@ -7,14 +7,19 @@ import {
   LiveConnectionRecordSchema,
   MapQueryResponseSchema,
   RegisterAppleKeyResponseSchema,
+  RpcBlockedHouseholdRowsSchema,
   RpcConnectedHouseholdRowsSchema,
   RpcMyConnectionRowsSchema,
   SafeUserProfileRowSchema,
   SendConnectionResponseSchema,
   SendSmsOtpResponseSchema,
+  UnblockHouseholdRowsSchema,
+  UpdateHouseholdLocationResponseSchema,
+  UpdateMyHometownRowsSchema,
   UpdateMyProfileRpcRowsSchema,
   WithdrawConnectionRowsSchema,
   mapBlurredPreviewResponseToResult,
+  mapRpcBlockedHouseholdRow,
   mapRpcConnectedHouseholdToDetail,
   mapRpcHouseholdToPin,
   mapRpcMyConnectionRowToRecord,
@@ -417,4 +422,55 @@ describe("liveApi schemas and mappers", () => {
     expect(updated[0]?.alma_mater).toBe("MSU Baroda");
     expect(updated[0]?.display_label).toBe("Shah Household");
   });
-});
+
+  it("parses and maps list_blocked_households and unblock_household RPC rows", () => {
+    const blockedRows = RpcBlockedHouseholdRowsSchema.parse([
+      {
+        household_id: "10000000-0000-4000-8000-000000000009",
+        display_label: null,
+        neighborhood_name: "  Stone Oak  ",
+        blocked_at: "2026-12-25T12:00:00.000Z",
+      },
+    ]);
+    const mapped = mapRpcBlockedHouseholdRow(blockedRows[0]!);
+    expect(mapped).toEqual({
+      householdId: "10000000-0000-4000-8000-000000000009",
+      displayLabel: "Blocked Household",
+      neighborhoodName: "Stone Oak",
+      blockedAt: "2026-12-25T12:00:00.000Z",
+    });
+
+    const unblocked = UnblockHouseholdRowsSchema.parse([
+      {
+        unblocked_household_id: "10000000-0000-4000-8000-000000000009",
+        removed_count: 2,
+      },
+    ]);
+    expect(unblocked[0]?.removed_count).toBe(2);
+  });
+
+  it("validates update_my_hometown and update-household-location schemas", () => {
+    const hometown = UpdateMyHometownRowsSchema.parse([
+      {
+        hometown_name: "Alkapuri, Vadodara",
+        hometown_district: "Vadodara",
+        hometown_lat: 22.3119,
+        hometown_lng: 73.1723,
+        is_hometown_visit_verified: false,
+      },
+    ]);
+    expect(hometown[0]?.hometown_district).toBe("Vadodara");
+    expect(hometown[0]?.is_hometown_visit_verified).toBe(false);
+
+    const updated = UpdateHouseholdLocationResponseSchema.parse({
+      householdId: "10000000-0000-4000-8000-000000000001",
+      neighborhoodName: "Stone Oak",
+      h3IndexRes7: "87489e64cffffff",
+      publicLat: 29.651,
+      publicLng: -98.481,
+      isVerifiedLocal: false,
+      locationUpdatedAt: "2026-12-25T15:00:00.000Z",
+    });
+    expect(updated.neighborhoodName).toBe("Stone Oak");
+    expect(updated.isVerifiedLocal).toBe(false);
+  });

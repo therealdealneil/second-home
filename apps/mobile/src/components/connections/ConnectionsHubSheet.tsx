@@ -20,11 +20,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
-import { dismissOrReturnHome } from "@/lib/navigation";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -55,11 +54,29 @@ function formatShortHometown(name: string): string {
 }
 
 export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
+  const { state, isHydrated } = useAppFlow();
+
+  if (!isHydrated) {
+    return null;
+  }
+
+  if (!state.isAuthenticated) {
+    return <Redirect href="/" />;
+  }
+
+  return (
+    <AppBottomSheet snapPoints={["70%", "92%"]}>
+      <ConnectionsHubSheetBody initialTab={initialTab} />
+    </AppBottomSheet>
+  );
+}
+
+function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
   const router = useRouter();
+  const closeSheet = useAppBottomSheetClose();
   const { isOffline } = useNetworkStatus();
   const {
     state,
-    isHydrated,
     myProfile,
     acceptedConnections,
     incomingPendingRequests,
@@ -94,14 +111,6 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [recentlyAcceptedIds, setRecentlyAcceptedIds] = useState<string[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  if (!isHydrated) {
-    return null;
-  }
-
-  if (!state.isAuthenticated) {
-    return <Redirect href="/" />;
-  }
 
   const hasKnownFriends = acceptedConnections.some((c) => c.relationshipType === "known_friend");
   const effectiveConnectedFilter: ConnectedFilter = hasKnownFriends ? connectedFilter : "all";
@@ -255,7 +264,7 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
   function handleViewCircleOnMap() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     updateFilters({ connectionView: "my_circle" });
-    dismissOrReturnHome(router);
+    closeSheet();
   }
 
   function handleLocate(conn: LiveConnectionRecord) {
@@ -278,13 +287,12 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
       zoomLevel: isGujarat ? 10.6 : 12.6,
       region: state.mapRegion,
     });
-    dismissOrReturnHome(router);
+    closeSheet();
   }
 
   return (
-    <AppBottomSheet snapPoints={["70%", "92%"]}>
-      <SheetScrollView
-        style={styles.container}
+    <SheetScrollView
+      style={styles.container}
         contentContainerStyle={styles.scrollContent}
         bottomPadding={20}
       >
@@ -311,7 +319,7 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
               accessibilityRole="button"
               accessibilityLabel="Close connections"
               style={styles.iconBtn}
-              onPress={() => dismissOrReturnHome(router)}
+              onPress={closeSheet}
             >
               <Ionicons name="close" size={20} color="#475569" />
             </Pressable>
@@ -845,11 +853,10 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
           </>
         ) : null}
 
-        <Pressable style={styles.closeBtn} onPress={() => dismissOrReturnHome(router)}>
+        <Pressable style={styles.closeBtn} onPress={closeSheet}>
           <Text style={styles.closeBtnText}>Close</Text>
         </Pressable>
       </SheetScrollView>
-    </AppBottomSheet>
   );
 }
 

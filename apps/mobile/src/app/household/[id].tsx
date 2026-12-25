@@ -20,7 +20,7 @@ import {
   type ReportReasonCode,
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 import { useEffect, useState, useRef } from "react";
 import {
   ActivityIndicator,
@@ -31,11 +31,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { fetchLiveMatchingHouseholds } from "@/lib/api";
-import { dismissOrReturnHome } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
@@ -46,12 +45,30 @@ type ComposerSelection = {
 };
 
 export default function HouseholdDrawerSheet() {
-  const router = useRouter();
+  const { state, isHydrated } = useAppFlow();
+
+  if (!isHydrated) {
+    return null;
+  }
+
+  // Never allow direct deep links into /household/[id] to bypass the soft auth wall.
+  if (!state.isAuthenticated) {
+    return <Redirect href="/" />;
+  }
+
+  return (
+    <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
+      <HouseholdDrawerBody />
+    </AppBottomSheet>
+  );
+}
+
+function HouseholdDrawerBody() {
+  const closeSheet = useAppBottomSheetClose();
   const bottomPadding = useSheetBottomPadding(20);
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const {
     state,
-    isHydrated,
     myProfile,
     liveHouseholds,
     connectedHouseholds,
@@ -91,7 +108,6 @@ export default function HouseholdDrawerSheet() {
   const isBlocked = Boolean(householdId && state.blockedHouseholdIds.includes(householdId));
   const hasFallbackError = Boolean(householdId && fallbackError?.householdId === householdId);
   const shouldFetchFallback = Boolean(
-    isHydrated &&
     state.isAuthenticated &&
     isLiveMode &&
     householdId &&
@@ -179,16 +195,21 @@ export default function HouseholdDrawerSheet() {
   const [busyMemberCounts, setBusyMemberCounts] = useState<Record<string, number>>({});
   const busyMembersRef = useRef<Set<string>>(new Set());
   const isBlockingRef = useRef(false);
+  const [closingAfterBlock, setClosingAfterBlock] = useState(false);
   const [whatsappFallbackNotice, setWhatsappFallbackNotice] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
-  if (!isHydrated) {
-    return null;
-  }
-
-  // Never allow direct deep links into /household/[id] to bypass the soft auth wall.
-  if (!state.isAuthenticated) {
-    return <Redirect href="/" />;
+  if (closingAfterBlock) {
+    return (
+      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+        <Text style={styles.title}>Household blocked</Text>
+        <Text style={styles.body}>
+          You blocked this household. It is hidden from your map and all WhatsApp handoffs are
+          revoked.
+        </Text>
+      </View>
+    );
   }
 
   if (
@@ -196,57 +217,51 @@ export default function HouseholdDrawerSheet() {
     (isLoadingDiscovery || isLoadingConnections || isLoadingFallback || shouldFetchFallback)
   ) {
     return (
-      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
-        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-          <ActivityIndicator size="large" color="#0F766E" />
-          <Text style={styles.body}>Loading household…</Text>
-        </View>
-      </AppBottomSheet>
+      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+        <ActivityIndicator size="large" color="#0F766E" />
+        <Text style={styles.body}>Loading household…</Text>
+      </View>
     );
   }
 
   if (!household && hasFallbackError && fallbackError && !isBlocked) {
     return (
-      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
-        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-          <Text style={styles.title}>Unable to load household</Text>
-          <Text style={styles.body}>{fallbackError.message}</Text>
-          <Pressable
-            style={styles.sayHelloBtn}
-            onPress={() => {
-              setFallbackError(null);
-            }}
-          >
-            <Text style={styles.sayHelloText}>Retry</Text>
-          </Pressable>
-          <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
-            <Text style={styles.secondaryButtonText}>Back to Map</Text>
-          </Pressable>
-        </View>
-      </AppBottomSheet>
+      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+        <Text style={styles.title}>Unable to load household</Text>
+        <Text style={styles.body}>{fallbackError.message}</Text>
+        <Pressable
+          style={styles.sayHelloBtn}
+          onPress={() => {
+            setFallbackError(null);
+          }}
+        >
+          <Text style={styles.sayHelloText}>Retry</Text>
+        </Pressable>
+        <Pressable style={styles.secondaryButton} onPress={closeSheet}>
+          <Text style={styles.secondaryButtonText}>Back to Map</Text>
+        </Pressable>
+      </View>
     );
   }
 
-  if (!household || state.blockedHouseholdIds.includes(household.householdId)) {
+  if (!household || isBlocked) {
     return (
-      <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
-        <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-          <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-          <Text style={styles.title}>
-            {household ? "Household blocked" : "Household unavailable"}
-          </Text>
-          <Text style={styles.body}>
-            {household
-              ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
-              : "This household could not be found."}
-          </Text>
-          <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
-            <Text style={styles.secondaryButtonText}>Back to Map</Text>
-          </Pressable>
-        </View>
-      </AppBottomSheet>
+      <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
+        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+        <Text style={styles.title}>
+          {isBlocked ? "Household blocked" : "Household unavailable"}
+        </Text>
+        <Text style={styles.body}>
+          {isBlocked
+            ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
+            : "This household could not be found."}
+        </Text>
+        <Pressable style={styles.secondaryButton} onPress={closeSheet}>
+          <Text style={styles.secondaryButtonText}>Back to Map</Text>
+        </Pressable>
+      </View>
     );
   }
 
@@ -477,7 +492,8 @@ export default function HouseholdDrawerSheet() {
       })
         .then(() => {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-          dismissOrReturnHome(router);
+          setClosingAfterBlock(true);
+          closeSheet();
         })
         .catch((err) => {
           setActionError(err instanceof Error ? err.message : "Unable to block household.");
@@ -505,549 +521,533 @@ export default function HouseholdDrawerSheet() {
   }
 
   return (
-    <AppBottomSheet snapPoints={["55%", "90%"]} dimFromIndex={1}>
-      <SheetScrollView
-        style={styles.container}
-        automaticallyAdjustKeyboardInsets
-        bottomPadding={20}
-        contentContainerStyle={styles.scrollContent}
-      >
-        <View style={styles.header}>
-          <View style={styles.headerBadges}>
-            <View style={styles.lifeStageBadge}>
-              <Text style={styles.lifeStageBadgeText}>
-                {LIFE_STAGE_LABELS[household.lifeStage]}
-              </Text>
-            </View>
-            {household.isVerifiedLocal ? (
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
-                <Text style={styles.verifiedBadgeText}>Verified Local</Text>
-              </View>
-            ) : null}
+    <SheetScrollView
+      style={styles.container}
+      automaticallyAdjustKeyboardInsets
+      bottomPadding={20}
+      contentContainerStyle={styles.scrollContent}
+    >
+      <View style={styles.header}>
+        <View style={styles.headerBadges}>
+          <View style={styles.lifeStageBadge}>
+            <Text style={styles.lifeStageBadgeText}>{LIFE_STAGE_LABELS[household.lifeStage]}</Text>
           </View>
-
-          <Text style={styles.title}>{household.displayLabel}</Text>
-          <Text style={styles.areaText}>
-            Near {household.neighborhoodName}
-            {!household.hasActivePin
-              ? " · Pin paused"
-              : distanceMiles !== null
-                ? ` (~${distanceMiles.toFixed(1)} mi away)`
-                : ""}
-          </Text>
+          {household.isVerifiedLocal ? (
+            <View style={styles.verifiedBadge}>
+              <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+              <Text style={styles.verifiedBadgeText}>Verified Local</Text>
+            </View>
+          ) : null}
         </View>
 
-        {whatsappFallbackNotice ? (
-          <View style={styles.noticeBanner}>
-            <Text style={styles.noticeText}>{whatsappFallbackNotice}</Text>
-          </View>
-        ) : null}
-
-        {actionError ? (
-          <View style={styles.errorBanner}>
-            <Text style={styles.icebreakerErrorText}>{actionError}</Text>
-          </View>
-        ) : null}
-
-        <Text style={styles.sectionHeading}>
-          Linked Household Members ({household.members.length})
+        <Text style={styles.title}>{household.displayLabel}</Text>
+        <Text style={styles.areaText}>
+          Near {household.neighborhoodName}
+          {!household.hasActivePin
+            ? " · Pin paused"
+            : distanceMiles !== null
+              ? ` (~${distanceMiles.toFixed(1)} mi away)`
+              : ""}
         </Text>
+      </View>
 
-        {household.members.map((member) => {
-          const liveConn = liveConnectionsByUserId[member.userId];
-          const mockConn = isLiveMode ? undefined : state.connectionsByUserId[member.userId];
-          const connStatus = liveConn?.status ?? mockConn?.status;
-          const relationshipType =
-            liveConn?.relationshipType ?? mockConn?.relationshipType ?? "neighbor_intro";
-          const isKnownFriend = relationshipType === "known_friend";
-          const icebreakerText = (
-            liveConn?.icebreakerText ??
-            mockConn?.icebreakerText ??
-            ""
-          ).trim();
-          const isIncomingPending =
-            liveConn?.direction === "incoming" && liveConn.status === "pending";
-          const isMemberBusy = (busyMemberCounts[member.userId] ?? 0) > 0;
-          const hasVouched = state.vouchedUserIds.includes(member.userId);
-          const hasReported = state.reportedUserIds.includes(member.userId);
-          const displayVouchCount =
-            member.vouchCount + (!getSupabaseClient() && hasVouched ? 1 : 0);
-          const vouchEligibility =
-            connStatus === "accepted" && liveConn
-              ? getVouchEligibility(liveConn.respondedAt, vouchClockMs)
-              : null;
-          const viewerInterests = myProfile?.interests ?? state.personalization.interests;
-          const sharedInterests = member.interests.filter((i) =>
-            viewerInterests.some((mine) => mine === i),
-          );
-          const presets = buildIcebreakerPresets({
-            firstName: member.firstName,
-            hometownName: member.hometownName,
-            neighborhoodName: household.neighborhoodName,
-            sharedInterests,
-          });
-          const knownFriendPresets = buildKnownFriendPresets({
-            firstName: member.firstName,
-            neighborhoodName: household.neighborhoodName,
-          });
-          const activeComposerMode = composer?.memberId === member.userId ? composer.mode : null;
+      {whatsappFallbackNotice ? (
+        <View style={styles.noticeBanner}>
+          <Text style={styles.noticeText}>{whatsappFallbackNotice}</Text>
+        </View>
+      ) : null}
 
-          return (
-            <View key={member.userId} style={styles.memberCard}>
-              <View style={styles.memberTopRow}>
-                <MemberAvatar
-                  firstName={member.firstName}
-                  avatarUrl={member.avatarUrl}
-                  size={42}
-                  backgroundColor={
-                    connStatus === "accepted" && isKnownFriend ? "#4F46E5" : "#0F766E"
-                  }
-                  textStyle={styles.avatarInitial}
-                />
+      {actionError ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.icebreakerErrorText}>{actionError}</Text>
+        </View>
+      ) : null}
 
-                <View style={styles.memberInfoCol}>
-                  <View style={styles.memberNameRow}>
-                    <Text style={styles.memberName}>{member.firstName}</Text>
-                    {member.ageBracket ? (
-                      <View style={styles.agePill}>
-                        <Text style={styles.agePillText}>
-                          {AGE_BRACKET_LABELS[member.ageBracket]}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.hometownText}>{member.hometownName}</Text>
-                  <View style={styles.vouchRow}>
-                    <Ionicons name="ribbon" size={12} color="#B45309" />
-                    <Text style={styles.vouchText}>
-                      Vouched by {displayVouchCount} neighbor{displayVouchCount !== 1 ? "s" : ""}
-                    </Text>
-                  </View>
-                  {member.isHometownVisitVerified ? (
-                    <View style={styles.hometownVisitBadge}>
-                      <Ionicons name="airplane" size={11} color="#0369A1" />
-                      <Text style={styles.hometownVisitBadgeText}>Hometown Visit</Text>
+      <Text style={styles.sectionHeading}>
+        Linked Household Members ({household.members.length})
+      </Text>
+
+      {household.members.map((member) => {
+        const liveConn = liveConnectionsByUserId[member.userId];
+        const mockConn = isLiveMode ? undefined : state.connectionsByUserId[member.userId];
+        const connStatus = liveConn?.status ?? mockConn?.status;
+        const relationshipType =
+          liveConn?.relationshipType ?? mockConn?.relationshipType ?? "neighbor_intro";
+        const isKnownFriend = relationshipType === "known_friend";
+        const icebreakerText = (liveConn?.icebreakerText ?? mockConn?.icebreakerText ?? "").trim();
+        const isIncomingPending =
+          liveConn?.direction === "incoming" && liveConn.status === "pending";
+        const isMemberBusy = (busyMemberCounts[member.userId] ?? 0) > 0;
+        const hasVouched = state.vouchedUserIds.includes(member.userId);
+        const hasReported = state.reportedUserIds.includes(member.userId);
+        const displayVouchCount = member.vouchCount + (!getSupabaseClient() && hasVouched ? 1 : 0);
+        const vouchEligibility =
+          connStatus === "accepted" && liveConn
+            ? getVouchEligibility(liveConn.respondedAt, vouchClockMs)
+            : null;
+        const viewerInterests = myProfile?.interests ?? state.personalization.interests;
+        const sharedInterests = member.interests.filter((i) =>
+          viewerInterests.some((mine) => mine === i),
+        );
+        const presets = buildIcebreakerPresets({
+          firstName: member.firstName,
+          hometownName: member.hometownName,
+          neighborhoodName: household.neighborhoodName,
+          sharedInterests,
+        });
+        const knownFriendPresets = buildKnownFriendPresets({
+          firstName: member.firstName,
+          neighborhoodName: household.neighborhoodName,
+        });
+        const activeComposerMode = composer?.memberId === member.userId ? composer.mode : null;
+
+        return (
+          <View key={member.userId} style={styles.memberCard}>
+            <View style={styles.memberTopRow}>
+              <MemberAvatar
+                firstName={member.firstName}
+                avatarUrl={member.avatarUrl}
+                size={42}
+                backgroundColor={connStatus === "accepted" && isKnownFriend ? "#4F46E5" : "#0F766E"}
+                textStyle={styles.avatarInitial}
+              />
+
+              <View style={styles.memberInfoCol}>
+                <View style={styles.memberNameRow}>
+                  <Text style={styles.memberName}>{member.firstName}</Text>
+                  {member.ageBracket ? (
+                    <View style={styles.agePill}>
+                      <Text style={styles.agePillText}>
+                        {AGE_BRACKET_LABELS[member.ageBracket]}
+                      </Text>
                     </View>
                   ) : null}
                 </View>
-
-                <Pressable
-                  onPress={() =>
-                    setReportTargetId((prev) => (prev === member.userId ? null : member.userId))
-                  }
-                  accessibilityLabel={`Report ${member.firstName}`}
-                  style={styles.reportIconBtn}
-                >
-                  <Ionicons
-                    name="flag-outline"
-                    size={16}
-                    color={hasReported ? "#B45309" : "#64748B"}
-                  />
-                </Pressable>
+                <Text style={styles.hometownText}>{member.hometownName}</Text>
+                <View style={styles.vouchRow}>
+                  <Ionicons name="ribbon" size={12} color="#B45309" />
+                  <Text style={styles.vouchText}>
+                    Vouched by {displayVouchCount} neighbor{displayVouchCount !== 1 ? "s" : ""}
+                  </Text>
+                </View>
+                {member.isHometownVisitVerified ? (
+                  <View style={styles.hometownVisitBadge}>
+                    <Ionicons name="airplane" size={11} color="#0369A1" />
+                    <Text style={styles.hometownVisitBadgeText}>Hometown Visit</Text>
+                  </View>
+                ) : null}
               </View>
 
-              {member.yearsInMetro || member.professionField || member.almaMater ? (
-                <View style={styles.profileMetaRow}>
-                  {member.yearsInMetro ? (
-                    <View style={styles.profileMetaChip}>
-                      <Ionicons name="time-outline" size={11} color="#475569" />
-                      <Text style={styles.profileMetaChipText}>
-                        {YEARS_IN_METRO_BADGE_LABELS[member.yearsInMetro]}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {member.professionField ? (
-                    <View style={styles.profileMetaChip}>
-                      <Ionicons name="briefcase-outline" size={11} color="#475569" />
-                      <Text style={styles.profileMetaChipText}>
-                        {PROFESSION_FIELD_LABELS[member.professionField]}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {member.almaMater ? (
-                    <View style={styles.profileMetaChip}>
-                      <Ionicons name="school-outline" size={11} color="#475569" />
-                      <Text style={styles.profileMetaChipText} numberOfLines={1}>
-                        {member.almaMater}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
+              <Pressable
+                onPress={() =>
+                  setReportTargetId((prev) => (prev === member.userId ? null : member.userId))
+                }
+                accessibilityLabel={`Report ${member.firstName}`}
+                style={styles.reportIconBtn}
+              >
+                <Ionicons
+                  name="flag-outline"
+                  size={16}
+                  color={hasReported ? "#B45309" : "#64748B"}
+                />
+              </Pressable>
+            </View>
 
-              {member.bio?.trim() ? (
-                <Text style={styles.memberBioText}>{member.bio.trim()}</Text>
-              ) : null}
+            {member.yearsInMetro || member.professionField || member.almaMater ? (
+              <View style={styles.profileMetaRow}>
+                {member.yearsInMetro ? (
+                  <View style={styles.profileMetaChip}>
+                    <Ionicons name="time-outline" size={11} color="#475569" />
+                    <Text style={styles.profileMetaChipText}>
+                      {YEARS_IN_METRO_BADGE_LABELS[member.yearsInMetro]}
+                    </Text>
+                  </View>
+                ) : null}
+                {member.professionField ? (
+                  <View style={styles.profileMetaChip}>
+                    <Ionicons name="briefcase-outline" size={11} color="#475569" />
+                    <Text style={styles.profileMetaChipText}>
+                      {PROFESSION_FIELD_LABELS[member.professionField]}
+                    </Text>
+                  </View>
+                ) : null}
+                {member.almaMater ? (
+                  <View style={styles.profileMetaChip}>
+                    <Ionicons name="school-outline" size={11} color="#475569" />
+                    <Text style={styles.profileMetaChipText} numberOfLines={1}>
+                      {member.almaMater}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
-              {member.interests.length > 0 ? (
-                <View style={styles.interestsRow}>
-                  {member.interests.map((interest) => {
-                    const isShared = sharedInterests.includes(interest);
-                    return (
-                      <View
-                        key={interest}
-                        style={[styles.interestChip, isShared && styles.interestChipShared]}
-                      >
-                        <Text
-                          style={[
-                            styles.interestChipText,
-                            isShared && styles.interestChipTextShared,
-                          ]}
-                        >
-                          {interest}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : null}
+            {member.bio?.trim() ? (
+              <Text style={styles.memberBioText}>{member.bio.trim()}</Text>
+            ) : null}
 
-              {reportTargetId === member.userId ? (
-                <View style={styles.reportBox}>
-                  <Text style={styles.reportTitle}>
-                    {hasReported ? "Report recorded for review." : `Report ${member.firstName}`}
-                  </Text>
-                  {!hasReported ? (
-                    <View style={styles.reportOptionsRow}>
-                      {REPORT_REASON_OPTIONS.map((opt) => (
-                        <Pressable
-                          key={opt.code}
-                          style={styles.reportOptionChip}
-                          disabled={isMemberBusy}
-                          onPress={() => void handleReport(member.userId, opt.code)}
-                        >
-                          <Text style={styles.reportOptionText}>{opt.label}</Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-
-              {!connStatus ? (
-                <View style={styles.actionArea}>
-                  <View style={styles.dualActionRow}>
-                    <Pressable
-                      style={[
-                        styles.sayHelloBtn,
-                        styles.dualActionPrimary,
-                        activeComposerMode === "neighbor_intro" && styles.btnActiveOutline,
-                      ]}
-                      onPress={() => openComposer(member, "neighbor_intro")}
+            {member.interests.length > 0 ? (
+              <View style={styles.interestsRow}>
+                {member.interests.map((interest) => {
+                  const isShared = sharedInterests.includes(interest);
+                  return (
+                    <View
+                      key={interest}
+                      style={[styles.interestChip, isShared && styles.interestChipShared]}
                     >
-                      <Ionicons name="hand-right" size={15} color="#FFFFFF" />
-                      <Text style={styles.sayHelloText}>
-                        {activeComposerMode === "neighbor_intro" ? "Hide Note" : "Say Hello"}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      style={[
-                        styles.alreadyKnowBtn,
-                        activeComposerMode === "known_friend" && styles.alreadyKnowBtnActive,
-                      ]}
-                      onPress={() => openComposer(member, "known_friend")}
-                    >
-                      <Ionicons
-                        name="people"
-                        size={15}
-                        color={activeComposerMode === "known_friend" ? "#FFFFFF" : "#4338CA"}
-                      />
                       <Text
-                        style={[
-                          styles.alreadyKnowText,
-                          activeComposerMode === "known_friend" && styles.alreadyKnowTextActive,
-                        ]}
+                        style={[styles.interestChipText, isShared && styles.interestChipTextShared]}
                       >
-                        Already Know
+                        {interest}
                       </Text>
-                    </Pressable>
-                  </View>
-
-                  {activeComposerMode === "neighbor_intro" ? (
-                    <View style={styles.composerBox}>
-                      {presets.length > 0 ? (
-                        <>
-                          <Text style={styles.composerLabel}>
-                            1-Tap Gujarati / English Icebreakers
-                          </Text>
-                          {presets.map((preset) => (
-                            <Pressable
-                              key={preset}
-                              style={styles.presetPill}
-                              disabled={isMemberBusy}
-                              onPress={() =>
-                                void handleSendConnection(member, "neighbor_intro", preset)
-                              }
-                            >
-                              <Text style={styles.presetPillText}>{preset}</Text>
-                            </Pressable>
-                          ))}
-                        </>
-                      ) : null}
-
-                      <Text style={styles.composerLabel}>
-                        Or write a short note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
-                      </Text>
-                      <BottomSheetTextInput
-                        style={styles.icebreakerInput}
-                        value={icebreakerDraft}
-                        onChangeText={(txt) => {
-                          setIcebreakerDraft(txt);
-                          setIcebreakerError(null);
-                        }}
-                        placeholder="Kem cho! Would love to connect..."
-                        placeholderTextColor="#94A3B8"
-                        multiline
-                        editable={!isMemberBusy}
-                        maxLength={ICEBREAKER_MAX_LENGTH + 20}
-                      />
-                      {icebreakerError ? (
-                        <Text style={styles.icebreakerErrorText}>{icebreakerError}</Text>
-                      ) : null}
-                      <Pressable
-                        style={styles.sendNoteBtn}
-                        disabled={isMemberBusy}
-                        onPress={() =>
-                          void handleSendConnection(member, "neighbor_intro", icebreakerDraft)
-                        }
-                      >
-                        {isMemberBusy ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                          <Text style={styles.sendNoteBtnText}>Send Introduction</Text>
-                        )}
-                      </Pressable>
                     </View>
-                  ) : null}
+                  );
+                })}
+              </View>
+            ) : null}
 
-                  {activeComposerMode === "known_friend" ? (
-                    <View style={styles.knownFriendComposerBox}>
-                      <Text style={styles.knownFriendTitle}>
-                        Skip the stranger icebreaker — ask {member.firstName} to confirm you already
-                        know each other.
-                      </Text>
+            {reportTargetId === member.userId ? (
+              <View style={styles.reportBox}>
+                <Text style={styles.reportTitle}>
+                  {hasReported ? "Report recorded for review." : `Report ${member.firstName}`}
+                </Text>
+                {!hasReported ? (
+                  <View style={styles.reportOptionsRow}>
+                    {REPORT_REASON_OPTIONS.map((opt) => (
                       <Pressable
-                        style={styles.confirmKnownFriendBtn}
+                        key={opt.code}
+                        style={styles.reportOptionChip}
                         disabled={isMemberBusy}
-                        onPress={() =>
-                          void handleSendConnection(member, "known_friend", icebreakerDraft)
-                        }
+                        onPress={() => void handleReport(member.userId, opt.code)}
                       >
-                        {isMemberBusy ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                          <>
-                            <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
-                            <Text style={styles.confirmKnownFriendBtnText}>
-                              Confirm We Know Each Other
-                            </Text>
-                          </>
-                        )}
+                        <Text style={styles.reportOptionText}>{opt.label}</Text>
                       </Pressable>
-
-                      <Text style={styles.composerLabel}>
-                        Optional note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
-                      </Text>
-                      {knownFriendPresets.map((preset) => (
-                        <Pressable
-                          key={preset}
-                          style={styles.friendPresetPill}
-                          disabled={isMemberBusy}
-                          onPress={() => {
-                            setIcebreakerDraft(preset);
-                            setIcebreakerError(null);
-                          }}
-                        >
-                          <Text style={styles.friendPresetPillText}>{preset}</Text>
-                        </Pressable>
-                      ))}
-                      <BottomSheetTextInput
-                        style={styles.icebreakerInput}
-                        value={icebreakerDraft}
-                        onChangeText={(txt) => {
-                          setIcebreakerDraft(txt);
-                          setIcebreakerError(null);
-                        }}
-                        placeholder="Add an optional quick note..."
-                        placeholderTextColor="#94A3B8"
-                        multiline
-                        editable={!isMemberBusy}
-                        maxLength={ICEBREAKER_MAX_LENGTH + 20}
-                      />
-                      {icebreakerError ? (
-                        <Text style={styles.icebreakerErrorText}>{icebreakerError}</Text>
-                      ) : null}
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
-
-              {connStatus === "pending" && isIncomingPending && liveConn ? (
-                <View style={[styles.pendingBox, isKnownFriend && styles.pendingFriendBox]}>
-                  <View style={styles.pendingHeader}>
-                    <Ionicons
-                      name={isKnownFriend ? "people" : "mail-unread"}
-                      size={14}
-                      color={isKnownFriend ? "#4338CA" : "#0369A1"}
-                    />
-                    <Text style={[styles.pendingTitle, isKnownFriend && styles.pendingFriendTitle]}>
-                      {isKnownFriend
-                        ? `${member.firstName} says you already know each other`
-                        : `${member.firstName} sent you an introduction`}
-                    </Text>
+                    ))}
                   </View>
-                  {icebreakerText.length > 0 ? (
-                    <Text style={styles.pendingNote}>&ldquo;{icebreakerText}&rdquo;</Text>
-                  ) : null}
-                  <View style={styles.incomingActionsRow}>
-                    <Pressable
-                      style={isKnownFriend ? styles.acceptFriendBtn : styles.acceptBtn}
-                      disabled={isMemberBusy}
-                      onPress={() =>
-                        void handleRespondIncoming(member, liveConn.connectionId, "accept")
-                      }
-                    >
-                      <Text style={styles.acceptBtnText}>
-                        {isKnownFriend ? "Confirm Friend" : "Accept"}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.declineBtn}
-                      disabled={isMemberBusy}
-                      onPress={() =>
-                        void handleRespondIncoming(member, liveConn.connectionId, "decline")
-                      }
-                    >
-                      <Text style={styles.declineBtnText}>Decline</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
+                ) : null}
+              </View>
+            ) : null}
 
-              {connStatus === "pending" && !isIncomingPending ? (
-                <View style={[styles.pendingBox, isKnownFriend && styles.pendingFriendBox]}>
-                  <View style={styles.pendingHeader}>
-                    <Ionicons
-                      name={isKnownFriend ? "people-outline" : "time"}
-                      size={14}
-                      color={isKnownFriend ? "#4338CA" : "#0369A1"}
-                    />
-                    <Text style={[styles.pendingTitle, isKnownFriend && styles.pendingFriendTitle]}>
-                      {isKnownFriend ? "Friend Confirmation Sent" : "Introduction Sent"}
-                    </Text>
-                  </View>
-                  {icebreakerText.length > 0 ? (
-                    <Text style={styles.pendingNote} numberOfLines={2}>
-                      &ldquo;{icebreakerText}&rdquo;
-                    </Text>
-                  ) : null}
-                  {liveConn || (!isLiveMode && mockConn?.status === "pending") ? (
-                    <Pressable
-                      style={styles.withdrawInlineBtn}
-                      disabled={isMemberBusy}
-                      onPress={() => confirmWithdraw(member, liveConn?.connectionId ?? "")}
-                    >
-                      {isMemberBusy ? (
-                        <ActivityIndicator size="small" color="#B91C1C" />
-                      ) : (
-                        <Text style={styles.withdrawInlineBtnText}>Withdraw</Text>
-                      )}
-                    </Pressable>
-                  ) : null}
-                </View>
-              ) : null}
-
-              {connStatus === "accepted" && liveConn ? (
-                <View style={styles.acceptedBox}>
-                  <View
+            {!connStatus ? (
+              <View style={styles.actionArea}>
+                <View style={styles.dualActionRow}>
+                  <Pressable
                     style={[
-                      styles.connectedBadgePill,
-                      isKnownFriend && styles.connectedFriendBadgePill,
+                      styles.sayHelloBtn,
+                      styles.dualActionPrimary,
+                      activeComposerMode === "neighbor_intro" && styles.btnActiveOutline,
                     ]}
+                    onPress={() => openComposer(member, "neighbor_intro")}
+                  >
+                    <Ionicons name="hand-right" size={15} color="#FFFFFF" />
+                    <Text style={styles.sayHelloText}>
+                      {activeComposerMode === "neighbor_intro" ? "Hide Note" : "Say Hello"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      styles.alreadyKnowBtn,
+                      activeComposerMode === "known_friend" && styles.alreadyKnowBtnActive,
+                    ]}
+                    onPress={() => openComposer(member, "known_friend")}
                   >
                     <Ionicons
-                      name={isKnownFriend ? "people" : "checkmark-circle"}
-                      size={13}
-                      color={isKnownFriend ? "#4338CA" : "#15803D"}
+                      name="people"
+                      size={15}
+                      color={activeComposerMode === "known_friend" ? "#FFFFFF" : "#4338CA"}
                     />
                     <Text
                       style={[
-                        styles.connectedBadgeText,
-                        isKnownFriend && styles.connectedFriendBadgeText,
+                        styles.alreadyKnowText,
+                        activeComposerMode === "known_friend" && styles.alreadyKnowTextActive,
                       ]}
                     >
-                      {isKnownFriend ? "Known Friend ✓" : "Connected Neighbor ✓"}
-                    </Text>
-                  </View>
-
-                  <Pressable
-                    style={styles.whatsappBtn}
-                    disabled={isMemberBusy}
-                    onPress={() => void handleOpenWhatsapp(member, liveConn.connectionId)}
-                  >
-                    {isMemberBusy ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
-                    )}
-                    <Text style={styles.whatsappBtnText}>
-                      Message {member.firstName} on WhatsApp
+                      Already Know
                     </Text>
                   </Pressable>
+                </View>
 
-                  {hasVouched || vouchEligibility?.eligible ? (
-                    <View style={styles.vouchPromptBox}>
-                      <Text style={styles.vouchPromptText}>
-                        Did you connect with {member.firstName}? Vouch that they&apos;re genuinely
-                        from {member.hometownDistrict}.
-                      </Text>
-                      <Pressable
-                        style={[styles.vouchBtn, hasVouched && styles.vouchBtnDone]}
-                        disabled={hasVouched || isMemberBusy}
-                        onPress={() => void handleVouch(member.userId)}
-                      >
-                        <Text style={[styles.vouchBtnText, hasVouched && styles.vouchBtnTextDone]}>
-                          {hasVouched ? "Vouched ✓" : "Vouch"}
+                {activeComposerMode === "neighbor_intro" ? (
+                  <View style={styles.composerBox}>
+                    {presets.length > 0 ? (
+                      <>
+                        <Text style={styles.composerLabel}>
+                          1-Tap Gujarati / English Icebreakers
                         </Text>
+                        {presets.map((preset) => (
+                          <Pressable
+                            key={preset}
+                            style={styles.presetPill}
+                            disabled={isMemberBusy}
+                            onPress={() =>
+                              void handleSendConnection(member, "neighbor_intro", preset)
+                            }
+                          >
+                            <Text style={styles.presetPillText}>{preset}</Text>
+                          </Pressable>
+                        ))}
+                      </>
+                    ) : null}
+
+                    <Text style={styles.composerLabel}>
+                      Or write a short note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
+                    </Text>
+                    <BottomSheetTextInput
+                      style={styles.icebreakerInput}
+                      value={icebreakerDraft}
+                      onChangeText={(txt) => {
+                        setIcebreakerDraft(txt);
+                        setIcebreakerError(null);
+                      }}
+                      placeholder="Kem cho! Would love to connect..."
+                      placeholderTextColor="#94A3B8"
+                      multiline
+                      editable={!isMemberBusy}
+                      maxLength={ICEBREAKER_MAX_LENGTH + 20}
+                    />
+                    {icebreakerError ? (
+                      <Text style={styles.icebreakerErrorText}>{icebreakerError}</Text>
+                    ) : null}
+                    <Pressable
+                      style={styles.sendNoteBtn}
+                      disabled={isMemberBusy}
+                      onPress={() =>
+                        void handleSendConnection(member, "neighbor_intro", icebreakerDraft)
+                      }
+                    >
+                      {isMemberBusy ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.sendNoteBtnText}>Send Introduction</Text>
+                      )}
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {activeComposerMode === "known_friend" ? (
+                  <View style={styles.knownFriendComposerBox}>
+                    <Text style={styles.knownFriendTitle}>
+                      Skip the stranger icebreaker — ask {member.firstName} to confirm you already
+                      know each other.
+                    </Text>
+                    <Pressable
+                      style={styles.confirmKnownFriendBtn}
+                      disabled={isMemberBusy}
+                      onPress={() =>
+                        void handleSendConnection(member, "known_friend", icebreakerDraft)
+                      }
+                    >
+                      {isMemberBusy ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
+                          <Text style={styles.confirmKnownFriendBtnText}>
+                            Confirm We Know Each Other
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+
+                    <Text style={styles.composerLabel}>
+                      Optional note ({icebreakerDraft.length}/{ICEBREAKER_MAX_LENGTH})
+                    </Text>
+                    {knownFriendPresets.map((preset) => (
+                      <Pressable
+                        key={preset}
+                        style={styles.friendPresetPill}
+                        disabled={isMemberBusy}
+                        onPress={() => {
+                          setIcebreakerDraft(preset);
+                          setIcebreakerError(null);
+                        }}
+                      >
+                        <Text style={styles.friendPresetPillText}>{preset}</Text>
                       </Pressable>
-                    </View>
+                    ))}
+                    <BottomSheetTextInput
+                      style={styles.icebreakerInput}
+                      value={icebreakerDraft}
+                      onChangeText={(txt) => {
+                        setIcebreakerDraft(txt);
+                        setIcebreakerError(null);
+                      }}
+                      placeholder="Add an optional quick note..."
+                      placeholderTextColor="#94A3B8"
+                      multiline
+                      editable={!isMemberBusy}
+                      maxLength={ICEBREAKER_MAX_LENGTH + 20}
+                    />
+                    {icebreakerError ? (
+                      <Text style={styles.icebreakerErrorText}>{icebreakerError}</Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {connStatus === "pending" && isIncomingPending && liveConn ? (
+              <View style={[styles.pendingBox, isKnownFriend && styles.pendingFriendBox]}>
+                <View style={styles.pendingHeader}>
+                  <Ionicons
+                    name={isKnownFriend ? "people" : "mail-unread"}
+                    size={14}
+                    color={isKnownFriend ? "#4338CA" : "#0369A1"}
+                  />
+                  <Text style={[styles.pendingTitle, isKnownFriend && styles.pendingFriendTitle]}>
+                    {isKnownFriend
+                      ? `${member.firstName} says you already know each other`
+                      : `${member.firstName} sent you an introduction`}
+                  </Text>
+                </View>
+                {icebreakerText.length > 0 ? (
+                  <Text style={styles.pendingNote}>&ldquo;{icebreakerText}&rdquo;</Text>
+                ) : null}
+                <View style={styles.incomingActionsRow}>
+                  <Pressable
+                    style={isKnownFriend ? styles.acceptFriendBtn : styles.acceptBtn}
+                    disabled={isMemberBusy}
+                    onPress={() =>
+                      void handleRespondIncoming(member, liveConn.connectionId, "accept")
+                    }
+                  >
+                    <Text style={styles.acceptBtnText}>
+                      {isKnownFriend ? "Confirm Friend" : "Accept"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.declineBtn}
+                    disabled={isMemberBusy}
+                    onPress={() =>
+                      void handleRespondIncoming(member, liveConn.connectionId, "decline")
+                    }
+                  >
+                    <Text style={styles.declineBtnText}>Decline</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {connStatus === "pending" && !isIncomingPending ? (
+              <View style={[styles.pendingBox, isKnownFriend && styles.pendingFriendBox]}>
+                <View style={styles.pendingHeader}>
+                  <Ionicons
+                    name={isKnownFriend ? "people-outline" : "time"}
+                    size={14}
+                    color={isKnownFriend ? "#4338CA" : "#0369A1"}
+                  />
+                  <Text style={[styles.pendingTitle, isKnownFriend && styles.pendingFriendTitle]}>
+                    {isKnownFriend ? "Friend Confirmation Sent" : "Introduction Sent"}
+                  </Text>
+                </View>
+                {icebreakerText.length > 0 ? (
+                  <Text style={styles.pendingNote} numberOfLines={2}>
+                    &ldquo;{icebreakerText}&rdquo;
+                  </Text>
+                ) : null}
+                {liveConn || (!isLiveMode && mockConn?.status === "pending") ? (
+                  <Pressable
+                    style={styles.withdrawInlineBtn}
+                    disabled={isMemberBusy}
+                    onPress={() => confirmWithdraw(member, liveConn?.connectionId ?? "")}
+                  >
+                    {isMemberBusy ? (
+                      <ActivityIndicator size="small" color="#B91C1C" />
+                    ) : (
+                      <Text style={styles.withdrawInlineBtnText}>Withdraw</Text>
+                    )}
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+
+            {connStatus === "accepted" && liveConn ? (
+              <View style={styles.acceptedBox}>
+                <View
+                  style={[
+                    styles.connectedBadgePill,
+                    isKnownFriend && styles.connectedFriendBadgePill,
+                  ]}
+                >
+                  <Ionicons
+                    name={isKnownFriend ? "people" : "checkmark-circle"}
+                    size={13}
+                    color={isKnownFriend ? "#4338CA" : "#15803D"}
+                  />
+                  <Text
+                    style={[
+                      styles.connectedBadgeText,
+                      isKnownFriend && styles.connectedFriendBadgeText,
+                    ]}
+                  >
+                    {isKnownFriend ? "Known Friend ✓" : "Connected Neighbor ✓"}
+                  </Text>
+                </View>
+
+                <Pressable
+                  style={styles.whatsappBtn}
+                  disabled={isMemberBusy}
+                  onPress={() => void handleOpenWhatsapp(member, liveConn.connectionId)}
+                >
+                  {isMemberBusy ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
-                    <View style={styles.vouchLockedBox}>
-                      <Ionicons name="time-outline" size={14} color="#64748B" />
-                      <Text style={styles.vouchLockedText}>
-                        Vouching unlocks in{" "}
-                        {vouchEligibility && vouchEligibility.remainingHours <= 1
-                          ? "< 1h"
-                          : `~${vouchEligibility?.remainingHours ?? 48}h`}{" "}
-                        (48h after connecting)
-                      </Text>
-                    </View>
+                    <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
                   )}
-                </View>
-              ) : null}
+                  <Text style={styles.whatsappBtnText}>Message {member.firstName} on WhatsApp</Text>
+                </Pressable>
 
-              {connStatus === "declined" ? (
-                <View style={styles.declinedBox}>
-                  <Ionicons name="information-circle-outline" size={14} color="#64748B" />
-                  <Text style={styles.declinedText}>Previous request was declined.</Text>
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
+                {hasVouched || vouchEligibility?.eligible ? (
+                  <View style={styles.vouchPromptBox}>
+                    <Text style={styles.vouchPromptText}>
+                      Did you connect with {member.firstName}? Vouch that they&apos;re genuinely
+                      from {member.hometownDistrict}.
+                    </Text>
+                    <Pressable
+                      style={[styles.vouchBtn, hasVouched && styles.vouchBtnDone]}
+                      disabled={hasVouched || isMemberBusy}
+                      onPress={() => void handleVouch(member.userId)}
+                    >
+                      <Text style={[styles.vouchBtnText, hasVouched && styles.vouchBtnTextDone]}>
+                        {hasVouched ? "Vouched ✓" : "Vouch"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={styles.vouchLockedBox}>
+                    <Ionicons name="time-outline" size={14} color="#64748B" />
+                    <Text style={styles.vouchLockedText}>
+                      Vouching unlocks in{" "}
+                      {vouchEligibility && vouchEligibility.remainingHours <= 1
+                        ? "< 1h"
+                        : `~${vouchEligibility?.remainingHours ?? 48}h`}{" "}
+                      (48h after connecting)
+                    </Text>
+                  </View>
+                )}
+              </View>
+            ) : null}
 
-        <View style={styles.safetyFooter}>
-          <Pressable style={styles.blockButton} onPress={confirmBlockHousehold}>
-            <Ionicons name="ban" size={15} color="#B91C1C" />
-            <Text style={styles.blockButtonText}>Block {household.displayLabel}</Text>
-          </Pressable>
-          <Pressable style={styles.secondaryButton} onPress={() => dismissOrReturnHome(router)}>
-            <Text style={styles.secondaryButtonText}>Close Drawer</Text>
-          </Pressable>
-        </View>
-      </SheetScrollView>
-    </AppBottomSheet>
+            {connStatus === "declined" ? (
+              <View style={styles.declinedBox}>
+                <Ionicons name="information-circle-outline" size={14} color="#64748B" />
+                <Text style={styles.declinedText}>Previous request was declined.</Text>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+
+      <View style={styles.safetyFooter}>
+        <Pressable style={styles.blockButton} onPress={confirmBlockHousehold}>
+          <Ionicons name="ban" size={15} color="#B91C1C" />
+          <Text style={styles.blockButtonText}>Block {household.displayLabel}</Text>
+        </Pressable>
+        <Pressable style={styles.secondaryButton} onPress={closeSheet}>
+          <Text style={styles.secondaryButtonText}>Close Drawer</Text>
+        </Pressable>
+      </View>
+    </SheetScrollView>
   );
 }
 

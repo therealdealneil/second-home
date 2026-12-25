@@ -3,9 +3,36 @@ import BottomSheet, {
   type BottomSheetBackdropProps,
 } from "@gorhom/bottom-sheet";
 import { useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { StyleSheet, View } from "react-native";
 import { dismissOrReturnHome } from "@/lib/navigation";
+
+const AppBottomSheetContext = createContext<(() => void) | null>(null);
+
+/**
+ * Returns a callback that animates the enclosing `AppBottomSheet` closed
+ * before dismissing the route. Falls back to `dismissOrReturnHome(router)`
+ * if called outside an `AppBottomSheet`.
+ */
+export function useAppBottomSheetClose(): () => void {
+  const router = useRouter();
+  const closeFromContext = useContext(AppBottomSheetContext);
+  return useCallback(() => {
+    if (closeFromContext) {
+      closeFromContext();
+      return;
+    }
+    dismissOrReturnHome(router);
+  }, [closeFromContext, router]);
+}
 
 export type AppBottomSheetProps = {
   /** Percentage snap points, e.g. `["65%", "90%"]`. */
@@ -36,6 +63,7 @@ export function AppBottomSheet({
   const router = useRouter();
   const sheetRef = useRef<BottomSheet>(null);
   const dismissedRef = useRef(false);
+  const closingRef = useRef(false);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
   const snapPointsKey = snapPoints.join("|");
@@ -71,6 +99,22 @@ export function AppBottomSheet({
     dismissOrReturnHome(router);
   }, [router]);
 
+  const requestClose = useCallback(() => {
+    if (dismissedRef.current || closingRef.current) {
+      return;
+    }
+    if (sheetRef.current) {
+      closingRef.current = true;
+      try {
+        sheetRef.current.close();
+        return;
+      } catch {
+        closingRef.current = false;
+      }
+    }
+    handleClose();
+  }, [handleClose]);
+
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
       <BottomSheetBackdrop
@@ -101,7 +145,9 @@ export function AppBottomSheet({
         keyboardBlurBehavior="restore"
         android_keyboardInputMode="adjustResize"
       >
-        {children}
+        <AppBottomSheetContext.Provider value={requestClose}>
+          {children}
+        </AppBottomSheetContext.Provider>
       </BottomSheet>
     </View>
   );

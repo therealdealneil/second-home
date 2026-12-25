@@ -300,6 +300,28 @@ describe("Flow C social actions, safety blocks, and Ghost Mode", () => {
     });
     expect(state.connectionsByUserId["u-rohan"]?.status).toBe("pending");
 
+    // Unblocking removes only the target household and its specified member entries
+    const withTwoBlocked = appFlowReducer(
+      appFlowReducer(state, {
+        type: "BLOCK_HOUSEHOLD",
+        householdId: "hh-one",
+        memberUserIds: ["u-one"],
+      }),
+      {
+        type: "BLOCK_HOUSEHOLD",
+        householdId: "hh-two",
+        memberUserIds: ["u-two"],
+      },
+    );
+    const afterUnblock = appFlowReducer(withTwoBlocked, {
+      type: "UNBLOCK_HOUSEHOLD",
+      householdId: "hh-one",
+      memberUserIds: ["u-one"],
+    });
+    expect(afterUnblock.blockedHouseholdIds).toEqual(["hh-two"]);
+    expect(afterUnblock.connectionsByUserId["u-one"]).toBeUndefined();
+    expect(afterUnblock.connectionsByUserId["u-two"]?.status).toBe("blocked");
+
     // Cannot vouch before mutual acceptance
     expect(
       appFlowReducer(state, { type: "VOUCH_MEMBER", userId: "u-rohan" }).vouchedUserIds,

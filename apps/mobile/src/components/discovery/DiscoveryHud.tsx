@@ -238,14 +238,20 @@ export function DiscoveryTopControls({
   );
 }
 
-type MapFlipButtonProps = {
-  mapRegion: MapRegion;
+type HomeCorridorTileProps = {
+  isDiscovery: boolean;
+  isGujaratView: boolean;
+  subtitle: string;
   onFlip: () => void;
 };
 
-export function MapFlipButton({ mapRegion, onFlip }: MapFlipButtonProps) {
+export function HomeCorridorTile({
+  isDiscovery,
+  isGujaratView,
+  subtitle,
+  onFlip,
+}: HomeCorridorTileProps) {
   const [spinAnim] = useState(() => new Animated.Value(0));
-  const isGujarat = mapRegion === "gujarat";
 
   function handlePress() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -263,22 +269,70 @@ export function MapFlipButton({ mapRegion, onFlip }: MapFlipButtonProps) {
     outputRange: ["0deg", "180deg"],
   });
 
+  const content = (
+    <View style={styles.corridorTileInner}>
+      <View style={styles.corridorTileTextCol}>
+        <View style={styles.corridorTitleRow}>
+          {isGujaratView ? (
+            <>
+              <View style={styles.firstEmphasisPill}>
+                <Text style={styles.firstEmphasisText}>First</Text>
+              </View>
+              <Text style={[styles.corridorTitle, styles.corridorTitleGujarat]}>
+                Home · Gujarat
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.corridorTitle}>Second Home · San Antonio</Text>
+          )}
+        </View>
+        <Text style={styles.corridorSub} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+      {isDiscovery ? (
+        <View
+          style={[
+            styles.corridorFlipBadge,
+            isGujaratView ? styles.corridorFlipBadgeGujarat : styles.corridorFlipBadgeSanAntonio,
+          ]}
+        >
+          <Animated.View style={{ transform: [{ rotate }] }}>
+            <Ionicons
+              name="swap-horizontal"
+              size={14}
+              color={isGujaratView ? "#92400E" : "#0F766E"}
+            />
+          </Animated.View>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (!isDiscovery) {
+    return (
+      <View style={[styles.corridorTile, isGujaratView && styles.corridorTileGujarat]}>
+        {content}
+      </View>
+    );
+  }
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={isGujarat ? "Flip map to San Antonio" : "Flip map to Gujarat"}
-      style={[
-        styles.flipButton,
-        isGujarat ? styles.flipButtonSanAntonio : styles.flipButtonGujarat,
+      accessibilityLabel={
+        isGujaratView
+          ? "First Home in Gujarat. Tap to flip map to Second Home in San Antonio"
+          : "Second Home in San Antonio. Tap to flip map to First Home in Gujarat"
+      }
+      style={({ pressed }) => [
+        styles.corridorTile,
+        isGujaratView && styles.corridorTileGujarat,
+        pressed && styles.corridorTilePressed,
       ]}
       onPress={handlePress}
     >
-      <Animated.View style={{ transform: [{ rotate }] }}>
-        <Ionicons name="swap-horizontal" size={16} color="#FFFFFF" />
-      </Animated.View>
-      <Text style={styles.flipButtonText}>
-        {isGujarat ? "Flip to San Antonio" : "Flip to Gujarat"}
-      </Text>
+      {content}
     </Pressable>
   );
 }
@@ -608,32 +662,81 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#B45309",
   },
-  flipButton: {
-    alignSelf: "flex-end",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
+  corridorTile: {
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 999,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.3)",
+    borderColor: "#E2E8F0",
     shadowColor: "#0F172A",
-    shadowOpacity: 0.22,
+    shadowOpacity: 0.1,
     shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+    maxWidth: "100%",
   },
-  flipButtonGujarat: {
+  corridorTileGujarat: {
+    borderColor: "#F59E0B",
+    backgroundColor: "rgba(255, 251, 235, 0.98)",
+  },
+  corridorTilePressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.98 }],
+  },
+  corridorTileInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  corridorTileTextCol: {
+    flexShrink: 1,
+    gap: 1,
+  },
+  corridorTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  firstEmphasisPill: {
     backgroundColor: "#B45309",
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
   },
-  flipButtonSanAntonio: {
-    backgroundColor: "#0F766E",
-  },
-  flipButtonText: {
-    fontSize: 13,
-    fontWeight: "700",
+  firstEmphasisText: {
+    fontSize: 12,
+    fontWeight: "800",
     color: "#FFFFFF",
+    letterSpacing: 0.2,
+  },
+  corridorTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  corridorTitleGujarat: {
+    color: "#92400E",
+  },
+  corridorSub: {
+    fontSize: 12,
+    color: "#475569",
+  },
+  corridorFlipBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  corridorFlipBadgeSanAntonio: {
+    backgroundColor: "#F0FDFA",
+    borderColor: "#99F6E4",
+  },
+  corridorFlipBadgeGujarat: {
+    backgroundColor: "#FEF3C7",
+    borderColor: "#FCD34D",
   },
   householdOrigins: {
     fontSize: 11,
