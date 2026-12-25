@@ -1,8 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
+  CONNECTION_MAP_VIEW_LABELS,
   LIFE_STAGE_LABELS,
+  type ConnectionMapView,
   type DiscoveryFilters,
   type GujaratLocation,
+  type HouseholdConnectionBadge,
   type MapRegion,
   type MatchedHouseholdPin,
 } from "@second-home/shared";
@@ -14,15 +17,19 @@ type DiscoveryTopControlsProps = {
   filters: DiscoveryFilters;
   selectedOrigin: GujaratLocation | null;
   isGhostMode: boolean;
+  acceptedConnectionsCount?: number;
+  circleHouseholdsCount?: number;
   incomingRequestsCount?: number;
+  readyToVouchCount?: number;
   showCommunityPins?: boolean;
   communityPinsCount?: number;
   onToggleOriginMode: () => void;
+  onCycleConnectionView?: () => void;
   onOpenFilters: () => void;
   onToggleGhostMode: () => void;
   onToggleCommunityPins?: () => void;
   onAddCommunityPin?: () => void;
-  onOpenRequests?: () => void;
+  onOpenConnections?: () => void;
   onOpenAccount: () => void;
 };
 
@@ -30,18 +37,38 @@ export function DiscoveryTopControls({
   filters,
   selectedOrigin,
   isGhostMode,
+  acceptedConnectionsCount = 0,
+  circleHouseholdsCount = 0,
   incomingRequestsCount = 0,
+  readyToVouchCount = 0,
   showCommunityPins = true,
   communityPinsCount = 0,
   onToggleOriginMode,
+  onCycleConnectionView,
   onOpenFilters,
   onToggleGhostMode,
   onToggleCommunityPins,
   onAddCommunityPin,
-  onOpenRequests,
+  onOpenConnections,
   onOpenAccount,
 }: DiscoveryTopControlsProps) {
-  const activeFilterCount = filters.ageBrackets.length + filters.lifeStages.length;
+  const activeFilterCount =
+    filters.ageBrackets.length +
+    filters.lifeStages.length +
+    (filters.connectionView !== "all" ? 1 : 0);
+  const connectionViewActive = filters.connectionView !== "all";
+  const connectionViewLabel =
+    filters.connectionView === "my_circle"
+      ? `My Circle${circleHouseholdsCount > 0 ? ` (${circleHouseholdsCount})` : ""}`
+      : filters.connectionView === "new_neighbors"
+        ? "New Only"
+        : "All Neighbors";
+  const connectionViewIcon =
+    filters.connectionView === "my_circle"
+      ? "people"
+      : filters.connectionView === "new_neighbors"
+        ? "sparkles-outline"
+        : "people-outline";
 
   return (
     <ScrollView
@@ -72,6 +99,33 @@ export function DiscoveryTopControls({
             : "All Gujarat"}
         </Text>
       </Pressable>
+
+      {onCycleConnectionView ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Map connection view: ${CONNECTION_MAP_VIEW_LABELS[filters.connectionView]}. Tap to switch.`}
+          style={[
+            styles.filterPill,
+            filters.connectionView === "my_circle" && styles.circlePillActive,
+            filters.connectionView === "new_neighbors" && styles.filterPillActive,
+          ]}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onCycleConnectionView();
+          }}
+        >
+          <Ionicons
+            name={connectionViewIcon}
+            size={14}
+            color={connectionViewActive ? "#FFFFFF" : "#0F172A"}
+          />
+          <Text
+            style={[styles.filterPillText, connectionViewActive && styles.filterPillTextActive]}
+          >
+            {connectionViewLabel}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <Pressable
         style={[styles.filterPill, activeFilterCount > 0 && styles.filterPillActive]}
@@ -137,18 +191,18 @@ export function DiscoveryTopControls({
         </Pressable>
       ) : null}
 
-      {onOpenRequests ? (
+      {onOpenConnections ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Connection requests${incomingRequestsCount > 0 ? `, ${incomingRequestsCount} pending` : ""}`}
+          accessibilityLabel={`Connections${acceptedConnectionsCount > 0 ? `, ${acceptedConnectionsCount} connected` : ""}${incomingRequestsCount > 0 ? `, ${incomingRequestsCount} pending requests` : ""}${readyToVouchCount > 0 ? `, ${readyToVouchCount} ready to vouch` : ""}`}
           style={[styles.filterPill, incomingRequestsCount > 0 && styles.filterPillActive]}
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onOpenRequests();
+            onOpenConnections();
           }}
         >
           <Ionicons
-            name="mail-unread-outline"
+            name={incomingRequestsCount > 0 ? "mail-unread-outline" : "people-circle-outline"}
             size={15}
             color={incomingRequestsCount > 0 ? "#FFFFFF" : "#0F172A"}
           />
@@ -158,8 +212,13 @@ export function DiscoveryTopControls({
               incomingRequestsCount > 0 && styles.filterPillTextActive,
             ]}
           >
-            Requests{incomingRequestsCount > 0 ? ` (${incomingRequestsCount})` : ""}
+            {incomingRequestsCount > 0
+              ? `Connections (${incomingRequestsCount} new)`
+              : acceptedConnectionsCount > 0
+                ? `Connections (${acceptedConnectionsCount})`
+                : "Connections"}
           </Text>
+          {readyToVouchCount > 0 ? <View style={styles.vouchDot} /> : null}
         </Pressable>
       ) : null}
 
@@ -228,33 +287,59 @@ type DiscoveryBottomTrayProps = {
   households: readonly MatchedHouseholdPin[];
   neighborhoodLabel: string;
   mapRegion: MapRegion;
+  connectionView?: ConnectionMapView;
+  connectionBadgesByHouseholdId?: Readonly<Record<string, HouseholdConnectionBadge>>;
   isGhostMode: boolean;
   onSelectHousehold: (householdId: string) => void;
   onShowAllGujarat: () => void;
+  onShowAllNeighbors?: () => void;
   onResetFilters: () => void;
   onOpenShareCard?: () => void;
+};
+
+const TRAY_BADGE_CONFIG: Record<
+  Exclude<HouseholdConnectionBadge, null>,
+  { label: string; bg: string; border: string; text: string }
+> = {
+  known_friend: { label: "Friend", bg: "#EEF2FF", border: "#C7D2FE", text: "#4338CA" },
+  connected: { label: "Connected", bg: "#DCFCE7", border: "#BBF7D0", text: "#15803D" },
+  incoming_pending: { label: "Request", bg: "#E0F2FE", border: "#BAE6FD", text: "#0369A1" },
+  outgoing_pending: { label: "Sent", bg: "#F1F5F9", border: "#CBD5E1", text: "#475569" },
 };
 
 export function DiscoveryBottomTray({
   households,
   neighborhoodLabel,
   mapRegion,
+  connectionView = "all",
+  connectionBadgesByHouseholdId,
   isGhostMode,
   onSelectHousehold,
   onShowAllGujarat,
+  onShowAllNeighbors,
   onResetFilters,
   onOpenShareCard,
 }: DiscoveryBottomTrayProps) {
   const isGujarat = mapRegion === "gujarat";
+  const isMyCircle = connectionView === "my_circle";
+  const isNewOnly = connectionView === "new_neighbors";
+
+  const trayTitle = isMyCircle
+    ? isGujarat
+      ? `${households.length} connection${households.length !== 1 ? "s" : ""} across Gujarat`
+      : `${households.length} connection${households.length !== 1 ? "s" : ""} in your circle`
+    : isNewOnly
+      ? isGujarat
+        ? `${households.length} new neighbor${households.length !== 1 ? "s" : ""} in Gujarat`
+        : `${households.length} new household${households.length !== 1 ? "s" : ""} near ${neighborhoodLabel}`
+      : isGujarat
+        ? `${households.length} San Antonio neighbor${households.length !== 1 ? "s" : ""} in Gujarat`
+        : `${households.length} household${households.length !== 1 ? "s" : ""} near ${neighborhoodLabel}`;
 
   return (
     <View style={styles.trayCard}>
       <View style={styles.trayHeader}>
-        <Text style={styles.trayTitle}>
-          {isGujarat
-            ? `${households.length} San Antonio neighbor${households.length !== 1 ? "s" : ""} in Gujarat`
-            : `${households.length} household${households.length !== 1 ? "s" : ""} near ${neighborhoodLabel}`}
-        </Text>
+        <Text style={styles.trayTitle}>{trayTitle}</Text>
         <View style={styles.trayHeaderRight}>
           {isGhostMode ? <Text style={styles.ghostHint}>Pin paused</Text> : null}
           {onOpenShareCard ? (
@@ -277,12 +362,25 @@ export function DiscoveryBottomTray({
       {households.length === 0 ? (
         <View style={styles.emptyBox}>
           <Text style={styles.emptyText}>
-            No households match these filters within your radius.
+            {isMyCircle
+              ? "No active circle pins to show on the map yet. Connect with neighbors or check Connections for paused pins."
+              : isNewOnly
+                ? "You're already connected with everyone matching these filters."
+                : "No households match these filters within your radius."}
           </Text>
           <View style={styles.emptyActions}>
-            <Pressable style={styles.emptyPrimaryBtn} onPress={onShowAllGujarat}>
-              <Text style={styles.emptyPrimaryText}>Show All Gujarat</Text>
-            </Pressable>
+            {isMyCircle || isNewOnly ? (
+              <Pressable
+                style={styles.emptyPrimaryBtn}
+                onPress={onShowAllNeighbors ?? onResetFilters}
+              >
+                <Text style={styles.emptyPrimaryText}>Show All Neighbors</Text>
+              </Pressable>
+            ) : (
+              <Pressable style={styles.emptyPrimaryBtn} onPress={onShowAllGujarat}>
+                <Text style={styles.emptyPrimaryText}>Show All Gujarat</Text>
+              </Pressable>
+            )}
             <Pressable style={styles.emptySecondaryBtn} onPress={onResetFilters}>
               <Text style={styles.emptySecondaryText}>Reset Filters</Text>
             </Pressable>
@@ -301,6 +399,8 @@ export function DiscoveryBottomTray({
             const hometownNamesSummary = Array.from(
               new Set(item.members.map((m) => m.hometownName.replace(/, Gujarat$/, ""))),
             ).join(" · ");
+            const badgeKey = connectionBadgesByHouseholdId?.[item.householdId] ?? null;
+            const badgeConfig = badgeKey ? TRAY_BADGE_CONFIG[badgeKey] : null;
             return (
               <Pressable
                 key={item.householdId}
@@ -314,6 +414,18 @@ export function DiscoveryBottomTray({
                   <Text style={styles.householdTitle} numberOfLines={1}>
                     {item.displayLabel}
                   </Text>
+                  {badgeConfig ? (
+                    <View
+                      style={[
+                        styles.connBadgeChip,
+                        { backgroundColor: badgeConfig.bg, borderColor: badgeConfig.border },
+                      ]}
+                    >
+                      <Text style={[styles.connBadgeText, { color: badgeConfig.text }]}>
+                        {badgeConfig.label}
+                      </Text>
+                    </View>
+                  ) : null}
                   {item.isVerifiedLocal ? (
                     <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
                   ) : null}
@@ -371,6 +483,16 @@ const styles = StyleSheet.create({
   filterPillActive: {
     backgroundColor: "#0F766E",
     borderColor: "#0F766E",
+  },
+  circlePillActive: {
+    backgroundColor: "#4F46E5",
+    borderColor: "#4F46E5",
+  },
+  vouchDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: "#D97706",
   },
   ghostPillActive: {
     backgroundColor: "#FEF3C7",
@@ -446,7 +568,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   householdCard: {
-    width: 196,
+    width: 214,
     backgroundColor: "#F8FAFC",
     borderRadius: 16,
     padding: 12,
@@ -458,7 +580,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 6,
+    gap: 5,
+  },
+  connBadgeChip: {
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderWidth: 1,
+  },
+  connBadgeText: {
+    fontSize: 9,
+    fontWeight: "700",
   },
   householdTitle: {
     flex: 1,

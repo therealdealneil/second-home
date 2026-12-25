@@ -48,6 +48,10 @@ export const PhoneE164Schema = z
   .trim()
   .regex(/^\+[1-9][0-9]{6,14}$/, "Phone number must be valid E.164 format");
 
+export const CONNECTION_RELATIONSHIP_TYPES = ["neighbor_intro", "known_friend"] as const;
+export const ConnectionRelationshipTypeSchema = z.enum(CONNECTION_RELATIONSHIP_TYPES);
+export type ConnectionRelationshipType = z.infer<typeof ConnectionRelationshipTypeSchema>;
+
 export const ICEBREAKER_MAX_LENGTH = 140;
 export const ICEBREAKER_URL_REGEX = /(https?:\/\/|(^|[^a-z0-9])(wa|t)\.me)/i;
 
@@ -70,6 +74,43 @@ export const IcebreakerSchema = z
   .refine((text) => !hasBlockedPhoneNumber(text), {
     message: "Phone numbers are blocked before mutual acceptance.",
   });
+
+export const OptionalKnownFriendNoteSchema = z
+  .string()
+  .trim()
+  .max(ICEBREAKER_MAX_LENGTH, `Keep notes under ${ICEBREAKER_MAX_LENGTH} characters.`)
+  .refine((text) => text.length === 0 || !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links (http, wa.me, t.me) are blocked before mutual acceptance.",
+  })
+  .refine((text) => text.length === 0 || !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are blocked before mutual acceptance.",
+  });
+
+export function validateIcebreaker(
+  raw: string,
+): { ok: true; text: string } | { ok: false; error: string } {
+  const parsed = IcebreakerSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid greeting message.",
+    };
+  }
+  return { ok: true, text: parsed.data };
+}
+
+export function validateKnownFriendNote(
+  raw: string,
+): { ok: true; text: string | null } | { ok: false; error: string } {
+  const parsed = OptionalKnownFriendNoteSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid note.",
+    };
+  }
+  return { ok: true, text: parsed.data.length > 0 ? parsed.data : null };
+}
 
 export const AttestationPlatformSchema = z.enum(["ios", "android"]);
 export type AttestationPlatform = z.infer<typeof AttestationPlatformSchema>;
@@ -130,11 +171,35 @@ export const JoinHouseholdRequestSchema = z.object({
 });
 export type JoinHouseholdRequest = z.infer<typeof JoinHouseholdRequestSchema>;
 
-export const SendConnectionRequestSchema = z.object({
-  attestation: AttestationPayloadSchema,
-  recipientId: z.string().uuid(),
-  icebreakerText: IcebreakerSchema,
-});
+export const SendConnectionRequestSchema = z
+  .object({
+    attestation: AttestationPayloadSchema,
+    recipientId: z.string().uuid(),
+    relationshipType: ConnectionRelationshipTypeSchema.default("neighbor_intro"),
+    icebreakerText: z.string().max(1000).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const raw = data.icebreakerText ?? "";
+    if (data.relationshipType === "known_friend") {
+      const checked = validateKnownFriendNote(raw);
+      if (!checked.ok) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["icebreakerText"],
+          message: checked.error,
+        });
+      }
+      return;
+    }
+    const checked = validateIcebreaker(raw);
+    if (!checked.ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["icebreakerText"],
+        message: checked.error,
+      });
+    }
+  });
 export type SendConnectionRequest = z.infer<typeof SendConnectionRequestSchema>;
 
 export const MapQueryRequestSchema = z

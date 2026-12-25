@@ -21,6 +21,7 @@ export type NotifyConnectionEventDeps = {
     requesterId: string;
     recipientFirstName: string;
     recipientHouseholdId: string;
+    relationshipType?: "neighbor_intro" | "known_friend";
   } | null>;
   claimNotificationDispatch?: (params: {
     connectionId: string;
@@ -105,10 +106,15 @@ export function createNotifyConnectionEventHandler(deps: NotifyConnectionEventDe
 
     let pushSucceeded = false;
     try {
+      const isKnownFriend = details.relationshipType === "known_friend";
       const sendResult = await deps.sendPushToUser({
         recipientUserId: details.requesterId,
-        title: `${details.recipientFirstName} accepted your introduction!`,
-        body: "Tap to message them on WhatsApp.",
+        title: isKnownFriend
+          ? `${details.recipientFirstName} confirmed your connection!`
+          : `${details.recipientFirstName} accepted your introduction!`,
+        body: isKnownFriend
+          ? "You're now connected in your Second Home circle."
+          : "Tap to message them on WhatsApp.",
         data: {
           type: "connection_accepted",
           connectionId: parsed.data.connectionId,

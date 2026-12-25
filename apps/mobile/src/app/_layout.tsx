@@ -49,6 +49,7 @@ export default function RootLayout() {
               <Stack.Screen name="filters" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen name="waitlist" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen name="account" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="connections" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen name="requests" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen name="hometown-card" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen

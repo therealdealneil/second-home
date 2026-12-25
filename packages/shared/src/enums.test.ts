@@ -7,10 +7,13 @@ import {
   COMMUNITY_PIN_CATEGORIES,
   COMMUNITY_PIN_REPORT_REASONS,
   COMMUNITY_PIN_STATUSES,
+  CONNECTION_RELATIONSHIP_TYPES,
   CONNECTION_STATUSES,
   CommunityPinCategorySchema,
   CommunityPinReportReasonSchema,
   CommunityPinStatusSchema,
+  ConnectionRecordSchema,
+  ConnectionRelationshipTypeSchema,
   ConnectionStatusSchema,
   DeleteAccountRequestSchema,
   DeleteAccountResponseSchema,
@@ -45,6 +48,9 @@ describe("enum values match docs/03", () => {
   it("connection statuses", () => {
     expect([...CONNECTION_STATUSES]).toEqual(["pending", "accepted", "declined", "blocked"]);
   });
+  it("connection relationship types", () => {
+    expect([...CONNECTION_RELATIONSHIP_TYPES]).toEqual(["neighbor_intro", "known_friend"]);
+  });
 });
 
 describe("schemas", () => {
@@ -53,6 +59,12 @@ describe("schemas", () => {
     ["LifeStageSchema", LifeStageSchema, LIFE_STAGES, "unknown"],
     ["AccountStatusSchema", AccountStatusSchema, ACCOUNT_STATUSES, "banned"],
     ["ConnectionStatusSchema", ConnectionStatusSchema, CONNECTION_STATUSES, "ghosted"],
+    [
+      "ConnectionRelationshipTypeSchema",
+      ConnectionRelationshipTypeSchema,
+      CONNECTION_RELATIONSHIP_TYPES,
+      "coworker",
+    ],
     ["CommunityPinCategorySchema", CommunityPinCategorySchema, COMMUNITY_PIN_CATEGORIES, "park"],
     ["CommunityPinStatusSchema", CommunityPinStatusSchema, COMMUNITY_PIN_STATUSES, "archived"],
     [
@@ -65,6 +77,23 @@ describe("schemas", () => {
     for (const v of values) expect(schema.safeParse(v).success).toBe(true);
     expect(schema.safeParse(bad).success).toBe(false);
     expect(schema.safeParse(undefined).success).toBe(false);
+  });
+
+  it("defaults ConnectionRecordSchema relationshipType to neighbor_intro for legacy records", () => {
+    const legacy = ConnectionRecordSchema.parse({
+      status: "accepted",
+      icebreakerText: "Kem cho!",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    expect(legacy.relationshipType).toBe("neighbor_intro");
+
+    const friend = ConnectionRecordSchema.parse({
+      status: "accepted",
+      relationshipType: "known_friend",
+      icebreakerText: "",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    expect(friend.relationshipType).toBe("known_friend");
   });
 });
 

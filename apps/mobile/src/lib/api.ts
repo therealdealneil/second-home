@@ -1,7 +1,6 @@
 import {
   BlurredPreviewResponseSchema,
   CommunityPinSchema,
-  CounterpartUserRowsSchema,
   CreateCommunityPinResponseSchema,
   CreateHouseholdResponseSchema,
   EXACT_HOMETOWN_RADIUS_METERS,
@@ -9,9 +8,10 @@ import {
   JoinHouseholdResponseSchema,
   MapQueryResponseSchema,
   MyVouchRowsSchema,
-  RawConnectionRowsSchema,
   RespondConnectionRowsSchema,
   RpcCommunityPinRowsSchema,
+  RpcConnectedHouseholdRowsSchema,
+  RpcMyConnectionRowsSchema,
   SafeHouseholdRowSchema,
   SafeUserProfileRowSchema,
   SendConnectionResponseSchema,
@@ -19,9 +19,12 @@ import {
   ToggleCommunityPinEndorsementResponseSchema,
   VouchForUserRowsSchema,
   WaitlistSignupResponseSchema,
+  WithdrawConnectionRowsSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcCommunityPinRowToPin,
+  mapRpcConnectedHouseholdToDetail,
   mapRpcHouseholdToPin,
+  mapRpcMyConnectionRowToRecord,
   mapWebCommunityPinRowToPin,
   normalizePhoneE164,
   type AgeBracket,
@@ -29,6 +32,8 @@ import {
   type CommunityPin,
   type CommunityPinCategory,
   type CommunityPinReportReason,
+  type ConnectedHouseholdDetail,
+  type ConnectionRelationshipType,
   type CreateCommunityPinPayload,
   type CreateHouseholdResponse,
   type DiscoveryFilters,
@@ -47,6 +52,7 @@ import {
   type ToggleCommunityPinEndorsementResponse,
   type VouchForUserRow,
   type WaitlistMetro,
+  type WithdrawConnectionRow,
 } from "@second-home/shared";
 import { clearStoredAppleAttestKey, runWithAttestedRequest } from "./attestation";
 import { extractFunctionErrorMessage, requireSupabase } from "./auth";
@@ -290,84 +296,150 @@ export async function fetchCurrentUserProfileAndHousehold(
   };
 }
 
-export async function fetchLiveConnections(userId: string): Promise<LiveConnectionRecord[]> {
-  const supabase = requireSupabase();
+type ListableConnectionStatus = "pending" | "accepted" | "declined";
 
-  const { data: rows, error } = await supabase
-    .from("connections")
-    .select("id, requester_id, recipient_id, icebreaker_text, status, created_at, responded_at")
-    .or(`requester_id.eq.${userId},recipient_id.eq.${userId}`)
-    .order("created_at", { ascending: false });
+async function fetchLiveConnectionsByStatus(params: {
+  status: ListableConnectionStatus;
+  limit: number;
+  offset: number;
+}): Promise<LiveConnectionRecord[]> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("list_my_connections", {
+    p_status: params.status,
+    p_limit: params.limit,
+    p_offset: params.offset,
+  });
 
   if (error) {
     throw new Error(error.message);
   }
 
-  const parsedRows = RawConnectionRowsSchema.parse(rows ?? []);
-  if (parsedRows.length === 0) {
-    return [];
+  const parsed = RpcMyConnectionRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new Error("Received an unexpected connections payload.");
   }
 
-  const counterpartIds = Array.from(
-    new Set(
-      parsedRows.map((row) => (row.requester_id === userId ? row.recipient_id : row.requester_id)),
-    ),
-  );
+  return parsed.data.map(mapRpcMyConnectionRowToRecord);
+}
 
-  // Explicit safe column list — never select phone_e164.
-  const { data: userRows, error: usersErr } = await supabase
-    .from("users")
-    .select("id, household_id, first_name, hometown_name, hometown_district")
-    .in("id", counterpartIds);
+const CONNECTIONS_MAX_PAGE_SIZE = 500;
+const CONNECTIONS_MAX_PAGES_PER_STATUS = 20;
 
-  if (usersErr) {
-    throw new Error(usersErr.message);
-  }
+async function fetchAllLiveConnectionsByStatus(
+  status: ListableConnectionStatus,
+  pageSize: number,
+): Promise<LiveConnectionRecord[]> {
+  const effectivePageSize = Math.min(Math.max(pageSize, 1), CONNECTIONS_MAX_PAGE_SIZE);
+  const collected: LiveConnectionRecord[] = [];
 
-  const parsedUsers = CounterpartUserRowsSchema.parse(userRows ?? []);
-  const userMap = new Map(parsedUsers.map((u) => [u.id, u]));
-
-  const result: LiveConnectionRecord[] = [];
-  for (const row of parsedRows) {
-    const direction = row.requester_id === userId ? "outgoing" : "incoming";
-    const counterpartUserId = direction === "outgoing" ? row.recipient_id : row.requester_id;
-    const counterpart = userMap.get(counterpartUserId);
-    if (!counterpart) {
-      continue;
-    }
-
-    result.push({
-      connectionId: row.id,
-      direction,
-      counterpartUserId,
-      counterpartFirstName: counterpart.first_name,
-      counterpartHometownName: counterpart.hometown_name,
-      counterpartHometownDistrict: counterpart.hometown_district,
-      counterpartHouseholdId: counterpart.household_id,
-      status: row.status,
-      icebreakerText: row.icebreaker_text ?? "",
-      createdAt: row.created_at,
-      respondedAt: row.responded_at,
+  for (let page = 0; page < CONNECTIONS_MAX_PAGES_PER_STATUS; page += 1) {
+    const rows = await fetchLiveConnectionsByStatus({
+      status,
+      limit: effectivePageSize,
+      offset: page * effectivePageSize,
     });
+    collected.push(...rows);
+    if (rows.length < effectivePageSize) {
+      break;
+    }
   }
 
-  return result;
+  return collected;
+}
+
+export async function fetchLiveConnections(options?: {
+  status?: ListableConnectionStatus;
+  limit?: number;
+  offset?: number;
+}): Promise<LiveConnectionRecord[]> {
+  const limit = options?.limit ?? CONNECTIONS_MAX_PAGE_SIZE;
+  const offset = options?.offset ?? 0;
+
+  if (options?.status) {
+    return fetchLiveConnectionsByStatus({ status: options.status, limit, offset });
+  }
+
+  // Load each status independently across all pages so a large accepted list can never crowd out pending requests.
+  const [pending, accepted, declined] = await Promise.all([
+    fetchAllLiveConnectionsByStatus("pending", limit),
+    fetchAllLiveConnectionsByStatus("accepted", limit),
+    fetchAllLiveConnectionsByStatus("declined", limit),
+  ]);
+
+  const byId = new Map<string, LiveConnectionRecord>();
+  for (const record of [...pending, ...accepted, ...declined]) {
+    byId.set(record.connectionId, record);
+  }
+  return Array.from(byId.values());
+}
+
+export async function fetchLiveConnectedHouseholds(params: {
+  center: LatLng | null;
+  selectedOriginDistrict?: string | null;
+}): Promise<ConnectedHouseholdDetail[]> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("list_my_connected_households", {
+    p_current_lng: params.center?.lng ?? null,
+    p_current_lat: params.center?.lat ?? null,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const parsed = RpcConnectedHouseholdRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new Error("Received an unexpected connected households payload.");
+  }
+
+  return parsed.data.map((row) =>
+    mapRpcConnectedHouseholdToDetail(row, params.selectedOriginDistrict ?? null),
+  );
 }
 
 export async function sendLiveConnectionRequest(params: {
   recipientId: string;
-  icebreakerText: string;
+  icebreakerText?: string | null;
+  relationshipType?: ConnectionRelationshipType;
 }): Promise<SendConnectionResponse> {
-  const payload = {
+  const relationshipType = params.relationshipType ?? "neighbor_intro";
+  const trimmedNote = params.icebreakerText?.trim() ?? "";
+  const payload: Record<string, unknown> = {
     recipientId: params.recipientId,
-    icebreakerText: params.icebreakerText,
+    relationshipType,
+    ...(trimmedNote.length > 0 ? { icebreakerText: trimmedNote } : {}),
   };
   return invokeAttestedEdgeFunction(
     "send-connection-request",
     payload,
     SendConnectionResponseSchema,
-    "Unable to send introduction.",
+    relationshipType === "known_friend"
+      ? "Unable to send friend confirmation."
+      : "Unable to send introduction.",
   );
+}
+
+export async function withdrawLiveConnectionRequest(
+  connectionId: string,
+): Promise<WithdrawConnectionRow> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("withdraw_connection_request", {
+    p_connection_id: connectionId,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const parsed = WithdrawConnectionRowsSchema.safeParse(data ?? []);
+  if (!parsed.success) {
+    throw new Error("Received an unexpected withdraw confirmation.");
+  }
+  const first = parsed.data[0];
+  if (!first) {
+    throw new Error("Withdraw request did not return a confirmation.");
+  }
+  return first;
 }
 
 export async function respondToLiveConnectionRequest(params: {

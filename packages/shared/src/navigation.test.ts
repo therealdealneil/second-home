@@ -110,7 +110,17 @@ describe("discovery filter and persisted flow schemas", () => {
       radiusMiles: 25,
       ageBrackets: ["30s"],
       lifeStages: ["family_young_kids"],
+      connectionView: "all",
     });
+    expect(DiscoveryFiltersSchema.parse({ connectionView: "my_circle" }).connectionView).toBe(
+      "my_circle",
+    );
+    expect(DiscoveryFiltersSchema.parse({ connectionView: "new_neighbors" }).connectionView).toBe(
+      "new_neighbors",
+    );
+    expect(DiscoveryFiltersSchema.safeParse({ connectionView: "friends_only" }).success).toBe(
+      false,
+    );
     expect(DiscoveryFiltersSchema.safeParse({ radiusMiles: 50 }).success).toBe(false);
   });
 

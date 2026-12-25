@@ -1,11 +1,14 @@
 import {
   AGE_BRACKETS,
   AGE_BRACKET_LABELS,
+  CONNECTION_MAP_VIEWS,
+  CONNECTION_MAP_VIEW_LABELS,
   DEFAULT_DISCOVERY_FILTERS,
   DISCOVERY_RADIUS_OPTIONS_MILES,
   LIFE_STAGES,
   LIFE_STAGE_LABELS,
   type AgeBracket,
+  type ConnectionMapView,
   type DiscoveryRadiusMiles,
   type LifeStage,
   type OriginMatchMode,
@@ -25,6 +28,11 @@ export default function FiltersSheet() {
   function setOriginMode(originMode: OriginMatchMode) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     updateFilters({ originMode });
+  }
+
+  function setConnectionView(connectionView: ConnectionMapView) {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    updateFilters({ connectionView });
   }
 
   function setRadius(radiusMiles: DiscoveryRadiusMiles) {
@@ -57,6 +65,26 @@ export default function FiltersSheet() {
       >
         <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
         <Text style={styles.title}>Filter San Antonio Matches</Text>
+        <Text style={styles.sectionLabel}>Who to Show</Text>
+        <View style={styles.pillsRow}>
+          {CONNECTION_MAP_VIEWS.map((view) => {
+            const selected = state.filters.connectionView === view;
+            return (
+              <Pressable
+                key={view}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                style={[styles.pill, selected && styles.pillSelected]}
+                onPress={() => setConnectionView(view)}
+              >
+                <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
+                  {CONNECTION_MAP_VIEW_LABELS[view]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <Text style={styles.sectionLabel}>Origin Match</Text>
         <View style={styles.pillsRow}>
           <Pressable

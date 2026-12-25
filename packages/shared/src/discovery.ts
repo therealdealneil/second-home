@@ -3,10 +3,16 @@ import {
   ICEBREAKER_MAX_LENGTH,
   MAX_CURRENT_RADIUS_METERS,
   type AgeBracket,
+  type ConnectionRelationshipType,
+  type ConnectionStatus,
   type LifeStage,
 } from "./enums";
 import type { GujaratLocation } from "./locations";
-import { buildHouseholdInviteUrl, type DiscoveryFilters } from "./navigation";
+import {
+  buildHouseholdInviteUrl,
+  type ConnectionMapView,
+  type DiscoveryFilters,
+} from "./navigation";
 import {
   MAX_MATCH_RESULTS,
   METERS_PER_MILE,
@@ -31,6 +37,17 @@ export const LIFE_STAGE_LABELS: Record<LifeStage, string> = {
   family_young_kids: "Young Kids",
   family_teens: "Teens",
   empty_nester_senior: "Seniors",
+};
+
+export const CONNECTION_RELATIONSHIP_LABELS: Record<ConnectionRelationshipType, string> = {
+  neighbor_intro: "Neighbor",
+  known_friend: "Known Friend",
+};
+
+export const CONNECTION_MAP_VIEW_LABELS: Record<ConnectionMapView, string> = {
+  all: "All Neighbors",
+  my_circle: "My Circle",
+  new_neighbors: "New Neighbors",
 };
 
 export const REPORT_REASON_OPTIONS = [
@@ -72,6 +89,17 @@ export const IcebreakerSchema = z
     message: "Phone numbers are blocked before mutual acceptance.",
   });
 
+export const OptionalKnownFriendNoteSchema = z
+  .string()
+  .trim()
+  .max(ICEBREAKER_MAX_LENGTH, `Keep notes under ${ICEBREAKER_MAX_LENGTH} characters.`)
+  .refine((text) => text.length === 0 || !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links (http, wa.me, t.me) are blocked before mutual acceptance.",
+  })
+  .refine((text) => text.length === 0 || !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are blocked before mutual acceptance.",
+  });
+
 export function validateIcebreaker(
   raw: string,
 ): { ok: true; text: string } | { ok: false; error: string } {
@@ -83,6 +111,19 @@ export function validateIcebreaker(
     };
   }
   return { ok: true, text: parsed.data };
+}
+
+export function validateKnownFriendNote(
+  raw: string,
+): { ok: true; text: string | null } | { ok: false; error: string } {
+  const parsed = OptionalKnownFriendNoteSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid note.",
+    };
+  }
+  return { ok: true, text: parsed.data.length > 0 ? parsed.data : null };
 }
 
 function clampPresetText(candidate: string): string {
@@ -124,6 +165,149 @@ export function buildIcebreakerPresets(params: {
   return candidates
     .map((line) => clampPresetText(line))
     .filter((line) => validateIcebreaker(line).ok);
+}
+
+/**
+ * Generates short optional 1-tap notes for the "Already Know Each Other" flow,
+ * guaranteed to satisfy length and anti-link/phone guardrails.
+ */
+export function buildKnownFriendPresets(params: {
+  firstName: string;
+  neighborhoodName: string;
+}): string[] {
+  const candidates = [
+    `Hey ${params.firstName}! Spotted you on Second Home — let's link up in our circle!`,
+    `Didn't realize you're near ${params.neighborhoodName}! Small world — confirm so we're connected here.`,
+    `Kem cho ${params.firstName}! Adding you to my Second Home circle.`,
+  ];
+
+  return candidates
+    .map((line) => clampPresetText(line))
+    .filter((line) => validateKnownFriendNote(line).ok);
+}
+
+export type HouseholdConnectionBadge =
+  "known_friend" | "connected" | "incoming_pending" | "outgoing_pending" | null;
+
+export type IndexableConnection = {
+  counterpartUserId: string;
+  status: ConnectionStatus;
+  direction: "incoming" | "outgoing";
+  relationshipType: ConnectionRelationshipType;
+  createdAt: string;
+  respondedAt: string | null;
+};
+
+const CONNECTION_STATUS_PRIORITY: Record<ConnectionStatus, number> = {
+  accepted: 4,
+  pending: 3,
+  declined: 2,
+  blocked: 1,
+};
+
+function connectionTimestampMs(
+  conn: Pick<IndexableConnection, "createdAt" | "respondedAt">,
+): number {
+  const ts = conn.respondedAt ?? conn.createdAt;
+  const parsed = Date.parse(ts);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Indexes connection rows by counterpart user id with deterministic precedence:
+ * accepted > pending > declined > blocked, breaking ties by newest timestamp.
+ */
+export function indexConnectionsByCounterpartUserId<T extends IndexableConnection>(
+  connections: readonly T[],
+): Record<string, T> {
+  const map: Record<string, T> = {};
+
+  for (const conn of connections) {
+    const existing = map[conn.counterpartUserId];
+    if (!existing) {
+      map[conn.counterpartUserId] = conn;
+      continue;
+    }
+
+    const nextPriority = CONNECTION_STATUS_PRIORITY[conn.status];
+    const existingPriority = CONNECTION_STATUS_PRIORITY[existing.status];
+    if (
+      nextPriority > existingPriority ||
+      (nextPriority === existingPriority &&
+        connectionTimestampMs(conn) > connectionTimestampMs(existing))
+    ) {
+      map[conn.counterpartUserId] = conn;
+    }
+  }
+
+  return map;
+}
+
+/**
+ * Resolves the highest-priority map/tray badge across all members of a household:
+ * known_friend (accepted) > connected (accepted) > incoming_pending > outgoing_pending > null.
+ */
+export function getHouseholdConnectionBadge(
+  memberUserIds: readonly string[],
+  connectionsByUserId: Readonly<
+    Record<
+      string,
+      Pick<IndexableConnection, "status" | "direction" | "relationshipType"> | undefined
+    >
+  >,
+): HouseholdConnectionBadge {
+  let hasConnected = false;
+  let hasIncomingPending = false;
+  let hasOutgoingPending = false;
+
+  for (const userId of memberUserIds) {
+    const conn = connectionsByUserId[userId];
+    if (!conn) {
+      continue;
+    }
+    if (conn.status === "accepted") {
+      if (conn.relationshipType === "known_friend") {
+        return "known_friend";
+      }
+      hasConnected = true;
+    } else if (conn.status === "pending") {
+      if (conn.direction === "incoming") {
+        hasIncomingPending = true;
+      } else {
+        hasOutgoingPending = true;
+      }
+    }
+  }
+
+  if (hasConnected) {
+    return "connected";
+  }
+  if (hasIncomingPending) {
+    return "incoming_pending";
+  }
+  if (hasOutgoingPending) {
+    return "outgoing_pending";
+  }
+  return null;
+}
+
+/**
+ * Filters households rendered on San Antonio and Gujarat maps for the 3-way connection view.
+ */
+export function filterHouseholdsByConnectionView<T extends { householdId: string }>(params: {
+  connectionView: ConnectionMapView;
+  discoveryHouseholds: readonly T[];
+  circleHouseholds: readonly T[];
+  acceptedHouseholdIds: ReadonlySet<string>;
+}): T[] {
+  const { connectionView, discoveryHouseholds, circleHouseholds, acceptedHouseholdIds } = params;
+  if (connectionView === "my_circle") {
+    return [...circleHouseholds];
+  }
+  if (connectionView === "new_neighbors") {
+    return discoveryHouseholds.filter((h) => !acceptedHouseholdIds.has(h.householdId));
+  }
+  return [...discoveryHouseholds];
 }
 
 export const PhoneE164Schema = z

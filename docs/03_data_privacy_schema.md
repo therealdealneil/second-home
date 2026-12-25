@@ -26,6 +26,7 @@ CREATE TYPE life_stage_enum AS ENUM (
 );
 CREATE TYPE account_status_enum AS ENUM ('quarantined', 'active', 'paused', 'suspended');
 CREATE TYPE connection_status_enum AS ENUM ('pending', 'accepted', 'declined', 'blocked');
+CREATE TYPE connection_relationship_enum AS ENUM ('neighbor_intro', 'known_friend');
 
 -- 1. HOUSEHOLDS: Anchors the San Antonio location (1 pin per physical home)
 CREATE TABLE households (
@@ -73,12 +74,13 @@ CREATE INDEX idx_users_hometown_geog ON users USING GIST (hometown_geog);
 CREATE INDEX idx_users_household_id ON users (household_id);
 CREATE INDEX idx_users_status_age ON users (status, age_bracket);
 
--- 3. CONNECTIONS: Member-to-member introductions & WhatsApp unlock state
+-- 3. CONNECTIONS: Member-to-member introductions, known-friend confirmations & WhatsApp unlock state
 CREATE TABLE connections (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   requester_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   recipient_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  icebreaker_text TEXT,
+  icebreaker_text TEXT, -- Required for neighbor_intro; optional for known_friend (URLs/phones blocked when non-null)
+  relationship_type connection_relationship_enum NOT NULL DEFAULT 'neighbor_intro',
   status connection_status_enum DEFAULT 'pending',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   responded_at TIMESTAMPTZ,
@@ -307,3 +309,10 @@ BEGIN
 END;
 $$;
 ```
+
+*(Note: See `supabase/migrations/20261225020000_connections_hub_and_known_friends.sql` for the production version, which uses UTF-8 byte percent-encoding, tailors the greeting for `relationship_type = 'known_friend'`, and enforces household-to-household block exclusion.)*
+
+### Connections Hub & Known-Friends RPCs (`authenticated` only, `SECURITY DEFINER`, `search_path = ''`)
+- **`list_my_connections()`:** Returns safe connection and counterpart/household metadata for `pending`, `accepted`, and `declined` rows where the counterpart is `active` or `paused` (excluding household-to-household blocks; max 500 rows ordered by `accepted`, then `pending`, then `declined`). Never returns `phone_e164`, `exact_current_geog`, or `invite_code`. Suppresses `counterpart_public_lat` / `counterpart_public_lng` to `NULL` when `counterpart_is_paused = TRUE` (Ghost Mode).
+- **`list_my_connected_households(p_current_lng, p_current_lat)`:** Powers the *My Circle* map view and Household Drawer fallback for households with `pending` or `accepted` connections outside current discovery filters or in Ghost Mode (excluding household-to-household blocks; max 100 rows ordered with active pins first, coordinates bounds-checked). Populates `public_lat`, `public_lng`, and `distance_meters` only when `has_active_pin = TRUE` (at least one visible active member); otherwise returns `NULL`. Never returns `phone_e164`, `exact_current_geog`, or `invite_code`.
+- **`withdraw_connection_request(p_connection_id)`:** Lets the requester delete their own `pending` outgoing connection row after acquiring the household-pair advisory lock (matching `respond_to_connection_request` and `block_user` lock ordering).

@@ -24,6 +24,7 @@ export type SendConnectionRequestDeps = {
     connectionId: string;
     recipientId: string;
     requesterId: string;
+    relationshipType: "neighbor_intro" | "known_friend";
   }) => Promise<void>;
   scheduleBackgroundTask?: (task: Promise<unknown>) => void;
 };
@@ -172,10 +173,16 @@ export function createSendConnectionRequestHandler(deps: SendConnectionRequestDe
     }
 
     try {
+      const rawNote = parsed.data.icebreakerText?.trim() ?? "";
+      const relationshipType = parsed.data.relationshipType;
+      const normalizedIcebreaker =
+        relationshipType === "known_friend" ? (rawNote.length > 0 ? rawNote : null) : rawNote;
+
       const created = await deps.db.createConnectionRequest({
         requesterId: requester.id,
         recipientId: recipient.id,
-        icebreakerText: parsed.data.icebreakerText,
+        icebreakerText: normalizedIcebreaker,
+        relationshipType,
       });
 
       if (deps.onConnectionCreated) {
@@ -184,6 +191,7 @@ export function createSendConnectionRequestHandler(deps: SendConnectionRequestDe
             connectionId: created.id,
             recipientId: recipient.id,
             requesterId: requester.id,
+            relationshipType,
           }),
         ).catch(() => undefined);
         if (deps.scheduleBackgroundTask) {
@@ -196,6 +204,7 @@ export function createSendConnectionRequestHandler(deps: SendConnectionRequestDe
           connectionId: created.id,
           recipientId: recipient.id,
           status: "pending",
+          relationshipType,
           createdAt: created.createdAt,
         },
         201,

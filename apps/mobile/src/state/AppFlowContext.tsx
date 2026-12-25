@@ -1,12 +1,17 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   INITIAL_APP_FLOW_STATE,
+  SAN_ANTONIO_DEFAULT_CENTER,
+  SAN_ANTONIO_DEFAULT_ZOOM,
   appFlowReducer,
   getEligibleVouchCandidates,
+  getHouseholdConnectionBadge,
   getVouchEligibility,
+  indexConnectionsByCounterpartUserId,
   isPermittedAccountStatus,
   parsePersistedFlowSnapshot,
   serializeFlowSnapshot,
+  toActiveMatchedHouseholdPin,
   type AppFlowAction,
   type AppFlowState,
   type AppleRevocationStatus,
@@ -14,8 +19,12 @@ import {
   type CommunityPinCategory,
   type CommunityPinReportReason,
   type ConfirmedNeighborhood,
+  type ConnectedHouseholdDetail,
+  type ConnectionRelationshipType,
   type CreateCommunityPinPayload,
   type DiscoveryFilters,
+  type HouseholdConnectionBadge,
+  type LatLng,
   type LiveConnectionRecord,
   type MapRegion,
   type MatchedHouseholdPin,
@@ -45,6 +54,7 @@ import {
   createLiveHousehold,
   fetchCurrentUserProfileAndHousehold,
   fetchLiveCommunityPins,
+  fetchLiveConnectedHouseholds,
   fetchLiveConnections,
   fetchLiveMatchingHouseholds,
   fetchLiveWhatsappHandoffLink,
@@ -59,6 +69,7 @@ import {
   toggleLiveCommunityPinEndorsement,
   updateWhatsappAlertsOptIn,
   vouchLiveUser,
+  withdrawLiveConnectionRequest,
 } from "@/lib/api";
 import {
   configureForegroundNotifications,
@@ -97,6 +108,18 @@ type CompletePersonalizationOptions = {
   whatsappAlertsOptIn?: boolean;
 };
 
+export type MapFocusRequest = {
+  center: LatLng;
+  zoomLevel: number;
+  region?: MapRegion;
+};
+
+export type MapCameraTargetState = {
+  center: LatLng;
+  zoomLevel: number;
+  key: number;
+};
+
 type AppFlowContextValue = {
   state: AppFlowState;
   isHydrated: boolean;
@@ -104,13 +127,19 @@ type AppFlowContextValue = {
   accountStatus: ActivationStatus | null;
   myHousehold: MyHouseholdSummary | null;
   liveHouseholds: MatchedHouseholdPin[];
+  connectedHouseholds: ConnectedHouseholdDetail[];
+  circleMapHouseholds: MatchedHouseholdPin[];
+  acceptedHouseholdIds: ReadonlySet<string>;
+  householdConnectionBadges: Record<string, HouseholdConnectionBadge>;
   liveConnectionsByUserId: Record<string, LiveConnectionRecord>;
-  incomingPendingRequests: LiveConnectionRecord[];
-  eligibleVouchCandidates: LiveConnectionRecord[];
-  vouchClockMs: number;
-  outgoingPendingRequests: LiveConnectionRecord[];
   acceptedConnections: LiveConnectionRecord[];
+  incomingPendingRequests: LiveConnectionRecord[];
+  outgoingPendingRequests: LiveConnectionRecord[];
+  eligibleVouchCandidates: LiveConnectionRecord[];
+  mapCameraTarget: MapCameraTargetState;
+  vouchClockMs: number;
   isLoadingDiscovery: boolean;
+  isLoadingConnections: boolean;
   discoveryError: string | null;
   communityPins: CommunityPin[];
   showCommunityPins: boolean;
@@ -128,14 +157,17 @@ type AppFlowContextValue = {
   updateFilters: (filters: Partial<DiscoveryFilters>) => void;
   setMapRegion: (region: MapRegion) => void;
   toggleMapRegion: () => void;
+  requestMapFocus: (focus: MapFocusRequest) => void;
   toggleGhostMode: (enabled?: boolean) => Promise<void>;
   refreshLiveDiscovery: () => Promise<void>;
-  refreshLiveConnections: () => Promise<void>;
+  refreshLiveConnections: (options?: { throwOnError?: boolean }) => Promise<void>;
   sendConnectionRequest: (params: {
     userId: string;
     householdId: string;
-    icebreakerText: string;
+    icebreakerText?: string | null;
+    relationshipType?: ConnectionRelationshipType;
   }) => Promise<void>;
+  withdrawConnectionRequest: (params: { connectionId: string; userId: string }) => Promise<void>;
   respondToConnectionRequest: (params: {
     connectionId: string;
     userId: string;
@@ -189,11 +221,18 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const [myHousehold, setMyHousehold] = useState<MyHouseholdSummary | null>(null);
   const [liveHouseholds, setLiveHouseholds] = useState<MatchedHouseholdPin[]>([]);
+  const [connectedHouseholds, setConnectedHouseholds] = useState<ConnectedHouseholdDetail[]>([]);
   const [liveConnections, setLiveConnections] = useState<LiveConnectionRecord[]>([]);
+  const [mapCameraTarget, setMapCameraTarget] = useState<MapCameraTargetState>({
+    center: SAN_ANTONIO_DEFAULT_CENTER,
+    zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
+    key: 0,
+  });
   const [dismissedVouchUserIds, setDismissedVouchUserIds] = useState<string[]>([]);
   const [vouchClockMs, setVouchClockMs] = useState(() => Date.now());
   const [pendingVouchSyncTick, setPendingVouchSyncTick] = useState(0);
   const [isLoadingDiscovery, setIsLoadingDiscovery] = useState(false);
+  const [isLoadingConnections, setIsLoadingConnections] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [communityPins, setCommunityPins] = useState<CommunityPin[]>([]);
   const [showCommunityPins, setShowCommunityPins] = useState(true);
@@ -208,9 +247,24 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const currentUserIdRef = useRef<string | null>(null);
   const accountLifetimeIdRef = useRef(0);
   const discoveryRequestGenRef = useRef(0);
+  const connectionsRequestGenRef = useRef(0);
+  const connectionsLoadingGenRef = useRef(0);
+  const connectedHouseholdsGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
   const communityPinsGenRef = useRef(0);
+  const confirmedCenterRef = useRef<LatLng | null>(
+    state.confirmedNeighborhood?.fuzzedCenter ?? null,
+  );
+  const selectedOriginDistrictRef = useRef<string | null>(state.selectedOrigin?.district ?? null);
+
+  useEffect(() => {
+    confirmedCenterRef.current = state.confirmedNeighborhood?.fuzzedCenter ?? null;
+  }, [state.confirmedNeighborhood?.fuzzedCenter]);
+
+  useEffect(() => {
+    selectedOriginDistrictRef.current = state.selectedOrigin?.district ?? null;
+  }, [state.selectedOrigin?.district]);
 
   const accountStatus: ActivationStatus | null =
     authSession?.user && scopedAccountStatus?.userId === authSession.user.id
@@ -219,42 +273,68 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const loadMyProfileAndConnections = useCallback(async (userId: string) => {
     const startingVouchGen = vouchMutationGenRef.current;
-    const [profileResult, connResult, vouchesResult] = await Promise.allSettled([
-      fetchCurrentUserProfileAndHousehold(userId),
-      fetchLiveConnections(userId),
-      fetchMyVouchedUserIds(userId),
-    ]);
+    const startingLifetime = accountLifetimeIdRef.current;
+    const connGen = ++connectionsRequestGenRef.current;
+    const loadingGen = ++connectionsLoadingGenRef.current;
+    const hhGen = ++connectedHouseholdsGenRef.current;
+    setIsLoadingConnections(true);
+    try {
+      const [profileResult, connResult, connectedHhResult, vouchesResult] =
+        await Promise.allSettled([
+          fetchCurrentUserProfileAndHousehold(userId),
+          fetchLiveConnections(),
+          fetchLiveConnectedHouseholds({
+            center: confirmedCenterRef.current,
+            selectedOriginDistrict: selectedOriginDistrictRef.current,
+          }),
+          fetchMyVouchedUserIds(userId),
+        ]);
 
-    if (currentUserIdRef.current !== userId) {
-      return;
-    }
+      if (
+        currentUserIdRef.current !== userId ||
+        accountLifetimeIdRef.current !== startingLifetime
+      ) {
+        return;
+      }
 
-    if (profileResult.status === "fulfilled" && profileResult.value) {
-      const { profile, household, inviteCode } = profileResult.value;
-      setMyHousehold({
-        householdId: household.id,
-        inviteCode,
-        displayLabel: household.display_label,
-        neighborhoodName: household.neighborhood_name,
-        isVerifiedLocal: household.is_verified_local,
-        isHometownVisitVerified: profile.is_hometown_visit_verified,
-        whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
-      });
-      dispatch({
-        type: "TOGGLE_GHOST_MODE",
-        enabled: profile.status === "paused",
-      });
-    } else if (profileResult.status === "fulfilled") {
-      setMyHousehold(null);
-    }
+      if (profileResult.status === "fulfilled" && profileResult.value) {
+        const { profile, household, inviteCode } = profileResult.value;
+        setMyHousehold({
+          householdId: household.id,
+          inviteCode,
+          displayLabel: household.display_label,
+          neighborhoodName: household.neighborhood_name,
+          isVerifiedLocal: household.is_verified_local,
+          isHometownVisitVerified: profile.is_hometown_visit_verified,
+          whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
+        });
+        dispatch({
+          type: "TOGGLE_GHOST_MODE",
+          enabled: profile.status === "paused",
+        });
+      } else if (profileResult.status === "fulfilled") {
+        setMyHousehold(null);
+      }
 
-    if (connResult.status === "fulfilled") {
-      setLiveConnections(connResult.value);
-    }
+      if (connResult.status === "fulfilled" && connGen === connectionsRequestGenRef.current) {
+        setLiveConnections(connResult.value);
+      }
 
-    if (vouchesResult.status === "fulfilled" && vouchMutationGenRef.current === startingVouchGen) {
-      pendingVouchSyncRef.current = { userId, userIds: vouchesResult.value };
-      setPendingVouchSyncTick((t) => t + 1);
+      if (connectedHhResult.status === "fulfilled" && hhGen === connectedHouseholdsGenRef.current) {
+        setConnectedHouseholds(connectedHhResult.value);
+      }
+
+      if (
+        vouchesResult.status === "fulfilled" &&
+        vouchMutationGenRef.current === startingVouchGen
+      ) {
+        pendingVouchSyncRef.current = { userId, userIds: vouchesResult.value };
+        setPendingVouchSyncTick((t) => t + 1);
+      }
+    } finally {
+      if (loadingGen === connectionsLoadingGenRef.current) {
+        setIsLoadingConnections(false);
+      }
     }
   }, []);
 
@@ -292,12 +372,21 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       currentUserIdRef.current = nextUserId;
       if (!session?.user) {
         discoveryRequestGenRef.current += 1;
+        connectionsRequestGenRef.current += 1;
+        connectedHouseholdsGenRef.current += 1;
         setIsLoadingDiscovery(false);
+        setIsLoadingConnections(false);
         setDiscoveryError(null);
         setScopedAccountStatus(null);
         setMyHousehold(null);
         setLiveHouseholds([]);
+        setConnectedHouseholds([]);
         setLiveConnections([]);
+        setMapCameraTarget((prev) => ({
+          center: SAN_ANTONIO_DEFAULT_CENTER,
+          zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
+          key: prev.key > 0 ? prev.key + 1 : 0,
+        }));
         return;
       }
       const sessionUserId = session.user.id;
@@ -416,16 +505,90 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     });
   }, [canPersist, isHydrated, state]);
 
-  const refreshLiveConnections = useCallback(async () => {
+  const refreshLiveConnections = useCallback(
+    async (options?: { throwOnError?: boolean }) => {
+      const userId = authSession?.user?.id;
+      const startingLifetime = accountLifetimeIdRef.current;
+      if (!userId || !getSupabaseClient() || currentUserIdRef.current !== userId) {
+        return;
+      }
+      const connGen = ++connectionsRequestGenRef.current;
+      const hhGen = ++connectedHouseholdsGenRef.current;
+      const [connResult, connectedHhResult] = await Promise.allSettled([
+        fetchLiveConnections(),
+        fetchLiveConnectedHouseholds({
+          center: confirmedCenterRef.current,
+          selectedOriginDistrict: selectedOriginDistrictRef.current,
+        }),
+      ]);
+      if (
+        currentUserIdRef.current !== userId ||
+        accountLifetimeIdRef.current !== startingLifetime
+      ) {
+        return;
+      }
+      if (connResult.status === "fulfilled" && connGen === connectionsRequestGenRef.current) {
+        setLiveConnections(connResult.value);
+      }
+      if (connectedHhResult.status === "fulfilled" && hhGen === connectedHouseholdsGenRef.current) {
+        setConnectedHouseholds(connectedHhResult.value);
+      }
+      if (options?.throwOnError) {
+        if (connResult.status === "rejected") {
+          throw connResult.reason instanceof Error
+            ? connResult.reason
+            : new Error("Unable to refresh connections.");
+        }
+        if (connectedHhResult.status === "rejected") {
+          throw connectedHhResult.reason instanceof Error
+            ? connectedHhResult.reason
+            : new Error("Unable to refresh connected households.");
+        }
+      }
+    },
+    [authSession?.user?.id],
+  );
+
+  useEffect(() => {
     const userId = authSession?.user?.id;
-    if (!userId || !getSupabaseClient()) {
+    if (
+      !userId ||
+      !state.isAuthenticated ||
+      !getSupabaseClient() ||
+      (accountStatus !== "active" && accountStatus !== "paused")
+    ) {
       return;
     }
-    const rows = await fetchLiveConnections(userId);
-    if (currentUserIdRef.current === userId) {
-      setLiveConnections(rows);
-    }
-  }, [authSession?.user?.id]);
+    let cancelled = false;
+    const startingLifetime = accountLifetimeIdRef.current;
+    const hhGen = ++connectedHouseholdsGenRef.current;
+    void fetchLiveConnectedHouseholds({
+      center: state.confirmedNeighborhood?.fuzzedCenter ?? null,
+      selectedOriginDistrict: state.selectedOrigin?.district ?? null,
+    })
+      .then((rows) => {
+        if (
+          !cancelled &&
+          currentUserIdRef.current === userId &&
+          accountLifetimeIdRef.current === startingLifetime &&
+          hhGen === connectedHouseholdsGenRef.current
+        ) {
+          setConnectedHouseholds(rows);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    accountStatus,
+    authSession?.user?.id,
+    state.confirmedNeighborhood?.fuzzedCenter,
+    state.isAuthenticated,
+    state.selectedOrigin?.district,
+  ]);
+
+  const { originMode, radiusMiles, ageBrackets, lifeStages } = state.filters;
 
   const refreshLiveDiscovery = useCallback(async () => {
     if (
@@ -447,7 +610,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       const households = await fetchLiveMatchingHouseholds({
         center: state.confirmedNeighborhood.fuzzedCenter,
         selectedOrigin: state.selectedOrigin,
-        filters: state.filters,
+        filters: { originMode, radiusMiles, ageBrackets, lifeStages, connectionView: "all" },
       });
       if (gen === discoveryRequestGenRef.current) {
         setLiveHouseholds(households);
@@ -464,8 +627,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [
+    ageBrackets,
+    lifeStages,
+    originMode,
+    radiusMiles,
     state.confirmedNeighborhood,
-    state.filters,
     state.isAuthenticated,
     state.phase,
     state.selectedOrigin,
@@ -730,6 +896,20 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     trackedDispatch({ type: "TOGGLE_MAP_REGION" });
   }, [trackedDispatch]);
 
+  const requestMapFocus = useCallback(
+    (focus: MapFocusRequest) => {
+      if (focus.region) {
+        trackedDispatch({ type: "SET_MAP_REGION", region: focus.region });
+      }
+      setMapCameraTarget((prev) => ({
+        center: focus.center,
+        zoomLevel: focus.zoomLevel,
+        key: prev.key + 1,
+      }));
+    },
+    [trackedDispatch],
+  );
+
   const toggleGhostMode = useCallback(
     async (enabled?: boolean) => {
       const nextPaused = enabled ?? !state.isGhostMode;
@@ -742,19 +922,112 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   );
 
   const sendConnectionRequest = useCallback(
-    async (params: { userId: string; householdId: string; icebreakerText: string }) => {
+    async (params: {
+      userId: string;
+      householdId: string;
+      icebreakerText?: string | null;
+      relationshipType?: ConnectionRelationshipType;
+    }) => {
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
       let timestamp = new Date().toISOString();
-      if (getSupabaseClient() && authSession?.user?.id) {
+      const relationshipType = params.relationshipType ?? "neighbor_intro";
+      const trimmedNote = params.icebreakerText?.trim() ?? "";
+      if (getSupabaseClient() && startingUserId) {
         const created = await sendLiveConnectionRequest({
           recipientId: params.userId,
-          icebreakerText: params.icebreakerText,
+          icebreakerText: params.icebreakerText ?? null,
+          relationshipType,
         });
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
         timestamp = created.createdAt;
+        const household =
+          liveHouseholds.find((h) => h.householdId === params.householdId) ??
+          connectedHouseholds.find((h) => h.householdId === params.householdId);
+        const member = household?.members.find((m) => m.userId === params.userId);
+        const optimisticRecord: LiveConnectionRecord = {
+          connectionId: created.connectionId,
+          direction: "outgoing",
+          counterpartUserId: params.userId,
+          counterpartFirstName: member?.firstName ?? "Neighbor",
+          counterpartHometownName: member?.hometownName ?? "Gujarat",
+          counterpartHometownDistrict: member?.hometownDistrict ?? "Gujarat",
+          counterpartHouseholdId: params.householdId,
+          status: "pending",
+          relationshipType: created.relationshipType,
+          icebreakerText: trimmedNote,
+          createdAt: created.createdAt,
+          respondedAt: null,
+          counterpartAvatarUrl: member?.avatarUrl ?? null,
+          counterpartAgeBracket: member?.ageBracket ?? null,
+          counterpartVouchCount: member?.vouchCount ?? 0,
+          counterpartIsHometownVisitVerified: member?.isHometownVisitVerified ?? false,
+          counterpartIsPaused: false,
+          counterpartHouseholdLabel: household?.displayLabel ?? null,
+          counterpartLifeStage: household?.lifeStage ?? null,
+          counterpartNeighborhoodName: household?.neighborhoodName ?? null,
+          counterpartIsVerifiedLocal: household?.isVerifiedLocal ?? false,
+          counterpartPublicLat: household?.publicLat ?? null,
+          counterpartPublicLng: household?.publicLng ?? null,
+          counterpartHometownLat: member?.hometownLat ?? null,
+          counterpartHometownLng: member?.hometownLng ?? null,
+        };
+        connectionsRequestGenRef.current += 1;
+        setLiveConnections((prev) => [
+          optimisticRecord,
+          ...prev.filter((conn) => conn.connectionId !== created.connectionId),
+        ]);
+      }
+      if (
+        currentUserIdRef.current !== startingUserId ||
+        accountLifetimeIdRef.current !== startingAccountLifetime
+      ) {
+        return;
       }
       trackedDispatch({
         type: "SEND_CONNECTION_REQUEST",
-        ...params,
+        userId: params.userId,
+        householdId: params.householdId,
+        icebreakerText: params.icebreakerText ?? null,
+        relationshipType,
         timestamp,
+      });
+      await refreshLiveConnections().catch(() => undefined);
+    },
+    [
+      authSession?.user?.id,
+      connectedHouseholds,
+      liveHouseholds,
+      refreshLiveConnections,
+      trackedDispatch,
+    ],
+  );
+
+  const withdrawConnectionRequest = useCallback(
+    async (params: { connectionId: string; userId: string }) => {
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
+      if (getSupabaseClient() && startingUserId) {
+        await withdrawLiveConnectionRequest(params.connectionId);
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
+      }
+      connectionsRequestGenRef.current += 1;
+      setLiveConnections((prev) =>
+        prev.filter((conn) => conn.connectionId !== params.connectionId),
+      );
+      trackedDispatch({
+        type: "WITHDRAW_CONNECTION_REQUEST",
+        userId: params.userId,
       });
       await refreshLiveConnections().catch(() => undefined);
     },
@@ -763,11 +1036,20 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const respondToConnectionRequest = useCallback(
     async (params: { connectionId: string; userId: string; action: "accept" | "decline" }) => {
-      if (getSupabaseClient() && authSession?.user?.id) {
+      const startingUserId = authSession?.user?.id ?? null;
+      const startingAccountLifetime = accountLifetimeIdRef.current;
+      if (getSupabaseClient() && startingUserId) {
         const updated = await respondToLiveConnectionRequest({
           connectionId: params.connectionId,
           action: params.action,
         });
+        if (
+          currentUserIdRef.current !== startingUserId ||
+          accountLifetimeIdRef.current !== startingAccountLifetime
+        ) {
+          return;
+        }
+        connectionsRequestGenRef.current += 1;
         setLiveConnections((prev) =>
           prev.map((conn) =>
             conn.connectionId === updated.connection_id
@@ -783,6 +1065,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           void notifyConnectionAccepted(params.connectionId);
         }
       }
+      if (
+        currentUserIdRef.current !== startingUserId ||
+        accountLifetimeIdRef.current !== startingAccountLifetime
+      ) {
+        return;
+      }
       await refreshLiveConnections().catch(() => undefined);
     },
     [authSession?.user?.id, refreshLiveConnections],
@@ -792,13 +1080,15 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     return fetchLiveWhatsappHandoffLink(connectionId);
   }, []);
 
-  const liveConnectionsByUserId = useMemo(() => {
-    const map: Record<string, LiveConnectionRecord> = {};
-    for (const conn of liveConnections) {
-      map[conn.counterpartUserId] = conn;
-    }
-    return map;
-  }, [liveConnections]);
+  const visibleLiveConnections = useMemo(() => {
+    const blocked = new Set(state.blockedHouseholdIds);
+    return liveConnections.filter((conn) => !blocked.has(conn.counterpartHouseholdId));
+  }, [liveConnections, state.blockedHouseholdIds]);
+
+  const liveConnectionsByUserId = useMemo(
+    () => indexConnectionsByCounterpartUserId(visibleLiveConnections),
+    [visibleLiveConnections],
+  );
 
   const vouchMember = useCallback(
     async (userId: string) => {
@@ -821,6 +1111,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           return;
         }
         vouchMutationGenRef.current += 1;
+        connectionsRequestGenRef.current += 1;
+        connectedHouseholdsGenRef.current += 1;
         pendingVouchSyncRef.current = null;
         setLiveHouseholds((prev) =>
           prev.map((hh) => ({
@@ -830,6 +1122,21 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             ),
           })),
         );
+        setConnectedHouseholds((prev) =>
+          prev.map((hh) => ({
+            ...hh,
+            members: hh.members.map((m) =>
+              m.userId === res.vouched_user_id ? { ...m, vouchCount: res.vouch_count } : m,
+            ),
+          })),
+        );
+        setLiveConnections((prev) =>
+          prev.map((conn) =>
+            conn.counterpartUserId === res.vouched_user_id
+              ? { ...conn, counterpartVouchCount: res.vouch_count }
+              : conn,
+          ),
+        );
       } else {
         vouchMutationGenRef.current += 1;
       }
@@ -838,9 +1145,15 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         userId,
         isLiveAccepted: liveConn?.status === "accepted",
       });
-      await refreshLiveDiscovery().catch(() => undefined);
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
     },
-    [authSession?.user?.id, liveConnectionsByUserId, refreshLiveDiscovery, trackedDispatch],
+    [
+      authSession?.user?.id,
+      liveConnectionsByUserId,
+      refreshLiveConnections,
+      refreshLiveDiscovery,
+      trackedDispatch,
+    ],
   );
 
   const dismissVouchPrompt = useCallback((userId: string) => {
@@ -857,7 +1170,13 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         ...params,
         timestamp: new Date().toISOString(),
       });
+      connectionsRequestGenRef.current += 1;
+      connectedHouseholdsGenRef.current += 1;
       setLiveHouseholds((prev) => prev.filter((h) => h.householdId !== params.householdId));
+      setConnectedHouseholds((prev) => prev.filter((h) => h.householdId !== params.householdId));
+      setLiveConnections((prev) =>
+        prev.filter((conn) => conn.counterpartHouseholdId !== params.householdId),
+      );
       await refreshLiveConnections().catch(() => undefined);
     },
     [authSession?.user?.id, refreshLiveConnections, trackedDispatch],
@@ -876,10 +1195,13 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const clearLocalSessionAndFlow = useCallback(() => {
     authSyncGenerationRef.current += 1;
     discoveryRequestGenRef.current += 1;
+    connectionsRequestGenRef.current += 1;
+    connectedHouseholdsGenRef.current += 1;
     communityPinsGenRef.current += 1;
     currentUserIdRef.current = null;
     accountLifetimeIdRef.current += 1;
     setIsLoadingDiscovery(false);
+    setIsLoadingConnections(false);
     setDiscoveryError(null);
     setIsLoadingCommunityPins(false);
     setCommunityPinsError(null);
@@ -890,7 +1212,13 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     setScopedAccountStatus(null);
     setMyHousehold(null);
     setLiveHouseholds([]);
+    setConnectedHouseholds([]);
     setLiveConnections([]);
+    setMapCameraTarget((prev) => ({
+      center: SAN_ANTONIO_DEFAULT_CENTER,
+      zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
+      key: prev.key > 0 ? prev.key + 1 : 0,
+    }));
     setDismissedVouchUserIds([]);
     pendingVouchSyncRef.current = null;
     vouchMutationGenRef.current += 1;
@@ -990,11 +1318,88 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     clearLocalSessionAndFlow();
   }, [clearLocalSessionAndFlow]);
 
+  const acceptedConnections = useMemo(
+    () =>
+      visibleLiveConnections
+        .filter((conn) => conn.status === "accepted")
+        .sort((a, b) => {
+          const aMs = Date.parse(a.respondedAt ?? a.createdAt) || 0;
+          const bMs = Date.parse(b.respondedAt ?? b.createdAt) || 0;
+          return bMs - aMs;
+        }),
+    [visibleLiveConnections],
+  );
+
   const incomingPendingRequests = useMemo(
     () =>
-      liveConnections.filter((conn) => conn.direction === "incoming" && conn.status === "pending"),
-    [liveConnections],
+      visibleLiveConnections.filter(
+        (conn) => conn.direction === "incoming" && conn.status === "pending",
+      ),
+    [visibleLiveConnections],
   );
+
+  const outgoingPendingRequests = useMemo(
+    () =>
+      visibleLiveConnections.filter(
+        (conn) => conn.direction === "outgoing" && conn.status === "pending",
+      ),
+    [visibleLiveConnections],
+  );
+
+  const acceptedHouseholdIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const conn of acceptedConnections) {
+      ids.add(conn.counterpartHouseholdId);
+    }
+    return ids;
+  }, [acceptedConnections]);
+
+  const circleMapHouseholds = useMemo(() => {
+    const blocked = new Set(state.blockedHouseholdIds);
+    const pins: MatchedHouseholdPin[] = [];
+    for (const hh of connectedHouseholds) {
+      if (blocked.has(hh.householdId) || !acceptedHouseholdIds.has(hh.householdId)) {
+        continue;
+      }
+      const pin = toActiveMatchedHouseholdPin(hh);
+      if (pin) {
+        pins.push(pin);
+      }
+    }
+    return pins;
+  }, [acceptedHouseholdIds, connectedHouseholds, state.blockedHouseholdIds]);
+
+  const householdConnectionBadges = useMemo(() => {
+    const blocked = new Set(state.blockedHouseholdIds);
+    const badges: Record<string, HouseholdConnectionBadge> = {};
+    const membersByHousehold = new Map<string, string[]>();
+
+    for (const hh of liveHouseholds) {
+      if (blocked.has(hh.householdId)) {
+        continue;
+      }
+      membersByHousehold.set(
+        hh.householdId,
+        hh.members.map((m) => m.userId),
+      );
+    }
+    for (const hh of connectedHouseholds) {
+      if (blocked.has(hh.householdId)) {
+        continue;
+      }
+      const existing = membersByHousehold.get(hh.householdId) ?? [];
+      const merged = new Set([...existing, ...hh.members.map((m) => m.userId)]);
+      membersByHousehold.set(hh.householdId, Array.from(merged));
+    }
+
+    for (const [householdId, memberUserIds] of membersByHousehold) {
+      const badge = getHouseholdConnectionBadge(memberUserIds, liveConnectionsByUserId);
+      if (badge) {
+        badges[householdId] = badge;
+      }
+    }
+    return badges;
+  }, [connectedHouseholds, liveConnectionsByUserId, liveHouseholds, state.blockedHouseholdIds]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
@@ -1012,7 +1417,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     const vouchedSet = new Set(state.vouchedUserIds);
     let nextDelayMs: number | null = null;
 
-    for (const conn of liveConnections) {
+    for (const conn of visibleLiveConnections) {
       if (conn.status !== "accepted" || vouchedSet.has(conn.counterpartUserId)) {
         continue;
       }
@@ -1037,35 +1442,17 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     return () => {
       clearTimeout(timer);
     };
-  }, [liveConnections, state.vouchedUserIds, vouchClockMs]);
+  }, [state.vouchedUserIds, visibleLiveConnections, vouchClockMs]);
 
   const eligibleVouchCandidates = useMemo(
     () =>
       getEligibleVouchCandidates(
-        liveConnections,
+        visibleLiveConnections,
         state.vouchedUserIds,
         dismissedVouchUserIds,
         vouchClockMs,
       ),
-    [dismissedVouchUserIds, liveConnections, state.vouchedUserIds, vouchClockMs],
-  );
-
-  const outgoingPendingRequests = useMemo(
-    () =>
-      liveConnections.filter((conn) => conn.direction === "outgoing" && conn.status === "pending"),
-    [liveConnections],
-  );
-
-  const acceptedConnections = useMemo(
-    () =>
-      liveConnections
-        .filter((conn) => conn.status === "accepted")
-        .sort((a, b) => {
-          const aTime = Date.parse(a.respondedAt ?? a.createdAt) || 0;
-          const bTime = Date.parse(b.respondedAt ?? b.createdAt) || 0;
-          return bTime - aTime;
-        }),
-    [liveConnections],
+    [dismissedVouchUserIds, state.vouchedUserIds, visibleLiveConnections, vouchClockMs],
   );
 
   const value = useMemo<AppFlowContextValue>(
@@ -1076,13 +1463,19 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       accountStatus,
       myHousehold,
       liveHouseholds,
+      connectedHouseholds,
+      circleMapHouseholds,
+      acceptedHouseholdIds,
+      householdConnectionBadges,
       liveConnectionsByUserId,
-      incomingPendingRequests,
-      eligibleVouchCandidates,
-      vouchClockMs,
-      outgoingPendingRequests,
       acceptedConnections,
+      incomingPendingRequests,
+      outgoingPendingRequests,
+      eligibleVouchCandidates,
+      mapCameraTarget,
+      vouchClockMs,
       isLoadingDiscovery,
+      isLoadingConnections,
       discoveryError,
       communityPins,
       showCommunityPins,
@@ -1097,10 +1490,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       updateFilters,
       setMapRegion,
       toggleMapRegion,
+      requestMapFocus,
       toggleGhostMode,
       refreshLiveDiscovery,
       refreshLiveConnections,
       sendConnectionRequest,
+      withdrawConnectionRequest,
       respondToConnectionRequest,
       getWhatsappHandoffLink,
       vouchMember,
@@ -1126,13 +1521,19 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       accountStatus,
       myHousehold,
       liveHouseholds,
+      connectedHouseholds,
+      circleMapHouseholds,
+      acceptedHouseholdIds,
+      householdConnectionBadges,
       liveConnectionsByUserId,
-      incomingPendingRequests,
-      eligibleVouchCandidates,
-      vouchClockMs,
-      outgoingPendingRequests,
       acceptedConnections,
+      incomingPendingRequests,
+      outgoingPendingRequests,
+      eligibleVouchCandidates,
+      mapCameraTarget,
+      vouchClockMs,
       isLoadingDiscovery,
+      isLoadingConnections,
       discoveryError,
       communityPins,
       showCommunityPins,
@@ -1147,10 +1548,12 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       updateFilters,
       setMapRegion,
       toggleMapRegion,
+      requestMapFocus,
       toggleGhostMode,
       refreshLiveDiscovery,
       refreshLiveConnections,
       sendConnectionRequest,
+      withdrawConnectionRequest,
       respondToConnectionRequest,
       getWhatsappHandoffLink,
       vouchMember,

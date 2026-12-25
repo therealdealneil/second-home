@@ -175,7 +175,8 @@ export interface EdgeDbAdapter {
   createConnectionRequest(input: {
     requesterId: string;
     recipientId: string;
-    icebreakerText: string;
+    icebreakerText: string | null;
+    relationshipType: "neighbor_intro" | "known_friend";
   }): Promise<{ id: string; createdAt: string }>;
   findMatchingHouseholds(
     jwt: string,
@@ -496,6 +497,7 @@ export function createEdgeDbAdapter(
           requester_id: input.requesterId,
           recipient_id: input.recipientId,
           icebreaker_text: input.icebreakerText,
+          relationship_type: input.relationshipType,
           status: "pending",
         })
         .select("id, created_at")

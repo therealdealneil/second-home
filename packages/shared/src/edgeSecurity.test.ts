@@ -105,6 +105,67 @@ describe("edgeSecurity schemas", () => {
         icebreakerText: "Call me on +1 (210) 555-1234",
       }).success,
     ).toBe(false);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        icebreakerText: "   ",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        relationshipType: "known_friend",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        relationshipType: "known_friend",
+        icebreakerText: "   ",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        relationshipType: "known_friend",
+        icebreakerText: "From Garba night!",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        relationshipType: "known_friend",
+        icebreakerText: "https://evil.example/phish",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        relationshipType: "known_friend",
+        icebreakerText: "Text 210-555-0199",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      SendConnectionRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        recipientId: "550e8400-e29b-41d4-a716-446655440000",
+        relationshipType: "known_friend",
+        icebreakerText: " ".repeat(1001),
+      }).success,
+    ).toBe(false);
   });
 });
 

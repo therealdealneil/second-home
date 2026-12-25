@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   buildHouseholdInviteWhatsappUrl,
   buildIcebreakerPresets,
+  buildKnownFriendPresets,
   buildWhatsappHandoffUrl,
   evaluateDiscoveryMatches,
+  filterHouseholdsByConnectionView,
+  getHouseholdConnectionBadge,
+  indexConnectionsByCounterpartUserId,
   validateIcebreaker,
+  validateKnownFriendNote,
   validateWaitlistSubmission,
 } from "./discovery";
 import { ICEBREAKER_MAX_LENGTH } from "./enums";
@@ -236,6 +241,7 @@ describe("evaluateDiscoveryMatches multi-origin and filter rules", () => {
         radiusMiles: 25,
         ageBrackets: ["40s"],
         lifeStages: ["family_teens"],
+        connectionView: "all",
       },
     });
     expect(teensOnly.map((h) => h.householdId)).toEqual(["hh-surat"]);
@@ -297,6 +303,7 @@ describe("evaluateDiscoveryMatches multi-origin and filter rules", () => {
         radiusMiles: 10,
         ageBrackets: ["20s"],
         lifeStages: [],
+        connectionView: "all",
       },
     });
     expect(noCrossMatch).toHaveLength(0);
@@ -311,6 +318,7 @@ describe("evaluateDiscoveryMatches multi-origin and filter rules", () => {
         radiusMiles: 10,
         ageBrackets: ["30s"],
         lifeStages: [],
+        connectionView: "all",
       },
     });
     expect(sameMemberMatch).toHaveLength(1);
@@ -468,5 +476,157 @@ describe("metro expansion waitlist validation", () => {
     ).toBe(false);
 
     expect(validateWaitlistSubmission(null).ok).toBe(false);
+  });
+});
+
+describe("known_friend notes, presets, indexing, badges, and 3-way map view", () => {
+  it("validates optional known_friend notes while blocking URLs, phones, and >140 chars", () => {
+    expect(validateKnownFriendNote("")).toEqual({ ok: true, text: null });
+    expect(validateKnownFriendNote("   ")).toEqual({ ok: true, text: null });
+    expect(validateKnownFriendNote("  Hey from Navratri!  ")).toEqual({
+      ok: true,
+      text: "Hey from Navratri!",
+    });
+    expect(validateKnownFriendNote("a".repeat(ICEBREAKER_MAX_LENGTH + 1)).ok).toBe(false);
+    expect(validateKnownFriendNote("https://example.com").ok).toBe(false);
+    expect(validateKnownFriendNote("wa.me/12105550199").ok).toBe(false);
+    expect(validateKnownFriendNote("t.me/mygroup").ok).toBe(false);
+    expect(validateKnownFriendNote("Call 210-555-0199").ok).toBe(false);
+  });
+
+  it("builds valid known-friend 1-tap presets within 140 chars", () => {
+    const presets = buildKnownFriendPresets({
+      firstName: "Rohan",
+      neighborhoodName: "Medical Center",
+    });
+    expect(presets.length).toBeGreaterThanOrEqual(2);
+    for (const preset of presets) {
+      expect(preset.length).toBeLessThanOrEqual(ICEBREAKER_MAX_LENGTH);
+      expect(validateKnownFriendNote(preset).ok).toBe(true);
+    }
+  });
+
+  it("indexes connections with deterministic precedence (accepted > pending > declined > blocked, newest wins ties)", () => {
+    const indexed = indexConnectionsByCounterpartUserId([
+      {
+        counterpartUserId: "u-1",
+        status: "declined",
+        direction: "outgoing",
+        relationshipType: "neighbor_intro",
+        createdAt: "2026-12-24T12:00:00.000Z",
+        respondedAt: "2026-12-24T12:30:00.000Z",
+      },
+      {
+        counterpartUserId: "u-1",
+        status: "accepted",
+        direction: "incoming",
+        relationshipType: "known_friend",
+        createdAt: "2026-12-20T12:00:00.000Z",
+        respondedAt: "2026-12-21T12:00:00.000Z",
+      },
+      {
+        counterpartUserId: "u-2",
+        status: "declined",
+        direction: "outgoing",
+        relationshipType: "neighbor_intro",
+        createdAt: "2026-12-22T12:00:00.000Z",
+        respondedAt: null,
+      },
+      {
+        counterpartUserId: "u-2",
+        status: "pending",
+        direction: "outgoing",
+        relationshipType: "neighbor_intro",
+        createdAt: "2026-12-19T12:00:00.000Z",
+        respondedAt: null,
+      },
+      {
+        counterpartUserId: "u-3",
+        status: "pending",
+        direction: "outgoing",
+        relationshipType: "neighbor_intro",
+        createdAt: "2026-12-19T12:00:00.000Z",
+        respondedAt: null,
+      },
+      {
+        counterpartUserId: "u-3",
+        status: "pending",
+        direction: "incoming",
+        relationshipType: "known_friend",
+        createdAt: "2026-12-23T12:00:00.000Z",
+        respondedAt: null,
+      },
+    ]);
+
+    expect(indexed["u-1"]?.status).toBe("accepted");
+    expect(indexed["u-1"]?.relationshipType).toBe("known_friend");
+    expect(indexed["u-2"]?.status).toBe("pending");
+    expect(indexed["u-3"]?.direction).toBe("incoming");
+  });
+
+  it("resolves multi-member household connection badge precedence", () => {
+    const map = {
+      "u-friend": {
+        status: "accepted" as const,
+        direction: "outgoing" as const,
+        relationshipType: "known_friend" as const,
+      },
+      "u-conn": {
+        status: "accepted" as const,
+        direction: "incoming" as const,
+        relationshipType: "neighbor_intro" as const,
+      },
+      "u-in": {
+        status: "pending" as const,
+        direction: "incoming" as const,
+        relationshipType: "neighbor_intro" as const,
+      },
+      "u-out": {
+        status: "pending" as const,
+        direction: "outgoing" as const,
+        relationshipType: "neighbor_intro" as const,
+      },
+    };
+
+    expect(getHouseholdConnectionBadge(["u-out", "u-in", "u-conn", "u-friend"], map)).toBe(
+      "known_friend",
+    );
+    expect(getHouseholdConnectionBadge(["u-out", "u-in", "u-conn"], map)).toBe("connected");
+    expect(getHouseholdConnectionBadge(["u-out", "u-in"], map)).toBe("incoming_pending");
+    expect(getHouseholdConnectionBadge(["u-out"], map)).toBe("outgoing_pending");
+    expect(getHouseholdConnectionBadge(["u-none"], map)).toBeNull();
+  });
+
+  it("filters households for all, my_circle, and new_neighbors map views", () => {
+    const discoveryHouseholds = [{ householdId: "hh-1" }, { householdId: "hh-2" }];
+    const circleHouseholds = [{ householdId: "hh-1" }, { householdId: "hh-3" }];
+    const acceptedHouseholdIds = new Set(["hh-1", "hh-3"]);
+
+    expect(
+      filterHouseholdsByConnectionView({
+        connectionView: "all",
+        discoveryHouseholds,
+        circleHouseholds,
+        acceptedHouseholdIds,
+      }).map((h) => h.householdId),
+    ).toEqual(["hh-1", "hh-2"]);
+
+    expect(
+      filterHouseholdsByConnectionView({
+        connectionView: "my_circle",
+        discoveryHouseholds,
+        circleHouseholds,
+        acceptedHouseholdIds,
+      }).map((h) => h.householdId),
+    ).toEqual(["hh-1", "hh-3"]);
+
+    expect(
+      filterHouseholdsByConnectionView({
+        connectionView: "new_neighbors",
+        discoveryHouseholds,
+        circleHouseholds,
+        acceptedHouseholdIds,
+      }).map((h) => h.householdId),
+    ).toEqual(["hh-2"]);
   });
 });

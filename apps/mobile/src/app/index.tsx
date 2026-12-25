@@ -7,11 +7,13 @@ import {
   PRIVACY_RING_DISPLAY_RADIUS_MILES,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
+  filterHouseholdsByConnectionView,
   isSyntheticPreviewHouseholdId,
   parseOriginDeepLinkParam,
   projectGujaratDiscoveryPins,
   type BlurredPreviewResult,
   type ConfirmedNeighborhood,
+  type ConnectionMapView,
   type DiscoveryRadiusMiles,
   type GujaratLocation,
   type PersonalizationDraft,
@@ -20,7 +22,7 @@ import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from "ex
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { MapCanvas, type MapCameraTarget, type MapSyncCamera } from "@/components/MapCanvas";
+import { MapCanvas, type MapSyncCamera } from "@/components/MapCanvas";
 import { StatusBanner } from "@/components/StatusBanner";
 import {
   DiscoveryBottomTray,
@@ -46,6 +48,12 @@ const DISCOVERY_ZOOM_BY_RADIUS: Record<DiscoveryRadiusMiles, number> = {
   25: 9.8,
 };
 
+const NEXT_CONNECTION_VIEW: Record<ConnectionMapView, ConnectionMapView> = {
+  all: "my_circle",
+  my_circle: "new_neighbors",
+  new_neighbors: "all",
+};
+
 export default function MapHomeScreen() {
   const router = useRouter();
   const pathname = usePathname();
@@ -55,11 +63,17 @@ export default function MapHomeScreen() {
     isHydrated,
     myHousehold,
     liveHouseholds,
+    circleMapHouseholds,
+    acceptedHouseholdIds,
+    householdConnectionBadges,
+    acceptedConnections,
     incomingPendingRequests,
     eligibleVouchCandidates,
+    mapCameraTarget,
     isLoadingDiscovery,
     discoveryError,
     refreshLiveDiscovery,
+    refreshLiveConnections,
     vouchMember,
     dismissVouchPrompt,
     communityPins,
@@ -71,6 +85,7 @@ export default function MapHomeScreen() {
     completePersonalization,
     updateFilters,
     toggleMapRegion,
+    requestMapFocus,
     toggleGhostMode,
     applyTrustFlags,
     resetPrototypeFlow,
@@ -100,19 +115,13 @@ export default function MapHomeScreen() {
   const [isSubmittingVouch, setIsSubmittingVouch] = useState(false);
   const isSubmittingVouchRef = useRef(false);
   const [vouchError, setVouchError] = useState<string | null>(null);
-  const [cameraTarget, setCameraTarget] = useState<MapCameraTarget>({
-    center: SAN_ANTONIO_DEFAULT_CENTER,
-    zoomLevel: SAN_ANTONIO_DEFAULT_ZOOM,
-    key: 0,
-  });
 
-  const moveCamera = useCallback((center: { lat: number; lng: number }, zoomLevel: number) => {
-    setCameraTarget((prev) => ({
-      center,
-      zoomLevel,
-      key: prev.key + 1,
-    }));
-  }, []);
+  const moveCamera = useCallback(
+    (center: { lat: number; lng: number }, zoomLevel: number) => {
+      requestMapFocus({ center, zoomLevel });
+    },
+    [requestMapFocus],
+  );
 
   const handleSnappedLocation = useCallback(
     (neighborhood: ConfirmedNeighborhood) => {
@@ -247,13 +256,13 @@ export default function MapHomeScreen() {
         return loadBlurredPreview();
       }
       if (state.phase === "discovery") {
-        return refreshLiveDiscovery();
+        void Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [isOffline, loadBlurredPreview, refreshLiveDiscovery, state.phase]);
+  }, [isOffline, loadBlurredPreview, refreshLiveConnections, refreshLiveDiscovery, state.phase]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -303,11 +312,22 @@ export default function MapHomeScreen() {
     return liveHouseholds.filter((h) => !blocked.has(h.householdId));
   }, [liveHouseholds, state.blockedHouseholdIds, state.confirmedNeighborhood, state.phase]);
 
+  const visibleDiscoveryHouseholds = useMemo(
+    () =>
+      filterHouseholdsByConnectionView({
+        connectionView: state.filters.connectionView,
+        discoveryHouseholds: discoveryMatches,
+        circleHouseholds: circleMapHouseholds,
+        acceptedHouseholdIds,
+      }),
+    [acceptedHouseholdIds, circleMapHouseholds, discoveryMatches, state.filters.connectionView],
+  );
+
   const isGujaratView = state.phase === "discovery" && state.mapRegion === "gujarat";
 
   const gujaratPins = useMemo(
-    () => (isGujaratView ? projectGujaratDiscoveryPins(discoveryMatches) : []),
-    [discoveryMatches, isGujaratView],
+    () => (isGujaratView ? projectGujaratDiscoveryPins(visibleDiscoveryHouseholds) : []),
+    [isGujaratView, visibleDiscoveryHouseholds],
   );
 
   const syncCamera = useMemo<MapSyncCamera | null>(() => {
@@ -322,8 +342,9 @@ export default function MapHomeScreen() {
       };
     }
     if (state.phase === "discovery") {
+      const isMyCircle = state.filters.connectionView === "my_circle";
       if (state.mapRegion === "gujarat") {
-        if (state.filters.originMode === "exact_town" && state.selectedOrigin) {
+        if (!isMyCircle && state.filters.originMode === "exact_town" && state.selectedOrigin) {
           const originZoom =
             state.selectedOrigin.type === "district" ? GUJARAT_DISTRICT_ZOOM : GUJARAT_TOWN_ZOOM;
           return {
@@ -336,16 +357,18 @@ export default function MapHomeScreen() {
         return {
           center: GUJARAT_DEFAULT_CENTER,
           zoomLevel: GUJARAT_ALL_ZOOM,
-          key: `discovery:gujarat:all:${GUJARAT_ALL_ZOOM}`,
+          key: `discovery:gujarat:${isMyCircle ? "circle" : "all"}:${GUJARAT_ALL_ZOOM}`,
           region: "gujarat",
         };
       }
 
-      const discoveryZoom = DISCOVERY_ZOOM_BY_RADIUS[state.filters.radiusMiles];
+      const discoveryZoom = isMyCircle
+        ? DISCOVERY_ZOOM_BY_RADIUS[25]
+        : DISCOVERY_ZOOM_BY_RADIUS[state.filters.radiusMiles];
       return {
         center: state.confirmedNeighborhood.fuzzedCenter,
         zoomLevel: discoveryZoom,
-        key: `discovery:sa:${state.filters.radiusMiles}:${state.confirmedNeighborhood.fuzzedCenter.lat}:${state.confirmedNeighborhood.fuzzedCenter.lng}`,
+        key: `discovery:sa:${state.filters.connectionView}:${state.filters.radiusMiles}:${state.confirmedNeighborhood.fuzzedCenter.lat}:${state.confirmedNeighborhood.fuzzedCenter.lng}`,
         region: "san_antonio",
       };
     }
@@ -366,6 +389,7 @@ export default function MapHomeScreen() {
     blurredPreview?.recommendedZoom,
     isHydrated,
     state.confirmedNeighborhood,
+    state.filters.connectionView,
     state.filters.originMode,
     state.filters.radiusMiles,
     state.mapRegion,
@@ -544,14 +568,15 @@ export default function MapHomeScreen() {
     <View style={styles.container}>
       <MapCanvas
         mapRegion={isGujaratView ? "gujarat" : "san_antonio"}
-        cameraTarget={cameraTarget}
+        cameraTarget={mapCameraTarget}
         syncCamera={syncCamera}
         privacyRing={privacyRing}
         originAnchor={originAnchor}
         blurredPins={activeBlurredPins}
         onPressBlurredPin={handlePressBlurredPin}
-        discoveryPins={isGujaratView ? [] : discoveryMatches}
+        discoveryPins={isGujaratView ? [] : visibleDiscoveryHouseholds}
         gujaratPins={gujaratPins}
+        connectionBadgesByHouseholdId={householdConnectionBadges}
         selectedHouseholdId={selectedHouseholdId}
         onPressDiscoveryPin={handlePressDiscoveryPin}
         communityPins={
@@ -573,9 +598,11 @@ export default function MapHomeScreen() {
             </Text>
             <Text style={styles.badgeSub}>
               {isGujaratView
-                ? state.filters.originMode === "exact_town" && state.selectedOrigin
-                  ? `Roots: ${state.selectedOrigin.displayName}`
-                  : "All Gujarat hometowns"
+                ? state.filters.connectionView === "my_circle"
+                  ? "Your San Antonio circle in Gujarat"
+                  : state.filters.originMode === "exact_town" && state.selectedOrigin
+                    ? `Roots: ${state.selectedOrigin.displayName}`
+                    : "All Gujarat hometowns"
                 : state.confirmedNeighborhood
                   ? `Near ${state.confirmedNeighborhood.label}`
                   : "Gujarat → San Antonio"}
@@ -587,7 +614,10 @@ export default function MapHomeScreen() {
               filters={state.filters}
               selectedOrigin={state.selectedOrigin}
               isGhostMode={state.isGhostMode}
+              acceptedConnectionsCount={acceptedConnections.length}
+              circleHouseholdsCount={circleMapHouseholds.length}
               incomingRequestsCount={incomingPendingRequests.length}
+              readyToVouchCount={eligibleVouchCandidates.length}
               showCommunityPins={showCommunityPins}
               communityPinsCount={communityPins.length}
               onToggleOriginMode={() =>
@@ -596,13 +626,18 @@ export default function MapHomeScreen() {
                     state.filters.originMode === "exact_town" ? "all_gujarat" : "exact_town",
                 })
               }
+              onCycleConnectionView={() =>
+                updateFilters({
+                  connectionView: NEXT_CONNECTION_VIEW[state.filters.connectionView],
+                })
+              }
               onOpenFilters={() => router.push("/filters")}
               onToggleGhostMode={() => void toggleGhostMode()}
               onToggleCommunityPins={toggleShowCommunityPins}
               onAddCommunityPin={
                 isGujaratView ? undefined : () => router.push("/add-community-pin")
               }
-              onOpenRequests={() => router.push("/requests")}
+              onOpenConnections={() => router.push("/connections")}
               onOpenAccount={() => router.push("/account")}
             />
           ) : null}
@@ -751,14 +786,17 @@ export default function MapHomeScreen() {
                 />
               ) : (
                 <DiscoveryBottomTray
-                  households={discoveryMatches}
+                  households={visibleDiscoveryHouseholds}
                   neighborhoodLabel={state.confirmedNeighborhood?.label ?? "San Antonio"}
                   mapRegion={state.mapRegion}
+                  connectionView={state.filters.connectionView}
+                  connectionBadgesByHouseholdId={householdConnectionBadges}
                   isGhostMode={state.isGhostMode}
                   onSelectHousehold={handlePressDiscoveryPin}
                   onShowAllGujarat={() =>
                     updateFilters({ originMode: "all_gujarat", radiusMiles: 25 })
                   }
+                  onShowAllNeighbors={() => updateFilters({ connectionView: "all" })}
                   onResetFilters={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
                   onOpenShareCard={() => router.push("/hometown-card")}
                 />

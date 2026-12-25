@@ -125,7 +125,7 @@ describe("Supabase migration RLS and privacy guardrails", () => {
 
     const securityDefinerBlocks = [
       ...combinedSql.matchAll(
-        /create\s+(?:or\s+replace\s+)?function\s+public\.([a-z0-9_]+)[\s\S]{0,600}?security\s+definer[\s\S]{0,120}?as\s+\$\$/gi,
+        /create\s+(?:or\s+replace\s+)?function\s+public\.([a-z0-9_]+)[^$]{0,2500}?security\s+definer[^$]{0,120}?as\s+\$\$/gi,
       ),
     ];
     expect(securityDefinerBlocks.length).toBeGreaterThan(0);
@@ -133,6 +133,24 @@ describe("Supabase migration RLS and privacy guardrails", () => {
       expect(match[0], `SECURITY DEFINER function ${match[1]} must set search_path`).toMatch(
         /set\s+search_path\s*=/i,
       );
+    }
+
+    const auditedFnNames = new Set(securityDefinerBlocks.map((m) => (m[1] ?? "").toLowerCase()));
+    for (const fnName of [
+      "list_my_connections",
+      "list_my_connected_households",
+      "withdraw_connection_request",
+      "get_whatsapp_handoff_link",
+    ] as const) {
+      expect(
+        auditedFnNames.has(fnName),
+        `Expected ${fnName} to be captured by SECURITY DEFINER audit`,
+      ).toBe(true);
+      const revokePattern = new RegExp(
+        `revoke\\s+execute\\s+on\\s+function\\s+public\\.${fnName}\\([^)]*\\)\\s+from\\s+public\\s*,\\s*anon\\s*;`,
+        "i",
+      );
+      expect(combinedSql, `${fnName} must revoke execute from public, anon`).toMatch(revokePattern);
     }
   });
 

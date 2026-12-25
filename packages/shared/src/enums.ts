@@ -12,6 +12,7 @@ export const LIFE_STAGES = [
 ] as const;
 export const ACCOUNT_STATUSES = ["quarantined", "active", "paused", "suspended"] as const;
 export const CONNECTION_STATUSES = ["pending", "accepted", "declined", "blocked"] as const;
+export const CONNECTION_RELATIONSHIP_TYPES = ["neighbor_intro", "known_friend"] as const;
 export const COMMUNITY_PIN_CATEGORIES = [
   "grocery",
   "temple",
@@ -32,6 +33,7 @@ export const AgeBracketSchema = z.enum(AGE_BRACKETS);
 export const LifeStageSchema = z.enum(LIFE_STAGES);
 export const AccountStatusSchema = z.enum(ACCOUNT_STATUSES);
 export const ConnectionStatusSchema = z.enum(CONNECTION_STATUSES);
+export const ConnectionRelationshipTypeSchema = z.enum(CONNECTION_RELATIONSHIP_TYPES);
 export const CommunityPinCategorySchema = z.enum(COMMUNITY_PIN_CATEGORIES);
 export const CommunityPinStatusSchema = z.enum(COMMUNITY_PIN_STATUSES);
 export const CommunityPinReportReasonSchema = z.enum(COMMUNITY_PIN_REPORT_REASONS);
@@ -40,6 +42,7 @@ export type AgeBracket = z.infer<typeof AgeBracketSchema>;
 export type LifeStage = z.infer<typeof LifeStageSchema>;
 export type AccountStatus = z.infer<typeof AccountStatusSchema>;
 export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>;
+export type ConnectionRelationshipType = z.infer<typeof ConnectionRelationshipTypeSchema>;
 export type CommunityPinCategory = z.infer<typeof CommunityPinCategorySchema>;
 export type CommunityPinStatus = z.infer<typeof CommunityPinStatusSchema>;
 export type CommunityPinReportReason = z.infer<typeof CommunityPinReportReasonSchema>;
@@ -58,6 +61,7 @@ export const EntityIdSchema = z
 
 export const ConnectionRecordSchema = z.object({
   status: ConnectionStatusSchema,
+  relationshipType: ConnectionRelationshipTypeSchema.default("neighbor_intro"),
   icebreakerText: z.string().max(ICEBREAKER_MAX_LENGTH),
   updatedAt: z.string(),
 });

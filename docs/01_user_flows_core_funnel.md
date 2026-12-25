@@ -65,24 +65,31 @@
    - User views fuzzed **Household Pins** (rendered with stacked avatars when multiple family members are linked) in their San Antonio radius.
    - Toggle filters:
      - **Origin Match:** *Exact Town/City* vs. *All Gujarat*
+     - **Connection View (3-way):** *All Neighbors* / *My Circle* (connected households only) / *New Neighbors* (hides already connected households), reflected with status rings and badges on both San Antonio and Gujarat pins and tray cards
      - **San Antonio Radius:** *2 mi / 5 mi / 10 mi / 25 mi*
      - **Age Bracket:** *20s / 30s / 40s / 50s / 60+*
      - **Life Stage:** *Solo / Couple / Young Kids / Teens / Seniors*
 2. **Pin Inspection (Household Bottom Sheet):**
    - Tapping a pin opens a bottom sheet displaying:
      - Household Label (e.g., *"Patel Household"*) & **Life Stage** badge (e.g., *"Family with Young Kids"*)
-     - **San Antonio Area:** e.g., *"Near Medical Center (~1.5 mi away)"* + *Verified Local* badge
+     - **San Antonio Area:** e.g., *"Near Medical Center (~1.5 mi away)"* + *Verified Local* badge (displays *"Pin paused"* with coordinates hidden if the household has Ghost Mode enabled)
      - **Linked Family Members List:** Shows each household member's First Name, Photo, Age Bracket (`30s`), specific Gujarat Hometown (`Vadodara - Alkapuri` or `Surat - Vesu`), *Vouched by X Neighbors* count, and shared interest pills.
-3. **Sending an Introduction:**
-   - User taps **"Say Hello"** next to a household member and selects a 1-tap icebreaker (e.g., *"Kem cho! Saw you're also from Vadodara and live near Medical Center—would love to connect!"*) or writes a short 140-character note (URLs/phone numbers blocked pre-acceptance).
-   - Recipient receives a Push Notification (and optional WhatsApp alert).
-4. **Mutual Acceptance & WhatsApp Handoff:**
-   - When the recipient taps **"Accept & Connect"**, both users unlock the **"Message on WhatsApp"** button.
-   - Tapping **"Message on WhatsApp"** calls `get_whatsapp_handoff_link` and opens `https://wa.me/<phone>?text=<pre-filled_greeting>` directly inside WhatsApp.
+   - Connected or pending households remain reachable from the **Connections Hub** even when outside current map filters or in Ghost Mode.
+3. **Sending an Introduction or Confirming a Known Friend:**
+   - **Say Hello (`neighbor_intro`):** User selects a 1-tap icebreaker (e.g., *"Kem cho! Saw you're also from Vadodara and live near Medical Center—would love to connect!"*) or writes a required short 140-character note (URLs/phone numbers blocked pre-acceptance).
+   - **Already Know (`known_friend`):** Skips the stranger icebreaker and asks the friend for 1-tap mutual confirmation (*"Confirm We Know Each Other"*). An optional 140-character note is supported with the same URL/phone filtering; mutual consent is always required and the 48-hour vouching wait remains intact.
+   - Pending outgoing requests can be **withdrawn** from either the Household Bottom Sheet or the **Sent** tab.
+   - Recipient receives a Push Notification tailored to intro vs. known-friend confirmation (and optional WhatsApp alert).
+4. **Connections Hub & WhatsApp Handoff:**
+   - A unified **Connections** bottom sheet (replacing standalone `Requests`, with `/requests` routed directly to its Requests tab) provides 3 segments:
+     - **Connected:** Every mutually accepted neighbor with relationship badge (*Known Friend* / *Neighbor*), *Pin Paused* indicator for Ghost Mode counterparts, 1-tap **"WhatsApp"** handoff via `get_whatsapp_handoff_link`, **"Locate"** jump on the active map (for active pins), inline **Vouch / 48h countdown**, and **"View on Map"** shortcut switching to *My Circle*.
+     - **Requests:** Incoming pending intros and known-friend confirmations with *Accept* / *Confirm Friend* and *Decline*.
+     - **Sent:** Outgoing pending requests with 1-tap **Withdraw**.
+   - Tapping **"Message on WhatsApp"** calls `get_whatsapp_handoff_link` and opens `https://wa.me/<phone>?text=<pre-filled_greeting>` directly inside WhatsApp (tailored greeting for `known_friend` connections).
 5. **Post-Connection Peer Vouching:**
-   - 48 hours after connecting, the app surfaces a lightweight prompt: *"Did you connect with [Name]? Vouch that they're genuinely from [Vadodara]."*
+   - 48 hours after connecting (for both `neighbor_intro` and `known_friend` connections), the app surfaces a lightweight prompt: *"Did you connect with [Name]? Vouch that they're genuinely from [Vadodara]."*
    - Confirming increments the user's public **"Vouched by Neighbors"** trust counter.
 6. **Corridor Flip (San Antonio ⇄ Gujarat Map View):**
    - During Discovery, a floating **"Flip to Gujarat" / "Flip to San Antonio"** button in the bottom-right thumb zone flies the map camera between Greater San Antonio and Gujarat.
-   - In Gujarat view, the San Antonio privacy ring is hidden, an anchor pin marks the user's selected Gujarat hometown, and matched San Antonio neighbors are projected onto their public Gujarat gazetteer coordinates (multi-origin households appear at each distinct member hometown with deterministic radial spread for co-located pins).
-   - The bottom tray adapts to show each neighbor's Gujarat hometown alongside their San Antonio neighborhood and distance; tapping any Gujarat pin opens the same Household Bottom Sheet.
+   - In Gujarat view, the San Antonio privacy ring is hidden, an anchor pin marks the user's selected Gujarat hometown, and matched San Antonio neighbors (or *My Circle* connections when that view is active) are projected onto their public Gujarat gazetteer coordinates (multi-origin households appear at each distinct member hometown with deterministic radial spread for co-located pins).
+   - The bottom tray adapts to show each neighbor's Gujarat hometown alongside their San Antonio neighborhood, distance, and connection badge; tapping any Gujarat pin opens the same Household Bottom Sheet.

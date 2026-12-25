@@ -2,9 +2,17 @@ import {
   COMMUNITY_PIN_CATEGORY_META,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
+  type HouseholdConnectionBadge,
 } from "@second-home/shared";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MapCanvasProps } from "./MapCanvas";
+
+const BADGE_LABEL: Record<Exclude<HouseholdConnectionBadge, null>, string> = {
+  known_friend: "Friend",
+  connected: "Connected",
+  incoming_pending: "Request",
+  outgoing_pending: "Sent",
+};
 
 // Web stub: mobile registration and pin creation are native-only per AGENTS.md guardrail #3.
 export function MapCanvas({
@@ -21,6 +29,7 @@ export function MapCanvas({
   onPressBlurredPin,
   discoveryPins = [],
   gujaratPins = [],
+  connectionBadgesByHouseholdId,
   onPressDiscoveryPin,
   communityPins = [],
   onPressCommunityPin,
@@ -79,17 +88,21 @@ export function MapCanvas({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pinsRow}
           >
-            {gujaratPins.slice(0, 6).map((pin) => (
-              <Pressable
-                key={pin.pinId}
-                style={styles.pinChip}
-                onPress={() => onPressDiscoveryPin?.(pin.householdId)}
-              >
-                <Text style={styles.pinChipText}>
-                  {pin.displayLabel} · {pin.hometownDistrict}
-                </Text>
-              </Pressable>
-            ))}
+            {gujaratPins.slice(0, 6).map((pin) => {
+              const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+              return (
+                <Pressable
+                  key={pin.pinId}
+                  style={styles.pinChip}
+                  onPress={() => onPressDiscoveryPin?.(pin.householdId)}
+                >
+                  <Text style={styles.pinChipText}>
+                    {pin.displayLabel} · {pin.hometownDistrict}
+                    {badge ? ` · ${BADGE_LABEL[badge]}` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         ) : null}
 
@@ -99,17 +112,21 @@ export function MapCanvas({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.pinsRow}
           >
-            {discoveryPins.slice(0, 6).map((pin) => (
-              <Pressable
-                key={pin.householdId}
-                style={styles.pinChip}
-                onPress={() => onPressDiscoveryPin?.(pin.householdId)}
-              >
-                <Text style={styles.pinChipText}>
-                  {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
-                </Text>
-              </Pressable>
-            ))}
+            {discoveryPins.slice(0, 6).map((pin) => {
+              const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+              return (
+                <Pressable
+                  key={pin.householdId}
+                  style={styles.pinChip}
+                  onPress={() => onPressDiscoveryPin?.(pin.householdId)}
+                >
+                  <Text style={styles.pinChipText}>
+                    {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
+                    {badge ? ` · ${BADGE_LABEL[badge]}` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         ) : null}
 
