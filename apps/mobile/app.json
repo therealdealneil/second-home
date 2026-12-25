@@ -74,6 +74,7 @@
       "expo-image",
       "expo-font",
       "./plugins/withWindowsCmakeVersion",
+      "./plugins/withGradleBuildOptimizations",
       "expo-secure-store",
       "expo-apple-authentication",
       "@react-native-google-signin/google-signin",
@@ -81,7 +82,8 @@
       "expo-sharing"
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": true,
+      "buildCacheProvider": "eas"
     },
     "extra": {
       "router": {
