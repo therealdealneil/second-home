@@ -17,6 +17,7 @@ import {
   SendConnectionResponseSchema,
   SendSmsOtpResponseSchema,
   ToggleCommunityPinEndorsementResponseSchema,
+  UpdateMyProfileRpcRowsSchema,
   VouchForUserRowsSchema,
   WaitlistSignupResponseSchema,
   WithdrawConnectionRowsSchema,
@@ -44,12 +45,14 @@ import {
   type LifeStage,
   type LiveConnectionRecord,
   type MatchedHouseholdPin,
+  type ProfileUpdateInput,
   type ReportReasonCode,
   type SafeHouseholdRow,
   type SafeUserProfileRow,
   type SchemaParser,
   type SendConnectionResponse,
   type ToggleCommunityPinEndorsementResponse,
+  type UpdateMyProfileRpcRow,
   type VouchForUserRow,
   type WaitlistMetro,
   type WithdrawConnectionRow,
@@ -141,6 +144,7 @@ export async function createLiveHousehold(params: {
   gps: { lat: number; lng: number; accuracyMeters: number | null; mocked?: boolean };
   hometownLocationId: string;
   firstName: string;
+  avatarUrl?: string | null;
   ageBracket: AgeBracket | null;
   lifeStage: LifeStage | null;
   interests: readonly string[];
@@ -155,6 +159,7 @@ export async function createLiveHousehold(params: {
     },
     hometownLocationId: params.hometownLocationId,
     firstName: params.firstName,
+    ...(params.avatarUrl ? { avatarUrl: params.avatarUrl } : {}),
     ageBracket: params.ageBracket,
     lifeStage: params.lifeStage,
     interests: [...params.interests],
@@ -174,6 +179,7 @@ export async function joinLiveHousehold(params: {
   inviteCode: string;
   hometownLocationId: string;
   firstName: string;
+  avatarUrl?: string | null;
   ageBracket: AgeBracket | null;
   interests: readonly string[];
   whatsappAlertsOptIn?: boolean;
@@ -188,6 +194,7 @@ export async function joinLiveHousehold(params: {
     inviteCode: params.inviteCode,
     hometownLocationId: params.hometownLocationId,
     firstName: params.firstName,
+    ...(params.avatarUrl ? { avatarUrl: params.avatarUrl } : {}),
     ageBracket: params.ageBracket,
     interests: [...params.interests],
     whatsappAlertsOptIn: params.whatsappAlertsOptIn ?? false,
@@ -239,7 +246,7 @@ export async function fetchCurrentUserProfileAndHousehold(
   const { data: userRow, error: userErr } = await supabase
     .from("users")
     .select(
-      "id, household_id, is_household_admin, first_name, age_bracket, hometown_name, hometown_district, interests, status, is_hometown_visit_verified, whatsapp_alerts_opt_in",
+      "id, household_id, is_household_admin, first_name, avatar_url, age_bracket, hometown_name, hometown_district, interests, bio, years_in_metro, profession_field, alma_mater, status, is_hometown_visit_verified, whatsapp_alerts_opt_in",
     )
     .eq("id", userId)
     .maybeSingle();
@@ -725,4 +732,32 @@ export async function reportLiveCommunityPin(params: {
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function updateLiveProfile(input: ProfileUpdateInput): Promise<UpdateMyProfileRpcRow> {
+  const supabase = requireSupabase();
+  const { data, error } = await supabase.rpc("update_my_profile", {
+    p_first_name: input.firstName,
+    p_avatar_url: input.avatarUrl ?? null,
+    p_age_bracket: input.ageBracket ?? null,
+    p_interests: input.interests,
+    p_bio: input.bio ?? null,
+    p_years_in_metro: input.yearsInMetro ?? null,
+    p_profession_field: input.professionField ?? null,
+    p_alma_mater: input.almaMater ?? null,
+    p_update_household: input.updateHousehold,
+    p_display_label: input.displayLabel ?? null,
+    p_life_stage: input.lifeStage ?? null,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const parsed = UpdateMyProfileRpcRowsSchema.safeParse(data ?? []);
+  if (!parsed.success || !parsed.data[0]) {
+    throw new Error("Received an unexpected profile update response.");
+  }
+
+  return parsed.data[0];
 }

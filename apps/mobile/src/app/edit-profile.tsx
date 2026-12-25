@@ -1,0 +1,909 @@
+import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
+import {
+  AGE_BRACKETS,
+  AGE_BRACKET_LABELS,
+  ALMA_MATER_MAX_LENGTH,
+  BIO_MAX_LENGTH,
+  DISPLAY_LABEL_MAX_LENGTH,
+  FIRST_NAME_MAX_LENGTH,
+  LIFE_STAGES,
+  LIFE_STAGE_LABELS,
+  MAX_USER_INTERESTS,
+  ONBOARDING_INTERESTS,
+  PROFESSION_FIELDS,
+  PROFESSION_FIELD_LABELS,
+  YEARS_IN_METRO,
+  YEARS_IN_METRO_LABELS,
+  extractOAuthAvatarUrl,
+  validateProfileUpdate,
+  type AgeBracket,
+  type LifeStage,
+  type ProfessionField,
+  type YearsInMetro,
+} from "@second-home/shared";
+import * as Haptics from "expo-haptics";
+import { Redirect, useRouter } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { MemberAvatar } from "@/components/MemberAvatar";
+import { SheetScrollView } from "@/components/SheetScrollView";
+import { useNetworkStatus } from "@/hooks/useNetworkStatus";
+import {
+  pickAndPrepareAvatar,
+  removeOwnedStorageAvatar,
+  removeStoragePath,
+  uploadPreparedAvatar,
+} from "@/lib/avatarUpload";
+import { dismissOrReturnHome } from "@/lib/navigation";
+import { useAppFlow, type MyHouseholdSummary, type MyProfileSummary } from "@/state/AppFlowContext";
+
+type EditProfileFormProps = {
+  userId: string;
+  myProfile: MyProfileSummary;
+  myHousehold: MyHouseholdSummary | null;
+  oauthAvatarUrl: string | null;
+  isOffline: boolean;
+  onBusyChange?: (busy: boolean) => void;
+  onSave: (input: Parameters<ReturnType<typeof useAppFlow>["updateMyProfile"]>[0]) => Promise<void>;
+  onClose: () => void;
+};
+
+function EditProfileForm({
+  userId,
+  myProfile,
+  myHousehold,
+  oauthAvatarUrl,
+  isOffline,
+  onBusyChange,
+  onSave,
+  onClose,
+}: EditProfileFormProps) {
+  const initialAvatarUrlRef = useRef<string | null>(myProfile.avatarUrl);
+  const stagedStoragePathRef = useRef<string | null>(null);
+  const savedRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const isUploadingRef = useRef(false);
+  const isSavingRef = useRef(false);
+
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(myProfile.avatarUrl);
+  const [firstName, setFirstName] = useState(myProfile.firstName);
+  const [bio, setBio] = useState(myProfile.bio ?? "");
+  const [ageBracket, setAgeBracket] = useState<AgeBracket | null>(myProfile.ageBracket);
+  const [yearsInMetro, setYearsInMetro] = useState<YearsInMetro | null>(myProfile.yearsInMetro);
+  const [professionField, setProfessionField] = useState<ProfessionField | null>(
+    myProfile.professionField,
+  );
+  const [almaMater, setAlmaMater] = useState(myProfile.almaMater ?? "");
+  const [interests, setInterests] = useState<string[]>(myProfile.interests);
+  const [displayLabel, setDisplayLabel] = useState(myHousehold?.displayLabel ?? "");
+  const [lifeStage, setLifeStage] = useState<LifeStage | null>(myHousehold?.lifeStage ?? null);
+
+  const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [photoStatus, setPhotoStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(isUploading || isSaving);
+  }, [isSaving, isUploading, onBusyChange]);
+
+  const interestOptions = useMemo(() => {
+    const merged: string[] = [...ONBOARDING_INTERESTS];
+    for (const item of myProfile.interests) {
+      if (!merged.includes(item)) {
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [myProfile.interests]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      onBusyChange?.(false);
+      const stagedPath = stagedStoragePathRef.current;
+      // Only remove staged uploads here when no save is in flight; handleSave owns cleanup on failure.
+      if (stagedPath && !savedRef.current && !isSavingRef.current) {
+        stagedStoragePathRef.current = null;
+        void removeStoragePath(stagedPath);
+      }
+    };
+  }, [onBusyChange]);
+
+  async function discardStagedUpload() {
+    const prevStaged = stagedStoragePathRef.current;
+    if (prevStaged) {
+      stagedStoragePathRef.current = null;
+      await removeStoragePath(prevStaged);
+    }
+  }
+
+  async function handlePickPhoto(source: "library" | "camera") {
+    if (isUploadingRef.current || isSavingRef.current) {
+      return;
+    }
+    if (isOffline) {
+      setErrorMessage("You're offline. Reconnect to upload a new photo.");
+      return;
+    }
+    isUploadingRef.current = true;
+    setIsUploading(true);
+    setErrorMessage(null);
+    setPhotoStatus(null);
+    try {
+      const prepared = await pickAndPrepareAvatar(source);
+      if (!prepared) {
+        return;
+      }
+      const uploaded = await uploadPreparedAvatar({
+        userId,
+        arrayBuffer: prepared.arrayBuffer,
+      });
+      if (!isMountedRef.current) {
+        await removeStoragePath(uploaded.storagePath);
+        return;
+      }
+      const supersededPath = stagedStoragePathRef.current;
+      stagedStoragePathRef.current = uploaded.storagePath;
+      setAvatarUrl(uploaded.publicUrl);
+      setPhotoStatus("Photo ready — tap Save Changes to publish.");
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (supersededPath && supersededPath !== uploaded.storagePath) {
+        void removeStoragePath(supersededPath);
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : "Unable to update photo right now.");
+      }
+    } finally {
+      isUploadingRef.current = false;
+      if (isMountedRef.current) {
+        setIsUploading(false);
+      }
+    }
+  }
+
+  function handleUseOAuthPhoto() {
+    if (!oauthAvatarUrl || isUploadingRef.current || isSavingRef.current) {
+      return;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    void discardStagedUpload();
+    setAvatarUrl(oauthAvatarUrl);
+    setErrorMessage(null);
+    setPhotoStatus("Using Google photo — tap Save Changes to publish.");
+  }
+
+  function handleRemovePhoto() {
+    if (isUploadingRef.current || isSavingRef.current) {
+      return;
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    void discardStagedUpload();
+    setAvatarUrl(null);
+    setErrorMessage(null);
+    setPhotoStatus("Photo removed — tap Save Changes to apply.");
+  }
+
+  function toggleInterest(item: string) {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setErrorMessage(null);
+    if (interests.includes(item)) {
+      setInterests((prev) => prev.filter((x) => x !== item));
+      return;
+    }
+    if (interests.length >= MAX_USER_INTERESTS) {
+      setErrorMessage(`Select up to ${MAX_USER_INTERESTS} interests.`);
+      return;
+    }
+    setInterests((prev) => [...prev, item]);
+  }
+
+  async function handleSave() {
+    if (isSavingRef.current || isUploadingRef.current) {
+      return;
+    }
+    if (isOffline) {
+      setErrorMessage("You're offline. Reconnect to save profile changes.");
+      return;
+    }
+
+    const validated = validateProfileUpdate({
+      firstName,
+      avatarUrl,
+      ageBracket,
+      interests,
+      bio,
+      yearsInMetro,
+      professionField,
+      almaMater,
+      updateHousehold: myProfile.isHouseholdAdmin,
+      displayLabel: myProfile.isHouseholdAdmin ? displayLabel : null,
+      lifeStage: myProfile.isHouseholdAdmin ? lifeStage : null,
+    });
+
+    if (!validated.ok) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setErrorMessage(validated.error);
+      return;
+    }
+
+    isSavingRef.current = true;
+    setIsSaving(true);
+    setErrorMessage(null);
+    try {
+      await onSave(validated.data);
+      savedRef.current = true;
+      stagedStoragePathRef.current = null;
+      const previousAvatarUrl = initialAvatarUrlRef.current;
+      if (previousAvatarUrl && previousAvatarUrl !== validated.data.avatarUrl) {
+        void removeOwnedStorageAvatar(previousAvatarUrl, userId);
+      }
+      if (isMountedRef.current) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        onClose();
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : "Unable to save profile right now.");
+      } else {
+        const orphanedPath = stagedStoragePathRef.current;
+        if (orphanedPath) {
+          stagedStoragePathRef.current = null;
+          void removeStoragePath(orphanedPath);
+        }
+      }
+    } finally {
+      isSavingRef.current = false;
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
+    }
+  }
+
+  const isBusy = isUploading || isSaving;
+
+  return (
+    <SheetScrollView
+      style={styles.container}
+      automaticallyAdjustKeyboardInsets
+      contentContainerStyle={styles.scrollContent}
+      bottomPadding={24}
+    >
+      <View style={styles.headerRow}>
+        <View style={styles.headerTextCol}>
+          <Text style={styles.eyebrow}>PROFILE &amp; ROOTS</Text>
+          <Text style={styles.title}>Edit Profile &amp; Photo</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={8}
+          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={onClose}
+        >
+          <Ionicons name="close" size={20} color="#475569" />
+        </Pressable>
+      </View>
+
+      <View style={styles.photoCard}>
+        <MemberAvatar
+          firstName={firstName.trim() || myProfile.firstName}
+          avatarUrl={avatarUrl}
+          size={72}
+          backgroundColor="#0F766E"
+          textStyle={styles.avatarInitial}
+        />
+        <View style={styles.photoControlsCol}>
+          <View style={styles.photoButtonsRow}>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.photoBtn, isBusy && styles.buttonDisabled]}
+              disabled={isBusy}
+              onPress={() => void handlePickPhoto("library")}
+            >
+              {isUploading ? (
+                <ActivityIndicator size="small" color="#0F766E" />
+              ) : (
+                <Ionicons name="images-outline" size={15} color="#0F766E" />
+              )}
+              <Text style={styles.photoBtnText}>Choose Photo</Text>
+            </Pressable>
+
+            {Platform.OS !== "web" ? (
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.photoBtn, isBusy && styles.buttonDisabled]}
+                disabled={isBusy}
+                onPress={() => void handlePickPhoto("camera")}
+              >
+                <Ionicons name="camera-outline" size={15} color="#0F766E" />
+                <Text style={styles.photoBtnText}>Take Photo</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.photoButtonsRow}>
+            {oauthAvatarUrl && avatarUrl !== oauthAvatarUrl ? (
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.photoLinkBtn, isBusy && styles.buttonDisabled]}
+                disabled={isBusy}
+                onPress={handleUseOAuthPhoto}
+              >
+                <Ionicons name="logo-google" size={13} color="#0F172A" />
+                <Text style={styles.photoLinkBtnText}>Use Google Photo</Text>
+              </Pressable>
+            ) : null}
+
+            {avatarUrl ? (
+              <Pressable
+                accessibilityRole="button"
+                style={[
+                  styles.photoLinkBtn,
+                  styles.photoRemoveBtn,
+                  isBusy && styles.buttonDisabled,
+                ]}
+                disabled={isBusy}
+                onPress={handleRemovePhoto}
+              >
+                <Ionicons name="trash-outline" size={13} color="#B91C1C" />
+                <Text style={styles.photoRemoveBtnText}>Remove Photo</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Text style={styles.privacyHint}>Location metadata is stripped before upload.</Text>
+          {photoStatus ? <Text style={styles.photoStatusText}>{photoStatus}</Text> : null}
+        </View>
+      </View>
+
+      {errorMessage ? (
+        <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+          <Ionicons name="warning" size={15} color="#B91C1C" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.section}>
+        <Text style={styles.label}>First Name</Text>
+        <BottomSheetTextInput
+          style={styles.input}
+          value={firstName}
+          onChangeText={(txt) => {
+            setFirstName(txt);
+            setErrorMessage(null);
+          }}
+          placeholder="Your first name"
+          placeholderTextColor="#94A3B8"
+          maxLength={FIRST_NAME_MAX_LENGTH}
+          editable={!isBusy}
+        />
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Short Bio (optional)</Text>
+          <Text style={styles.counterText}>
+            {bio.length}/{BIO_MAX_LENGTH}
+          </Text>
+        </View>
+        <BottomSheetTextInput
+          style={[styles.input, styles.bioInput]}
+          value={bio}
+          onChangeText={(txt) => {
+            setBio(txt);
+            setErrorMessage(null);
+          }}
+          placeholder="Say a bit about your family, hobbies, or San Antonio favorites..."
+          placeholderTextColor="#94A3B8"
+          multiline
+          maxLength={BIO_MAX_LENGTH}
+          editable={!isBusy}
+        />
+        <Text style={styles.helperText}>Links and phone numbers are blocked.</Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.label}>Age Bracket</Text>
+        <View style={styles.pillsRow}>
+          {AGE_BRACKETS.map((value) => {
+            const active = ageBracket === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[styles.pill, active && styles.pillActive]}
+                disabled={isBusy}
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setAgeBracket((prev) => (prev === value ? null : value));
+                }}
+              >
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                  {AGE_BRACKET_LABELS[value]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.label}>Years in San Antonio</Text>
+        <View style={styles.pillsRow}>
+          {YEARS_IN_METRO.map((value) => {
+            const active = yearsInMetro === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[styles.pill, active && styles.pillActive]}
+                disabled={isBusy}
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setYearsInMetro((prev) => (prev === value ? null : value));
+                }}
+              >
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                  {YEARS_IN_METRO_LABELS[value]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.label}>Profession / Field</Text>
+        <View style={styles.pillsRow}>
+          {PROFESSION_FIELDS.map((value) => {
+            const active = professionField === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[styles.pill, active && styles.pillActive]}
+                disabled={isBusy}
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setProfessionField((prev) => (prev === value ? null : value));
+                }}
+              >
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                  {PROFESSION_FIELD_LABELS[value]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Gujarat School / College (optional)</Text>
+          <Text style={styles.counterText}>
+            {almaMater.length}/{ALMA_MATER_MAX_LENGTH}
+          </Text>
+        </View>
+        <BottomSheetTextInput
+          style={styles.input}
+          value={almaMater}
+          onChangeText={(txt) => {
+            setAlmaMater(txt);
+            setErrorMessage(null);
+          }}
+          placeholder="e.g., MSU Baroda, Nirma University, UTSA"
+          placeholderTextColor="#94A3B8"
+          maxLength={ALMA_MATER_MAX_LENGTH}
+          editable={!isBusy}
+        />
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.label}>Interests (up to {MAX_USER_INTERESTS})</Text>
+        <View style={styles.pillsRow}>
+          {interestOptions.map((item) => {
+            const active = interests.includes(item);
+            return (
+              <Pressable
+                key={item}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: active }}
+                style={[styles.pill, active && styles.pillActive]}
+                disabled={isBusy}
+                onPress={() => toggleInterest(item)}
+              >
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>{item}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.householdCard}>
+        <Text style={styles.eyebrow}>HOUSEHOLD DETAILS</Text>
+        {myProfile.isHouseholdAdmin ? (
+          <>
+            <View style={styles.section}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Household Name (optional)</Text>
+                <Text style={styles.counterText}>
+                  {displayLabel.length}/{DISPLAY_LABEL_MAX_LENGTH}
+                </Text>
+              </View>
+              <BottomSheetTextInput
+                style={styles.input}
+                value={displayLabel}
+                onChangeText={(txt) => {
+                  setDisplayLabel(txt);
+                  setErrorMessage(null);
+                }}
+                placeholder="e.g., Patel Family"
+                placeholderTextColor="#94A3B8"
+                maxLength={DISPLAY_LABEL_MAX_LENGTH}
+                editable={!isBusy}
+              />
+            </View>
+
+            <View style={styles.section}>
+              <Text style={styles.label}>Life Stage</Text>
+              <View style={styles.pillsRow}>
+                {LIFE_STAGES.map((value) => {
+                  const active = lifeStage === value;
+                  return (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[styles.pill, active && styles.pillActive]}
+                      disabled={isBusy}
+                      onPress={() => {
+                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setLifeStage((prev) => (prev === value ? null : value));
+                      }}
+                    >
+                      <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                        {LIFE_STAGE_LABELS[value]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </>
+        ) : (
+          <View style={styles.readOnlyHousehold}>
+            <Text style={styles.readOnlyValue}>
+              {myHousehold?.displayLabel || "Unnamed Household"}
+              {myHousehold?.lifeStage ? ` · ${LIFE_STAGE_LABELS[myHousehold.lifeStage]}` : ""}
+            </Text>
+            <Text style={styles.helperText}>Managed by your household admin.</Text>
+          </View>
+        )}
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        style={[styles.saveBtn, isBusy && styles.buttonDisabled]}
+        disabled={isBusy}
+        onPress={() => void handleSave()}
+      >
+        {isSaving ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <Text style={styles.saveBtnText}>Save Changes</Text>
+        )}
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        style={[styles.cancelBtn, isBusy && styles.buttonDisabled]}
+        disabled={isBusy}
+        onPress={onClose}
+      >
+        <Text style={styles.cancelBtnText}>Cancel</Text>
+      </Pressable>
+    </SheetScrollView>
+  );
+}
+
+export default function EditProfileSheet() {
+  const router = useRouter();
+  const { isOffline } = useNetworkStatus();
+  const { state, isHydrated, authSession, accountStatus, myProfile, myHousehold, updateMyProfile } =
+    useAppFlow();
+  const [isFormBusy, setIsFormBusy] = useState(false);
+
+  if (!isHydrated) {
+    return null;
+  }
+
+  if (!state.isAuthenticated || !authSession?.user) {
+    return <Redirect href="/" />;
+  }
+
+  const canEdit = (accountStatus === "active" || accountStatus === "paused") && Boolean(myProfile);
+  if (!canEdit || !myProfile) {
+    return (
+      <AppBottomSheet snapPoints={["45%", "65%"]}>
+        <SheetScrollView
+          style={styles.container}
+          contentContainerStyle={styles.scrollContent}
+          bottomPadding={20}
+        >
+          <Text style={styles.eyebrow}>PROFILE &amp; ROOTS</Text>
+          <Text style={styles.title}>Profile editing unavailable</Text>
+          <Text style={styles.helperText}>
+            Your profile must be active and loaded before you can edit your details or upload a
+            photo.
+          </Text>
+          <Pressable style={styles.cancelBtn} onPress={() => dismissOrReturnHome(router)}>
+            <Text style={styles.cancelBtnText}>Close</Text>
+          </Pressable>
+        </SheetScrollView>
+      </AppBottomSheet>
+    );
+  }
+
+  const oauthAvatarUrl = extractOAuthAvatarUrl(
+    authSession.user.user_metadata as Record<string, unknown> | undefined,
+  );
+
+  return (
+    <AppBottomSheet snapPoints={["85%", "94%"]} enablePanDownToClose={!isFormBusy}>
+      <EditProfileForm
+        key={authSession.user.id}
+        userId={authSession.user.id}
+        myProfile={myProfile}
+        myHousehold={myHousehold}
+        oauthAvatarUrl={oauthAvatarUrl}
+        isOffline={isOffline}
+        onBusyChange={setIsFormBusy}
+        onSave={updateMyProfile}
+        onClose={() => dismissOrReturnHome(router)}
+      />
+    </AppBottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 14,
+  },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  headerTextCol: {
+    flex: 1,
+  },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    color: "#0F766E",
+  },
+  title: {
+    fontSize: 21,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  closeIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  photoCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  avatarInitial: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  photoControlsCol: {
+    flex: 1,
+    gap: 8,
+  },
+  photoButtonsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  photoBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#F0FDFA",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+  },
+  photoBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
+  photoLinkBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+  },
+  photoLinkBtnText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#0F172A",
+  },
+  photoRemoveBtn: {
+    borderColor: "#FECACA",
+    backgroundColor: "#FEF2F2",
+  },
+  photoRemoveBtnText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  privacyHint: {
+    fontSize: 11,
+    color: "#64748B",
+  },
+  photoStatusText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#0F766E",
+  },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+  },
+  section: {
+    gap: 6,
+  },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  counterText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#64748B",
+  },
+  input: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: "#0F172A",
+  },
+  bioInput: {
+    minHeight: 74,
+    textAlignVertical: "top",
+  },
+  helperText: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: "#64748B",
+  },
+  pillsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  pill: {
+    backgroundColor: "#F1F5F9",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  pillActive: {
+    backgroundColor: "#0F766E",
+    borderColor: "#0F766E",
+  },
+  pillText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  pillTextActive: {
+    color: "#FFFFFF",
+  },
+  householdCard: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  readOnlyHousehold: {
+    gap: 4,
+  },
+  readOnlyValue: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#0F172A",
+  },
+  saveBtn: {
+    backgroundColor: "#0F766E",
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 4,
+  },
+  saveBtnText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  cancelBtn: {
+    backgroundColor: "#F1F5F9",
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: "center",
+  },
+  cancelBtnText: {
+    color: "#0F172A",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  buttonDisabled: {
+    opacity: 0.65,
+  },
+});

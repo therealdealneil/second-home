@@ -120,6 +120,33 @@ Deno.serve(
         }
       },
 
+      async cleanupUserStorage(userId) {
+        const bucket = adminClient.storage.from("avatars");
+        const MAX_ITERATIONS = 20;
+        const PAGE_SIZE = 100;
+        for (let i = 0; i < MAX_ITERATIONS; i += 1) {
+          const { data: items, error: listErr } = await bucket.list(userId, { limit: PAGE_SIZE });
+          if (listErr || !items || items.length === 0) {
+            break;
+          }
+          const paths = items
+            .filter(
+              (item) => item.id !== null && typeof item.name === "string" && item.name.length > 0,
+            )
+            .map((item) => `${userId}/${item.name}`);
+          if (paths.length === 0) {
+            break;
+          }
+          const { error: removeErr } = await bucket.remove(paths);
+          if (removeErr) {
+            break;
+          }
+          if (items.length < PAGE_SIZE) {
+            break;
+          }
+        }
+      },
+
       async deleteAuthUser(userId) {
         const { error } = await adminClient.auth.admin.deleteUser(userId);
         if (error) {

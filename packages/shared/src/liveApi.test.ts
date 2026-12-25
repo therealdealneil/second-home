@@ -12,6 +12,7 @@ import {
   SafeUserProfileRowSchema,
   SendConnectionResponseSchema,
   SendSmsOtpResponseSchema,
+  UpdateMyProfileRpcRowsSchema,
   WithdrawConnectionRowsSchema,
   mapBlurredPreviewResponseToResult,
   mapRpcConnectedHouseholdToDetail,
@@ -363,5 +364,57 @@ describe("liveApi schemas and mappers", () => {
         createdAt: "2026-12-24T12:00:00.000Z",
       }).relationshipType,
     ).toBe("known_friend");
+  });
+
+  it("maps profile enrichment fields on connections, members, and update_my_profile rows", () => {
+    const connRows = RpcMyConnectionRowsSchema.parse([
+      {
+        connection_id: "30000000-0000-4000-8000-000000000009",
+        direction: "incoming",
+        status: "pending",
+        relationship_type: "neighbor_intro",
+        icebreaker_text: "Kem cho!",
+        created_at: "2026-12-25T10:00:00.000Z",
+        responded_at: null,
+        counterpart_user_id: "20000000-0000-4000-8000-000000000009",
+        counterpart_first_name: "Kavita",
+        counterpart_avatar_url: "https://cdn.example.com/kavita.jpg",
+        counterpart_age_bracket: "30s",
+        counterpart_hometown_name: "Vesu, Surat",
+        counterpart_hometown_district: "Surat",
+        counterpart_household_id: "10000000-0000-4000-8000-000000000009",
+        counterpart_interests: ["Food & Chai", "Parenting"],
+        counterpart_bio: "Pediatrician who moved from Surat in 2021.",
+        counterpart_years_in_metro: "3_to_10_years",
+        counterpart_profession_field: "healthcare",
+        counterpart_alma_mater: "B.J. Medical College",
+      },
+    ]);
+    const mapped = mapRpcMyConnectionRowToRecord(connRows[0]!);
+    expect(mapped.counterpartInterests).toEqual(["Food & Chai", "Parenting"]);
+    expect(mapped.counterpartBio).toBe("Pediatrician who moved from Surat in 2021.");
+    expect(mapped.counterpartYearsInMetro).toBe("3_to_10_years");
+    expect(mapped.counterpartProfessionField).toBe("healthcare");
+    expect(mapped.counterpartAlmaMater).toBe("B.J. Medical College");
+
+    const updated = UpdateMyProfileRpcRowsSchema.parse([
+      {
+        user_id: "20000000-0000-4000-8000-000000000009",
+        household_id: "10000000-0000-4000-8000-000000000009",
+        is_household_admin: true,
+        first_name: "Kavita",
+        avatar_url: null,
+        age_bracket: "30s",
+        interests: ["Parenting"],
+        bio: "Hello San Antonio!",
+        years_in_metro: "3_to_10_years",
+        profession_field: "healthcare",
+        alma_mater: "MSU Baroda",
+        display_label: "Shah Household",
+        life_stage: "family_young_kids",
+      },
+    ]);
+    expect(updated[0]?.alma_mater).toBe("MSU Baroda");
+    expect(updated[0]?.display_label).toBe("Shah Household");
   });
 });

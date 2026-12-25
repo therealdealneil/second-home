@@ -8,9 +8,14 @@ import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 type HouseholdCreatedCardProps = {
   inviteCode: string;
   onDone: () => void;
+  onAddPhotoAndBio?: () => void;
 };
 
-export function HouseholdCreatedCard({ inviteCode, onDone }: HouseholdCreatedCardProps) {
+export function HouseholdCreatedCard({
+  inviteCode,
+  onDone,
+  onAddPhotoAndBio,
+}: HouseholdCreatedCardProps) {
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
 
   async function handleInviteFamily() {
@@ -46,6 +51,19 @@ export function HouseholdCreatedCard({ inviteCode, onDone }: HouseholdCreatedCar
         <Text accessibilityLiveRegion="polite" style={styles.statusText}>
           {inviteStatus}
         </Text>
+      ) : null}
+
+      {onAddPhotoAndBio ? (
+        <Pressable
+          style={styles.secondaryButton}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onAddPhotoAndBio();
+          }}
+        >
+          <Ionicons name="person-circle-outline" size={17} color="#0F766E" />
+          <Text style={styles.secondaryButtonText}>Add Photo &amp; Bio</Text>
+        </Pressable>
       ) : null}
 
       <Pressable
@@ -135,5 +153,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
+  },
+  secondaryButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    backgroundColor: "#F0FDFA",
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+  },
+  secondaryButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F766E",
   },
 });

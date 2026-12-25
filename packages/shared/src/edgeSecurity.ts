@@ -1,17 +1,23 @@
 import { z } from "zod";
 import {
+  ICEBREAKER_URL_REGEX,
   PhoneE164Schema,
   ReportReasonCodeSchema,
   WaitlistMetroSchema,
+  hasBlockedPhoneNumber,
   validateIcebreaker,
   validateKnownFriendNote,
 } from "./discovery";
 import {
+  AVATAR_URL_MAX_LENGTH,
   AgeBracketSchema,
   ConnectionRelationshipTypeSchema,
+  DISPLAY_LABEL_MAX_LENGTH,
+  FIRST_NAME_MAX_LENGTH,
   LifeStageSchema,
   MAX_CURRENT_RADIUS_METERS,
   MAX_HOMETOWN_RADIUS_METERS,
+  MAX_USER_INTERESTS,
 } from "./enums";
 import { InviteCodeSchema } from "./navigation";
 import { haversineDistanceMeters, METERS_PER_MILE, type LatLng } from "./spatial";
@@ -75,21 +81,57 @@ const HttpsAvatarUrlSchema = z
   .string()
   .trim()
   .url()
-  .max(512)
+  .max(AVATAR_URL_MAX_LENGTH)
   .refine((url) => url.startsWith("https://"), {
     message: "avatarUrl must use https://",
+  });
+
+const SafeFirstNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(FIRST_NAME_MAX_LENGTH)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links are not allowed in firstName.",
+  })
+  .refine((text) => !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are not allowed in firstName.",
+  });
+
+const SafeDisplayLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(DISPLAY_LABEL_MAX_LENGTH)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links are not allowed in displayLabel.",
+  })
+  .refine((text) => !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are not allowed in displayLabel.",
+  });
+
+const SafeInterestItemSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links are not allowed in interests.",
+  })
+  .refine((text) => !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are not allowed in interests.",
   });
 
 export const CreateHouseholdRequestSchema = z.object({
   attestation: AttestationPayloadSchema,
   gps: GpsFixInputSchema,
   hometownLocationId: z.string().trim().min(1).max(128),
-  firstName: z.string().trim().min(1).max(60),
+  firstName: SafeFirstNameSchema,
   avatarUrl: HttpsAvatarUrlSchema.nullable().optional(),
-  displayLabel: z.string().trim().min(1).max(80).nullable().optional(),
+  displayLabel: SafeDisplayLabelSchema.nullable().optional(),
   ageBracket: AgeBracketSchema.nullable().optional(),
   lifeStage: LifeStageSchema.nullable().optional(),
-  interests: z.array(z.string().trim().min(1).max(40)).max(5).default([]),
+  interests: z.array(SafeInterestItemSchema).max(MAX_USER_INTERESTS).default([]),
   whatsappAlertsOptIn: z.boolean().default(false),
 });
 export type CreateHouseholdRequest = z.infer<typeof CreateHouseholdRequestSchema>;
@@ -99,10 +141,10 @@ export const JoinHouseholdRequestSchema = z.object({
   gps: GpsFixInputSchema,
   inviteCode: InviteCodeSchema,
   hometownLocationId: z.string().trim().min(1).max(128),
-  firstName: z.string().trim().min(1).max(60),
+  firstName: SafeFirstNameSchema,
   avatarUrl: HttpsAvatarUrlSchema.nullable().optional(),
   ageBracket: AgeBracketSchema.nullable().optional(),
-  interests: z.array(z.string().trim().min(1).max(40)).max(5).default([]),
+  interests: z.array(SafeInterestItemSchema).max(MAX_USER_INTERESTS).default([]),
   whatsappAlertsOptIn: z.boolean().default(false),
 });
 export type JoinHouseholdRequest = z.infer<typeof JoinHouseholdRequestSchema>;

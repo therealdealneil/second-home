@@ -4,6 +4,7 @@ import {
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
   appFlowReducer,
+  extractSafeOAuthFirstName,
   getEligibleVouchCandidates,
   getHouseholdConnectionBadge,
   getVouchEligibility,
@@ -12,6 +13,7 @@ import {
   parsePersistedFlowSnapshot,
   serializeFlowSnapshot,
   toActiveMatchedHouseholdPin,
+  type AgeBracket,
   type AppFlowAction,
   type AppFlowState,
   type AppleRevocationStatus,
@@ -25,12 +27,16 @@ import {
   type DiscoveryFilters,
   type HouseholdConnectionBadge,
   type LatLng,
+  type LifeStage,
   type LiveConnectionRecord,
   type MapRegion,
   type MatchedHouseholdPin,
   type PendingAuthIntent,
   type PersonalizationDraft,
+  type ProfessionField,
+  type ProfileUpdateInput,
   type ReportReasonCode,
+  type YearsInMetro,
 } from "@second-home/shared";
 import type { Session } from "@supabase/supabase-js";
 import { useRouter } from "expo-router";
@@ -67,6 +73,7 @@ import {
   sendLiveConnectionRequest,
   setLiveGhostMode,
   toggleLiveCommunityPinEndorsement,
+  updateLiveProfile,
   updateWhatsappAlertsOptIn,
   vouchLiveUser,
   withdrawLiveConnectionRequest,
@@ -97,15 +104,29 @@ export type MyHouseholdSummary = {
   householdId: string;
   inviteCode: string | null;
   displayLabel: string | null;
+  lifeStage: LifeStage | null;
   neighborhoodName: string | null;
   isVerifiedLocal: boolean;
   isHometownVisitVerified: boolean;
   whatsappAlertsOptIn: boolean;
 };
 
+export type MyProfileSummary = {
+  firstName: string;
+  avatarUrl: string | null;
+  ageBracket: AgeBracket | null;
+  interests: string[];
+  bio: string | null;
+  yearsInMetro: YearsInMetro | null;
+  professionField: ProfessionField | null;
+  almaMater: string | null;
+  isHouseholdAdmin: boolean;
+};
+
 type CompletePersonalizationOptions = {
   gps?: RawGpsFix | null;
   whatsappAlertsOptIn?: boolean;
+  avatarUrl?: string | null;
 };
 
 export type MapFocusRequest = {
@@ -126,6 +147,7 @@ type AppFlowContextValue = {
   authSession: Session | null;
   accountStatus: ActivationStatus | null;
   myHousehold: MyHouseholdSummary | null;
+  myProfile: MyProfileSummary | null;
   liveHouseholds: MatchedHouseholdPin[];
   connectedHouseholds: ConnectedHouseholdDetail[];
   circleMapHouseholds: MatchedHouseholdPin[];
@@ -154,6 +176,7 @@ type AppFlowContextValue = {
     draft?: PersonalizationDraft,
     options?: CompletePersonalizationOptions,
   ) => Promise<{ createdInviteCode: string | null }>;
+  updateMyProfile: (input: ProfileUpdateInput) => Promise<void>;
   updateFilters: (filters: Partial<DiscoveryFilters>) => void;
   setMapRegion: (region: MapRegion) => void;
   toggleMapRegion: () => void;
@@ -201,13 +224,9 @@ type AppFlowContextValue = {
 const AppFlowContext = createContext<AppFlowContextValue | null>(null);
 
 function resolveUserFirstName(session: Session | null): string {
-  const meta = session?.user?.user_metadata as Record<string, unknown> | undefined;
-  const firstName =
-    (typeof meta?.first_name === "string" && meta.first_name.trim()) ||
-    (typeof meta?.full_name === "string" && meta.full_name.trim().split(/\s+/)[0]) ||
-    (typeof meta?.name === "string" && meta.name.trim().split(/\s+/)[0]) ||
-    "Neighbor";
-  return firstName.slice(0, 60);
+  return extractSafeOAuthFirstName(
+    session?.user?.user_metadata as Record<string, unknown> | undefined,
+  );
 }
 
 export function AppFlowProvider({ children }: { children: ReactNode }) {
@@ -220,6 +239,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const [scopedAccountStatus, setScopedAccountStatus] = useState<ScopedAccountStatus | null>(null);
 
   const [myHousehold, setMyHousehold] = useState<MyHouseholdSummary | null>(null);
+  const [myProfile, setMyProfile] = useState<MyProfileSummary | null>(null);
   const [liveHouseholds, setLiveHouseholds] = useState<MatchedHouseholdPin[]>([]);
   const [connectedHouseholds, setConnectedHouseholds] = useState<ConnectedHouseholdDetail[]>([]);
   const [liveConnections, setLiveConnections] = useState<LiveConnectionRecord[]>([]);
@@ -303,10 +323,22 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           householdId: household.id,
           inviteCode,
           displayLabel: household.display_label,
+          lifeStage: household.life_stage,
           neighborhoodName: household.neighborhood_name,
           isVerifiedLocal: household.is_verified_local,
           isHometownVisitVerified: profile.is_hometown_visit_verified,
           whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
+        });
+        setMyProfile({
+          firstName: profile.first_name,
+          avatarUrl: profile.avatar_url ?? null,
+          ageBracket: profile.age_bracket,
+          interests: profile.interests,
+          bio: profile.bio ?? null,
+          yearsInMetro: profile.years_in_metro ?? null,
+          professionField: profile.profession_field ?? null,
+          almaMater: profile.alma_mater ?? null,
+          isHouseholdAdmin: profile.is_household_admin,
         });
         dispatch({
           type: "TOGGLE_GHOST_MODE",
@@ -314,6 +346,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         });
       } else if (profileResult.status === "fulfilled") {
         setMyHousehold(null);
+        setMyProfile(null);
       }
 
       if (connResult.status === "fulfilled" && connGen === connectionsRequestGenRef.current) {
@@ -379,6 +412,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         setDiscoveryError(null);
         setScopedAccountStatus(null);
         setMyHousehold(null);
+        setMyProfile(null);
         setLiveHouseholds([]);
         setConnectedHouseholds([]);
         setLiveConnections([]);
@@ -804,6 +838,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         }
 
         const firstName = resolveUserFirstName(authSession);
+        const avatarUrl = options?.avatarUrl ?? null;
 
         if (state.pendingInviteCode) {
           const joined = await joinLiveHousehold({
@@ -811,6 +846,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             inviteCode: state.pendingInviteCode,
             hometownLocationId: state.selectedOrigin.id,
             firstName,
+            avatarUrl,
             ageBracket: effectiveDraft.ageBracket,
             interests: effectiveDraft.interests,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
@@ -823,10 +859,22 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             householdId: joined.householdId,
             inviteCode: null,
             displayLabel: joined.displayLabel,
+            lifeStage: joined.lifeStage,
             neighborhoodName: joined.neighborhoodName,
             isVerifiedLocal: joined.isVerifiedLocal,
             isHometownVisitVerified: false,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
+          });
+          setMyProfile({
+            firstName,
+            avatarUrl,
+            ageBracket: effectiveDraft.ageBracket,
+            interests: [...effectiveDraft.interests],
+            bio: null,
+            yearsInMetro: null,
+            professionField: null,
+            almaMater: null,
+            isHouseholdAdmin: false,
           });
           setScopedAccountStatus({ userId, status: joined.status });
           if (joined.status === "active") {
@@ -838,6 +886,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             gps: gpsSource,
             hometownLocationId: state.selectedOrigin.id,
             firstName,
+            avatarUrl,
             ageBracket: effectiveDraft.ageBracket,
             lifeStage: effectiveDraft.lifeStage,
             interests: effectiveDraft.interests,
@@ -852,10 +901,22 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             householdId: created.householdId,
             inviteCode: created.inviteCode,
             displayLabel: created.displayLabel,
+            lifeStage: created.lifeStage,
             neighborhoodName: created.neighborhoodName,
             isVerifiedLocal: created.isVerifiedLocal,
             isHometownVisitVerified: false,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
+          });
+          setMyProfile({
+            firstName,
+            avatarUrl,
+            ageBracket: effectiveDraft.ageBracket,
+            interests: [...effectiveDraft.interests],
+            bio: null,
+            yearsInMetro: null,
+            professionField: null,
+            almaMater: null,
+            isHouseholdAdmin: true,
           });
           setScopedAccountStatus({ userId, status: created.status });
           if (created.status === "active") {
@@ -876,6 +937,46 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       state.selectedOrigin,
       trackedDispatch,
     ],
+  );
+
+  const updateMyProfile = useCallback(
+    async (input: ProfileUpdateInput) => {
+      const userId = authSession?.user?.id;
+      const startingLifetime = accountLifetimeIdRef.current;
+      if (!userId || !getSupabaseClient()) {
+        throw new Error("Sign in to update your profile.");
+      }
+      const updated = await updateLiveProfile(input);
+      if (
+        currentUserIdRef.current !== userId ||
+        accountLifetimeIdRef.current !== startingLifetime
+      ) {
+        return;
+      }
+      setMyProfile({
+        firstName: updated.first_name,
+        avatarUrl: updated.avatar_url,
+        ageBracket: updated.age_bracket,
+        interests: updated.interests,
+        bio: updated.bio,
+        yearsInMetro: updated.years_in_metro,
+        professionField: updated.profession_field,
+        almaMater: updated.alma_mater,
+        isHouseholdAdmin: updated.is_household_admin,
+      });
+      setMyHousehold((prev) =>
+        prev
+          ? {
+              ...prev,
+              displayLabel: updated.display_label,
+              lifeStage: updated.life_stage,
+            }
+          : prev,
+      );
+      void refreshLiveDiscovery();
+      void refreshLiveConnections();
+    },
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery],
   );
 
   const updateFilters = useCallback(
@@ -976,6 +1077,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
           counterpartPublicLng: household?.publicLng ?? null,
           counterpartHometownLat: member?.hometownLat ?? null,
           counterpartHometownLng: member?.hometownLng ?? null,
+          counterpartInterests: member?.interests ? [...member.interests] : [],
+          counterpartBio: member?.bio ?? null,
+          counterpartYearsInMetro: member?.yearsInMetro ?? null,
+          counterpartProfessionField: member?.professionField ?? null,
+          counterpartAlmaMater: member?.almaMater ?? null,
         };
         connectionsRequestGenRef.current += 1;
         setLiveConnections((prev) => [
@@ -1211,6 +1317,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     setAuthSession(null);
     setScopedAccountStatus(null);
     setMyHousehold(null);
+    setMyProfile(null);
     setLiveHouseholds([]);
     setConnectedHouseholds([]);
     setLiveConnections([]);
@@ -1462,6 +1569,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       authSession,
       accountStatus,
       myHousehold,
+      myProfile,
       liveHouseholds,
       connectedHouseholds,
       circleMapHouseholds,
@@ -1487,6 +1595,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       openAuthForIntent,
       completeAuth,
       completePersonalization,
+      updateMyProfile,
       updateFilters,
       setMapRegion,
       toggleMapRegion,
@@ -1520,6 +1629,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       authSession,
       accountStatus,
       myHousehold,
+      myProfile,
       liveHouseholds,
       connectedHouseholds,
       circleMapHouseholds,
@@ -1545,6 +1655,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       openAuthForIntent,
       completeAuth,
       completePersonalization,
+      updateMyProfile,
       updateFilters,
       setMapRegion,
       toggleMapRegion,

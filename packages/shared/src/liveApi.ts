@@ -6,6 +6,8 @@ import {
   ConnectionStatusSchema,
   ICEBREAKER_MAX_LENGTH,
   LifeStageSchema,
+  ProfessionFieldSchema,
+  YearsInMetroSchema,
 } from "./enums";
 import type { GujaratDistrict } from "./locations";
 import type { BlurredPreviewResult, MatchedHouseholdPin, PublicHouseholdMember } from "./spatial";
@@ -40,6 +42,10 @@ export const MapQueryMemberRowSchema = z.object({
   vouch_count: z.number().int().min(0).default(0),
   is_hometown_visit_verified: z.boolean().optional().default(false),
   interests: z.array(z.string()).default([]),
+  bio: z.string().nullable().optional().default(null),
+  years_in_metro: YearsInMetroSchema.nullable().optional().default(null),
+  profession_field: ProfessionFieldSchema.nullable().optional().default(null),
+  alma_mater: z.string().nullable().optional().default(null),
 });
 
 export const MapQueryHouseholdRowSchema = z.object({
@@ -244,6 +250,11 @@ export const RpcMyConnectionRowSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  counterpart_interests: z.array(z.string()).optional().default([]),
+  counterpart_bio: z.string().nullable().optional().default(null),
+  counterpart_years_in_metro: YearsInMetroSchema.nullable().optional().default(null),
+  counterpart_profession_field: ProfessionFieldSchema.nullable().optional().default(null),
+  counterpart_alma_mater: z.string().nullable().optional().default(null),
 });
 export type RpcMyConnectionRow = z.infer<typeof RpcMyConnectionRowSchema>;
 export const RpcMyConnectionRowsSchema = z.array(RpcMyConnectionRowSchema);
@@ -296,6 +307,11 @@ export const LiveConnectionRecordSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  counterpartInterests: z.array(z.string()).optional().default([]),
+  counterpartBio: z.string().nullable().optional().default(null),
+  counterpartYearsInMetro: YearsInMetroSchema.nullable().optional().default(null),
+  counterpartProfessionField: ProfessionFieldSchema.nullable().optional().default(null),
+  counterpartAlmaMater: z.string().nullable().optional().default(null),
 });
 export type LiveConnectionRecord = z.infer<typeof LiveConnectionRecordSchema>;
 
@@ -304,15 +320,38 @@ export const SafeUserProfileRowSchema = z.object({
   household_id: z.string().uuid(),
   is_household_admin: z.boolean(),
   first_name: z.string(),
+  avatar_url: z.string().nullable().optional().default(null),
   age_bracket: AgeBracketSchema.nullable(),
   hometown_name: z.string(),
   hometown_district: z.string(),
   interests: z.array(z.string()),
+  bio: z.string().nullable().optional().default(null),
+  years_in_metro: YearsInMetroSchema.nullable().optional().default(null),
+  profession_field: ProfessionFieldSchema.nullable().optional().default(null),
+  alma_mater: z.string().nullable().optional().default(null),
   status: AccountStatusSchema,
   is_hometown_visit_verified: z.boolean().optional().default(false),
   whatsapp_alerts_opt_in: z.boolean(),
 });
 export type SafeUserProfileRow = z.infer<typeof SafeUserProfileRowSchema>;
+
+export const UpdateMyProfileRpcRowSchema = z.object({
+  user_id: z.string().uuid(),
+  household_id: z.string().uuid(),
+  is_household_admin: z.boolean(),
+  first_name: z.string(),
+  avatar_url: z.string().nullable(),
+  age_bracket: AgeBracketSchema.nullable(),
+  interests: z.array(z.string()),
+  bio: z.string().nullable(),
+  years_in_metro: YearsInMetroSchema.nullable(),
+  profession_field: ProfessionFieldSchema.nullable(),
+  alma_mater: z.string().nullable(),
+  display_label: z.string().nullable(),
+  life_stage: LifeStageSchema.nullable(),
+});
+export type UpdateMyProfileRpcRow = z.infer<typeof UpdateMyProfileRpcRowSchema>;
+export const UpdateMyProfileRpcRowsSchema = z.array(UpdateMyProfileRpcRowSchema);
 
 export const SafeHouseholdRowSchema = z.object({
   id: z.string().uuid(),
@@ -339,6 +378,10 @@ export function mapRpcHouseholdToPin(
     vouchCount: m.vouch_count,
     isHometownVisitVerified: m.is_hometown_visit_verified,
     interests: m.interests,
+    bio: m.bio ?? null,
+    yearsInMetro: m.years_in_metro ?? null,
+    professionField: m.profession_field ?? null,
+    almaMater: m.alma_mater ?? null,
   }));
 
   const matchesExactHometown =
@@ -419,6 +462,11 @@ export function mapRpcMyConnectionRowToRecord(row: RpcMyConnectionRow): LiveConn
     counterpartPublicLng: isPaused ? null : (row.counterpart_public_lng ?? null),
     counterpartHometownLat: row.counterpart_hometown_lat ?? null,
     counterpartHometownLng: row.counterpart_hometown_lng ?? null,
+    counterpartInterests: row.counterpart_interests ?? [],
+    counterpartBio: row.counterpart_bio ?? null,
+    counterpartYearsInMetro: row.counterpart_years_in_metro ?? null,
+    counterpartProfessionField: row.counterpart_profession_field ?? null,
+    counterpartAlmaMater: row.counterpart_alma_mater ?? null,
   };
 }
 
@@ -453,6 +501,10 @@ export function mapRpcConnectedHouseholdToDetail(
     vouchCount: m.vouch_count,
     isHometownVisitVerified: m.is_hometown_visit_verified,
     interests: m.interests,
+    bio: m.bio ?? null,
+    yearsInMetro: m.years_in_metro ?? null,
+    professionField: m.profession_field ?? null,
+    almaMater: m.alma_mater ?? null,
   }));
 
   const matchesExactHometown =

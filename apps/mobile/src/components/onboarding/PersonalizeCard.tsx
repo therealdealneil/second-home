@@ -24,20 +24,29 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
+import { MemberAvatar } from "@/components/MemberAvatar";
 
 type PersonalizeCardProps = {
   initialDraft: PersonalizationDraft;
   pendingInviteCode: string | null;
   inviteCode?: string | null;
+  firstName?: string;
+  oauthAvatarUrl?: string | null;
   isSubmitting?: boolean;
   submitError?: string | null;
-  onComplete: (draft?: PersonalizationDraft, whatsappAlertsOptIn?: boolean) => void;
+  onComplete: (
+    draft?: PersonalizationDraft,
+    whatsappAlertsOptIn?: boolean,
+    avatarUrl?: string | null,
+  ) => void;
 };
 
 export function PersonalizeCard({
   initialDraft,
   pendingInviteCode,
   inviteCode = null,
+  firstName = "Neighbor",
+  oauthAvatarUrl = null,
   isSubmitting = false,
   submitError = null,
   onComplete,
@@ -49,6 +58,8 @@ export function PersonalizeCard({
   const [interestNotice, setInterestNotice] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [whatsappAlertsOptIn, setWhatsappAlertsOptIn] = useState(false);
+  const [useOAuthPhoto, setUseOAuthPhoto] = useState(true);
+  const selectedAvatarUrl = oauthAvatarUrl && useOAuthPhoto ? oauthAvatarUrl : null;
 
   function toggleInterest(item: OnboardingInterest) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -204,6 +215,31 @@ export function PersonalizeCard({
             trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
           />
         </View>
+
+        {oauthAvatarUrl ? (
+          <View style={styles.oauthPhotoRow}>
+            <MemberAvatar
+              firstName={firstName}
+              avatarUrl={selectedAvatarUrl}
+              size={40}
+              backgroundColor="#0F766E"
+              textStyle={styles.oauthPhotoInitial}
+            />
+            <View style={styles.alertOptInTextCol}>
+              <Text style={styles.alertOptInTitle}>Use Google profile photo</Text>
+              <Text style={styles.alertOptInSub}>
+                Helps neighbors recognize you. You can change or remove it anytime.
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Use Google profile photo"
+              disabled={isSubmitting}
+              value={useOAuthPhoto}
+              onValueChange={setUseOAuthPhoto}
+              trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+            />
+          </View>
+        ) : null}
       </ScrollView>
 
       {submitError ? (
@@ -218,7 +254,11 @@ export function PersonalizeCard({
           disabled={isSubmitting}
           onPress={() => {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            onComplete({ ageBracket, lifeStage, interests }, whatsappAlertsOptIn);
+            onComplete(
+              { ageBracket, lifeStage, interests },
+              whatsappAlertsOptIn,
+              selectedAvatarUrl,
+            );
           }}
         >
           {isSubmitting ? (
@@ -230,7 +270,7 @@ export function PersonalizeCard({
         <Pressable
           style={[styles.secondaryButton, isSubmitting && styles.buttonDisabled]}
           disabled={isSubmitting}
-          onPress={() => onComplete(undefined, whatsappAlertsOptIn)}
+          onPress={() => onComplete(undefined, whatsappAlertsOptIn, selectedAvatarUrl)}
         >
           <Text style={styles.secondaryButtonText}>Skip</Text>
         </Pressable>
@@ -395,5 +435,20 @@ const styles = StyleSheet.create({
     color: "#0F172A",
     fontSize: 14,
     fontWeight: "600",
+  },
+  oauthPhotoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  oauthPhotoInitial: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
 });

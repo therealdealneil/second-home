@@ -79,7 +79,14 @@
       "expo-apple-authentication",
       "@react-native-google-signin/google-signin",
       "expo-notifications",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Second Home uses your selected photo as your profile picture so nearby neighbors can recognize you. Location metadata is stripped before upload.",
+          "cameraPermission": "Second Home uses your camera to take a profile picture so nearby neighbors can recognize you. Location metadata is stripped before upload."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

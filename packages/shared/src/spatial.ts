@@ -4,6 +4,8 @@ import {
   MAX_HOMETOWN_RADIUS_METERS,
   type AgeBracket,
   type LifeStage,
+  type ProfessionField,
+  type YearsInMetro,
 } from "./enums";
 import type { GujaratDistrict, GujaratLocation } from "./locations";
 import {
@@ -43,6 +45,10 @@ export type PublicHouseholdMember = {
   vouchCount: number;
   isHometownVisitVerified?: boolean;
   interests: readonly string[];
+  bio?: string | null;
+  yearsInMetro?: YearsInMetro | null;
+  professionField?: ProfessionField | null;
+  almaMater?: string | null;
 };
 
 export type PublicHouseholdPin = {

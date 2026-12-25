@@ -144,16 +144,52 @@ const HttpsAvatarUrlSchema = z
     message: "avatarUrl must use https://",
   });
 
+const SafeFirstNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links are not allowed in firstName.",
+  })
+  .refine((text) => !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are not allowed in firstName.",
+  });
+
+const SafeDisplayLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links are not allowed in displayLabel.",
+  })
+  .refine((text) => !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are not allowed in displayLabel.",
+  });
+
+const SafeInterestItemSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine((text) => !ICEBREAKER_URL_REGEX.test(text), {
+    message: "Links are not allowed in interests.",
+  })
+  .refine((text) => !hasBlockedPhoneNumber(text), {
+    message: "Phone numbers are not allowed in interests.",
+  });
+
 export const CreateHouseholdRequestSchema = z.object({
   attestation: AttestationPayloadSchema,
   gps: GpsFixInputSchema,
   hometownLocationId: z.string().trim().min(1).max(128),
-  firstName: z.string().trim().min(1).max(60),
+  firstName: SafeFirstNameSchema,
   avatarUrl: HttpsAvatarUrlSchema.nullable().optional(),
-  displayLabel: z.string().trim().min(1).max(80).nullable().optional(),
+  displayLabel: SafeDisplayLabelSchema.nullable().optional(),
   ageBracket: AgeBracketSchema.nullable().optional(),
   lifeStage: LifeStageSchema.nullable().optional(),
-  interests: z.array(z.string().trim().min(1).max(40)).max(5).default([]),
+  interests: z.array(SafeInterestItemSchema).max(5).default([]),
   whatsappAlertsOptIn: z.boolean().default(false),
 });
 export type CreateHouseholdRequest = z.infer<typeof CreateHouseholdRequestSchema>;
@@ -163,10 +199,10 @@ export const JoinHouseholdRequestSchema = z.object({
   gps: GpsFixInputSchema,
   inviteCode: InviteCodeSchema,
   hometownLocationId: z.string().trim().min(1).max(128),
-  firstName: z.string().trim().min(1).max(60),
+  firstName: SafeFirstNameSchema,
   avatarUrl: HttpsAvatarUrlSchema.nullable().optional(),
   ageBracket: AgeBracketSchema.nullable().optional(),
-  interests: z.array(z.string().trim().min(1).max(40)).max(5).default([]),
+  interests: z.array(SafeInterestItemSchema).max(5).default([]),
   whatsappAlertsOptIn: z.boolean().default(false),
 });
 export type JoinHouseholdRequest = z.infer<typeof JoinHouseholdRequestSchema>;

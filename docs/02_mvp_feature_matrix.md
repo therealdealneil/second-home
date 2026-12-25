@@ -34,6 +34,7 @@
 | **F-16** | **"Taste of Home" Community Pins** | Allow verified users to pin trusted local spots in San Antonio (e.g., Gujarati grocery stores, temples, Garba venues, doctors) to boost single-player utility. | **P2** | Mobile + Web |
 | **F-17** | **Metro Expansion Waitlist** | Capture email/phone + city when users outside San Antonio download the app, allowing data-driven selection of Corridor #2 (e.g., Austin, DFW, or Houston). | **P2** | Mobile + Web |
 | **F-18** | **Corridor Flip (San Antonio ⇄ Gujarat) & My Circle View** | Discovery-phase map toggle that flies the camera between San Antonio and Gujarat, projecting matched San Antonio neighbors onto their public Gujarat hometown coordinates (including multi-origin household split pins and deterministic co-located spread), with a 3-way filter (*All Neighbors* / *My Circle* / *New Neighbors*) and pin connection badges. | **P1** | Mobile + Backend |
+| **F-19** | **Profile Enrichment & EXIF-Stripped Avatars** | Optional in-app Profile & Household editor (`/edit-profile` via atomic `update_my_profile` RPC) supporting short bio (≤ 160 chars, URLs/phones blocked), Years in San Antonio, Profession / Field, Gujarat School / College, admin-only household label/life stage, 1-tap Google photo import during onboarding, and custom photo uploads to `avatars` Storage (re-encoded to 512×512 JPEG with EXIF/GPS stripped). Surfaces inline vetting context on incoming Connections Hub requests; masks `avatar_url`, `bio`, and `alma_mater` for `quarantined` callers. | **P1** | Mobile + Backend |
 
 ---
 

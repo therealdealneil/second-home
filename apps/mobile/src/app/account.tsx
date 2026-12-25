@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { clearStoredAppleAttestKey } from "@/lib/attestation";
 import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
@@ -51,6 +52,7 @@ export default function AccountSheet() {
     authSession,
     accountStatus,
     myHousehold,
+    myProfile,
     setWhatsappAlertsOptIn,
     signOut,
     deleteAccount,
@@ -69,6 +71,8 @@ export default function AccountSheet() {
 
   const isBusy = busyAction !== null;
   const isPhoneVerified = Boolean(authSession.user.phone_confirmed_at);
+  const canEditProfile =
+    (accountStatus === "active" || accountStatus === "paused") && Boolean(myProfile);
   const privacyUrl =
     process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim() || "https://getsecondhome.com/privacy";
   const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
@@ -154,6 +158,24 @@ export default function AccountSheet() {
             <Ionicons name="close" size={20} color="#475569" />
           </Pressable>
         </View>
+
+        {myProfile ? (
+          <View style={styles.profileHeaderCard}>
+            <MemberAvatar
+              firstName={myProfile.firstName}
+              avatarUrl={myProfile.avatarUrl}
+              size={48}
+              backgroundColor="#0F766E"
+              textStyle={styles.profileAvatarInitial}
+            />
+            <View style={styles.profileHeaderText}>
+              <Text style={styles.profileHeaderName}>{myProfile.firstName}</Text>
+              <Text style={styles.profileHeaderBio} numberOfLines={2}>
+                {myProfile.bio?.trim() || "Add a photo & short bio so neighbors recognize you"}
+              </Text>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.card}>
           <View style={styles.row}>
@@ -247,6 +269,21 @@ export default function AccountSheet() {
         </View>
 
         <View style={styles.quickActionsCol}>
+          {canEditProfile ? (
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.editProfileBtn, isBusy && styles.buttonDisabled]}
+              disabled={isBusy}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push("/edit-profile");
+              }}
+            >
+              <Ionicons name="person-circle-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.editProfileBtnText}>Edit Profile &amp; Photo</Text>
+            </Pressable>
+          ) : null}
+
           {myHousehold?.inviteCode ? (
             <Pressable
               accessibilityRole="button"
@@ -491,6 +528,50 @@ const styles = StyleSheet.create({
   },
   quickActionsCol: {
     gap: 8,
+  },
+  profileHeaderCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  profileAvatarInitial: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  profileHeaderText: {
+    flex: 1,
+    gap: 2,
+  },
+  profileHeaderName: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  profileHeaderBio: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: "#475569",
+  },
+  editProfileBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#0F766E",
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  editProfileBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
   inviteBtn: {
     flexDirection: "row",

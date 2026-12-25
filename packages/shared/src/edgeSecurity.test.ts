@@ -79,6 +79,46 @@ describe("edgeSecurity schemas", () => {
         firstName: "Diya",
       }).success,
     ).toBe(true);
+
+    expect(
+      CreateHouseholdRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 10 },
+        hometownLocationId: "vadodara-alkapuri",
+        firstName: "wa.me/12105550199",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateHouseholdRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 10 },
+        hometownLocationId: "vadodara-alkapuri",
+        firstName: "Aarav",
+        displayLabel: "Patel +1 (210) 555-0199",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      JoinHouseholdRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 10 },
+        inviteCode: "abc123def456",
+        hometownLocationId: "surat-vesu",
+        firstName: "Diya",
+        interests: ["https://evil.example"],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      JoinHouseholdRequestSchema.safeParse({
+        attestation: VALID_ATTESTATION,
+        gps: { lat: 29.5124, lng: -98.5742, accuracyMeters: 10 },
+        inviteCode: "abc123def456",
+        hometownLocationId: "surat-vesu",
+        firstName: "210-555-0199",
+      }).success,
+    ).toBe(false);
   });
 
   it("enforces icebreaker URL/phone guardrails in SendConnectionRequestSchema", () => {

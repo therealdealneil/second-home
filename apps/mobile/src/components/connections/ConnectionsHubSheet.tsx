@@ -1,6 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
+  AGE_BRACKET_LABELS,
   CONNECTION_RELATIONSHIP_LABELS,
+  LIFE_STAGE_LABELS,
+  PROFESSION_FIELD_LABELS,
+  YEARS_IN_METRO_BADGE_LABELS,
   getVouchEligibility,
   type LiveConnectionRecord,
 } from "@second-home/shared";
@@ -56,6 +60,7 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
   const {
     state,
     isHydrated,
+    myProfile,
     acceptedConnections,
     incomingPendingRequests,
     outgoingPendingRequests,
@@ -596,6 +601,23 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
                 const isBusy = (busyCounts[req.connectionId] ?? 0) > 0;
                 const isKnownFriend = req.relationshipType === "known_friend";
                 const note = req.icebreakerText.trim();
+                const bioSnippet = req.counterpartBio?.trim() ?? "";
+                const viewerInterests = myProfile?.interests ?? state.personalization.interests;
+                const sharedInterests = req.counterpartInterests.filter((i) =>
+                  viewerInterests.some((mine) => mine === i),
+                );
+                const visibleInterests = req.counterpartInterests.slice(0, 3);
+                const hasMetaChips = Boolean(
+                  req.counterpartYearsInMetro ||
+                  req.counterpartProfessionField ||
+                  req.counterpartAlmaMater,
+                );
+                const areaParts = [
+                  req.counterpartNeighborhoodName
+                    ? `Near ${req.counterpartNeighborhoodName}`
+                    : null,
+                  req.counterpartLifeStage ? LIFE_STAGE_LABELS[req.counterpartLifeStage] : null,
+                ].filter(Boolean);
                 return (
                   <View key={req.connectionId} style={styles.card}>
                     <Pressable
@@ -627,13 +649,94 @@ export function ConnectionsHubSheet({ initialTab }: ConnectionsHubSheetProps) {
                               : "New Neighbor Intro"}
                           </Text>
                         </View>
-                        <Text style={styles.cardName}>{req.counterpartFirstName}</Text>
+                        <View style={styles.nameRow}>
+                          <Text style={styles.cardName}>{req.counterpartFirstName}</Text>
+                          {req.counterpartAgeBracket ? (
+                            <View style={styles.agePill}>
+                              <Text style={styles.agePillText}>
+                                {AGE_BRACKET_LABELS[req.counterpartAgeBracket]}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {req.counterpartIsVerifiedLocal ? (
+                            <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+                          ) : null}
+                        </View>
                         <Text style={styles.cardOrigin}>
                           {formatShortHometown(req.counterpartHometownName)}
                         </Text>
+                        {areaParts.length > 0 ? (
+                          <Text style={styles.cardNeighborhood}>{areaParts.join(" · ")}</Text>
+                        ) : null}
+                        {req.counterpartVouchCount > 0 || req.counterpartIsHometownVisitVerified ? (
+                          <View style={styles.inlineTrustRow}>
+                            {req.counterpartVouchCount > 0 ? (
+                              <View style={styles.inlineTrustPill}>
+                                <Ionicons name="ribbon" size={11} color="#B45309" />
+                                <Text style={styles.inlineTrustText}>
+                                  Vouched by {req.counterpartVouchCount}
+                                </Text>
+                              </View>
+                            ) : null}
+                            {req.counterpartIsHometownVisitVerified ? (
+                              <View style={styles.inlineVisitPill}>
+                                <Ionicons name="airplane" size={11} color="#0369A1" />
+                                <Text style={styles.inlineVisitText}>Hometown Visit</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        ) : null}
                       </View>
                       <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
                     </Pressable>
+                    {hasMetaChips || visibleInterests.length > 0 ? (
+                      <View style={styles.metaChipsRow}>
+                        {req.counterpartYearsInMetro ? (
+                          <View style={styles.metaChip}>
+                            <Ionicons name="time-outline" size={11} color="#475569" />
+                            <Text style={styles.metaChipText}>
+                              {YEARS_IN_METRO_BADGE_LABELS[req.counterpartYearsInMetro]}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {req.counterpartProfessionField ? (
+                          <View style={styles.metaChip}>
+                            <Ionicons name="briefcase-outline" size={11} color="#475569" />
+                            <Text style={styles.metaChipText}>
+                              {PROFESSION_FIELD_LABELS[req.counterpartProfessionField]}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {req.counterpartAlmaMater ? (
+                          <View style={styles.metaChip}>
+                            <Ionicons name="school-outline" size={11} color="#475569" />
+                            <Text style={styles.metaChipText} numberOfLines={1}>
+                              {req.counterpartAlmaMater}
+                            </Text>
+                          </View>
+                        ) : null}
+                        {visibleInterests.map((interest) => {
+                          const isShared = sharedInterests.includes(interest);
+                          return (
+                            <View
+                              key={interest}
+                              style={[styles.metaChip, isShared && styles.metaChipShared]}
+                            >
+                              <Text
+                                style={[styles.metaChipText, isShared && styles.metaChipTextShared]}
+                              >
+                                {interest}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                    {bioSnippet.length > 0 ? (
+                      <Text style={styles.bioSnippet} numberOfLines={2}>
+                        {bioSnippet}
+                      </Text>
+                    ) : null}
                     {note.length > 0 ? (
                       <Text style={styles.icebreakerText}>&ldquo;{note}&rdquo;</Text>
                     ) : null}
@@ -1199,5 +1302,85 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: "#0F172A",
+  },
+  agePill: {
+    backgroundColor: "#E2E8F0",
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  agePillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  inlineTrustRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 2,
+  },
+  inlineTrustPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: "#FEF3C7",
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  inlineTrustText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#92400E",
+  },
+  inlineVisitPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: "#E0F2FE",
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  inlineVisitText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#0369A1",
+  },
+  metaChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  metaChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    maxWidth: "100%",
+  },
+  metaChipShared: {
+    backgroundColor: "#CCFBF1",
+    borderColor: "#5EEAD4",
+  },
+  metaChipText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  metaChipTextShared: {
+    color: "#0F766E",
+  },
+  bioSnippet: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: "#334155",
   },
 });
