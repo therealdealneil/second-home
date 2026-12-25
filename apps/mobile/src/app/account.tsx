@@ -160,21 +160,48 @@ export default function AccountSheet() {
         </View>
 
         {myProfile ? (
-          <View style={styles.profileHeaderCard}>
-            <MemberAvatar
-              firstName={myProfile.firstName}
-              avatarUrl={myProfile.avatarUrl}
-              size={48}
-              backgroundColor="#0F766E"
-              textStyle={styles.profileAvatarInitial}
-            />
+          <Pressable
+            accessibilityRole={canEditProfile ? "button" : undefined}
+            accessibilityLabel={canEditProfile ? "Edit profile and photo" : undefined}
+            disabled={!canEditProfile || isBusy}
+            style={({ pressed }) => [
+              styles.profileHeaderCard,
+              pressed && canEditProfile && !isBusy && styles.profileHeaderCardPressed,
+              isBusy && styles.buttonDisabled,
+            ]}
+            onPress={() => {
+              if (!canEditProfile) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push("/edit-profile");
+            }}
+          >
+            <View style={styles.avatarWrap}>
+              <MemberAvatar
+                firstName={myProfile.firstName}
+                avatarUrl={myProfile.avatarUrl}
+                size={48}
+                backgroundColor="#0F766E"
+                textStyle={styles.profileAvatarInitial}
+              />
+              {canEditProfile ? (
+                <View style={styles.avatarEditBadge}>
+                  <Ionicons name="camera" size={10} color="#FFFFFF" />
+                </View>
+              ) : null}
+            </View>
             <View style={styles.profileHeaderText}>
               <Text style={styles.profileHeaderName}>{myProfile.firstName}</Text>
               <Text style={styles.profileHeaderBio} numberOfLines={2}>
                 {myProfile.bio?.trim() || "Add a photo & short bio so neighbors recognize you"}
               </Text>
             </View>
-          </View>
+            {canEditProfile ? (
+              <View style={styles.profileEditAffordance}>
+                <Text style={styles.profileEditAffordanceText}>Edit</Text>
+                <Ionicons name="chevron-forward" size={16} color="#0F766E" />
+              </View>
+            ) : null}
+          </Pressable>
         ) : null}
 
         <View style={styles.card}>
@@ -269,21 +296,6 @@ export default function AccountSheet() {
         </View>
 
         <View style={styles.quickActionsCol}>
-          {canEditProfile ? (
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.editProfileBtn, isBusy && styles.buttonDisabled]}
-              disabled={isBusy}
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                router.push("/edit-profile");
-              }}
-            >
-              <Ionicons name="person-circle-outline" size={18} color="#FFFFFF" />
-              <Text style={styles.editProfileBtnText}>Edit Profile &amp; Photo</Text>
-            </Pressable>
-          ) : null}
-
           {myHousehold?.inviteCode ? (
             <Pressable
               accessibilityRole="button"
@@ -539,6 +551,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
+  profileHeaderCardPressed: {
+    backgroundColor: "#F1F5F9",
+  },
+  avatarWrap: {
+    position: "relative",
+  },
+  avatarEditBadge: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#0F766E",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   profileAvatarInitial: {
     fontSize: 18,
     fontWeight: "700",
@@ -558,20 +589,16 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: "#475569",
   },
-  editProfileBtn: {
+  profileEditAffordance: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#0F766E",
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    gap: 2,
+    paddingLeft: 4,
   },
-  editProfileBtnText: {
-    fontSize: 13,
+  profileEditAffordanceText: {
+    fontSize: 12,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#0F766E",
   },
   inviteBtn: {
     flexDirection: "row",
