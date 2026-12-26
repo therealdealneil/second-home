@@ -389,3 +389,72 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     ]),
   );
 }
+
+/**
+ * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like breadcrumb.
+ */
+export function scrubSentryBreadcrumb<
+  T extends { message?: string; data?: Record<string, unknown> },
+>(breadcrumb: T): T {
+  return {
+    ...breadcrumb,
+    ...(typeof breadcrumb.message === "string"
+      ? { message: scrubSensitiveText(breadcrumb.message) }
+      : {}),
+    ...(breadcrumb.data
+      ? { data: sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown> }
+      : {}),
+  };
+}
+
+/**
+ * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like event before send.
+ */
+export function scrubSentryEvent<
+  T extends {
+    message?: string;
+    exception?: { values?: Array<{ value?: string }> };
+    breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
+    extra?: Record<string, unknown>;
+    contexts?: Record<string, unknown>;
+    request?: { url?: string; query_string?: unknown };
+  },
+>(event: T): T {
+  return {
+    ...event,
+    ...(typeof event.message === "string" ? { message: scrubSensitiveText(event.message) } : {}),
+    ...(event.exception?.values
+      ? {
+          exception: {
+            ...event.exception,
+            values: event.exception.values.map((v) => ({
+              ...v,
+              ...(typeof v.value === "string" ? { value: scrubSensitiveText(v.value) } : {}),
+            })),
+          },
+        }
+      : {}),
+    ...(event.breadcrumbs
+      ? { breadcrumbs: event.breadcrumbs.map((b) => scrubSentryBreadcrumb(b)) }
+      : {}),
+    ...(event.extra
+      ? { extra: sanitizeTelemetryContext(event.extra) as Record<string, unknown> }
+      : {}),
+    ...(event.contexts
+      ? { contexts: sanitizeTelemetryContext(event.contexts) as Record<string, unknown> }
+      : {}),
+    ...(event.request
+      ? {
+          request: {
+            ...event.request,
+            ...(typeof event.request.url === "string"
+              ? { url: scrubSensitiveText(event.request.url) }
+              : {}),
+            ...(typeof event.request.query_string === "string"
+              ? { query_string: scrubSensitiveText(event.request.query_string) }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
