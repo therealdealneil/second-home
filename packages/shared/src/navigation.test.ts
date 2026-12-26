@@ -582,5 +582,23 @@ describe("mobile safety & telemetry helpers", () => {
       theme: "light",
     });
     expect(credsAndCookiesEvent.extra?.hostOnlyUrl).toBe("https://example.com");
+
+    // Regression: protocol-relative authority credentials, fragment-only refs, depth-limited JSON
+    const protoAndFragBreadcrumb = scrubSentryBreadcrumb({
+      data: {
+        url: "//alice:supersecret@example.com/map",
+        to: "#token=secret.token",
+        anchor: "#details",
+      },
+    });
+    expect(protoAndFragBreadcrumb.data?.url).toBe("//example.com/map");
+    expect(protoAndFragBreadcrumb.data?.to).toBe("#token=%5BREDACTED%5D");
+    expect(protoAndFragBreadcrumb.data?.anchor).toBe("#details");
+
+    const deepJsonFragmentEvent = scrubSentryEvent({
+      message: "Redirected to /map#/callback?payload=%7B%22token%22%3A%22secret.token%22%7D",
+    });
+    expect(deepJsonFragmentEvent.message).not.toContain("secret.token");
+    expect(deepJsonFragmentEvent.message).toContain("payload=%5BREDACTED%5D");
   });
 });

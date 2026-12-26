@@ -1,4 +1,9 @@
-import { scrubSentryBreadcrumb, scrubSentryEvent, scrubSentrySpan } from "@second-home/shared";
+import {
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+  scrubSentryLog,
+  scrubSentrySpan,
+} from "@second-home/shared";
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
@@ -8,4 +13,5 @@ Sentry.init({
   beforeSend: (event) => scrubSentryEvent(event),
   beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
   beforeSendSpan: (span) => scrubSentrySpan(span),
+  beforeSendLog: (log) => scrubSentryLog(log),
 });

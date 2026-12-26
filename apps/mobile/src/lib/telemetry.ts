@@ -80,10 +80,16 @@ export function captureException(error: unknown, context?: Record<string, unknow
     scrubbedError.name = error.name;
     if (typeof error.stack === "string") {
       const newlineIdx = error.stack.indexOf("\n");
-      scrubbedError.stack =
-        newlineIdx === -1
-          ? `${error.name}: ${message}`
-          : `${error.name}: ${message}${error.stack.slice(newlineIdx)}`;
+      const firstLine = newlineIdx === -1 ? error.stack : error.stack.slice(0, newlineIdx);
+      const isHeaderLine = firstLine.startsWith(`${error.name}:`) || firstLine.startsWith("Error:");
+      if (isHeaderLine) {
+        scrubbedError.stack =
+          newlineIdx === -1
+            ? `${error.name}: ${message}`
+            : `${error.name}: ${message}${error.stack.slice(newlineIdx)}`;
+      } else {
+        scrubbedError.stack = error.stack;
+      }
     }
   }
 

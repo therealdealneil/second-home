@@ -452,17 +452,19 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       const decodedKey = safeDecodeComponent(rawKey);
       const decodedVal = safeDecodeComponent(rawVal);
       let safeVal: string;
+      const trimmedVal = decodedVal.trim();
+      const looksLikeJson =
+        (trimmedVal.startsWith("{") && trimmedVal.endsWith("}")) ||
+        (trimmedVal.startsWith("[") && trimmedVal.endsWith("]"));
       if (isSensitiveTelemetryKey(decodedKey)) {
         safeVal = "[REDACTED]";
+      } else if (looksLikeJson) {
+        safeVal =
+          depth >= 2 ? "[REDACTED]" : (scrubSerializedJsonIfApplicable(decodedVal) ?? "[REDACTED]");
+      } else if (isUrlLikeString(decodedVal)) {
+        safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
       } else {
-        const scrubbedJson = depth < 2 ? scrubSerializedJsonIfApplicable(decodedVal) : null;
-        if (scrubbedJson !== null) {
-          safeVal = scrubbedJson;
-        } else if (isUrlLikeString(decodedVal)) {
-          safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
-        } else {
-          safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
-        }
+        safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
       }
       return `${safeEncodeComponent(decodedKey)}=${safeEncodeComponent(safeVal)}`;
     })
@@ -484,6 +486,10 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
     return `${method} ${scrubUrlOrQueryString(target!, depth)}`;
   }
 
+  if (trimmed.startsWith("#")) {
+    return sanitizeFragment(trimmed.slice(1), depth);
+  }
+
   if (isUrlLikeString(trimmed)) {
     const hashIdx = trimmed.indexOf("#");
     const withoutHash = hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx);
@@ -493,8 +499,8 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
     const rawQuery = queryIdx === -1 ? "" : withoutHash.slice(queryIdx + 1);
 
     let safeBase = basePart;
-    if (/^https?:\/\//i.test(basePart)) {
-      const schemeEnd = basePart.indexOf("://") + 3;
+    if (/^https?:\/\//i.test(basePart) || basePart.startsWith("//")) {
+      const schemeEnd = basePart.startsWith("//") ? 2 : basePart.indexOf("://") + 3;
       const scheme = basePart.slice(0, schemeEnd);
       const pathStart = basePart.indexOf("/", schemeEnd);
       const rawAuthority =
