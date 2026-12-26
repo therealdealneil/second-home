@@ -459,7 +459,7 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       const decodedVal = safeDecodeComponent(rawVal, true);
       let safeVal: string;
       const trimmedVal = decodedVal.trim();
-      const looksLikeJson = trimmedVal.startsWith("{") || trimmedVal.startsWith("[");
+      const looksLikeJson = isJsonShapedString(trimmedVal);
       if (isSensitiveTelemetryKey(decodedKey)) {
         safeVal = "[REDACTED]";
       } else if (looksLikeJson) {
@@ -547,9 +547,29 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
   return scrubTelemetryTextWithUrls(input, depth);
 }
 
+function asStringValue(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value instanceof String) {
+    return value.valueOf();
+  }
+  return undefined;
+}
+
+function isJsonShapedString(trimmed: string): boolean {
+  if (trimmed.startsWith("{")) {
+    return /^\{(?:\s*["}]|\s*$)/.test(trimmed);
+  }
+  if (trimmed.startsWith("[")) {
+    return /^\[(?:\s*(?:[[{"\d-]|true\b|false\b|null\b)|\s*\])/.test(trimmed);
+  }
+  return false;
+}
+
 function scrubSerializedJsonIfApplicable(value: string): string | null {
   const trimmed = value.trim();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+  if (isJsonShapedString(trimmed)) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
       return JSON.stringify(sanitizeTelemetryContext(parsed));
@@ -593,21 +613,22 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
   if (key && isSensitiveTelemetryKey(key)) {
     return "[REDACTED]";
   }
-  if (typeof value === "string") {
-    const scrubbedJson = scrubSerializedJsonIfApplicable(value);
+  const stringValue = asStringValue(value);
+  if (stringValue !== undefined) {
+    const scrubbedJson = scrubSerializedJsonIfApplicable(stringValue);
     if (scrubbedJson !== null) {
       return scrubbedJson;
     }
     if (
       (key && URL_BEARING_KEY_PATTERN.test(key)) ||
-      /^https?:\/\//i.test(value) ||
-      ((value.startsWith("/") || /^[^\s?&=]+\?/.test(value)) &&
-        (value.includes("?") || value.includes("#"))) ||
-      isFormEncodedBody(value)
+      /^https?:\/\//i.test(stringValue) ||
+      ((stringValue.startsWith("/") || /^[^\s?&=]+\?/.test(stringValue)) &&
+        (stringValue.includes("?") || stringValue.includes("#"))) ||
+      isFormEncodedBody(stringValue)
     ) {
-      return scrubUrlOrQueryString(value);
+      return scrubUrlOrQueryString(stringValue);
     }
-    return scrubTelemetryTextWithUrls(value);
+    return scrubTelemetryTextWithUrls(stringValue);
   }
   if (value === null || typeof value !== "object") {
     return value;
@@ -657,10 +678,15 @@ type SentryStackFrameLike = {
  */
 export function scrubSentryEvent<
   T extends {
-    message?: string;
+    message?: string | String;
+    logentry?: {
+      message?: string;
+      formatted?: string;
+      params?: unknown[];
+    };
     exception?: {
       values?: Array<{
-        value?: string;
+        value?: string | String;
         stacktrace?: { frames?: SentryStackFrameLike[] };
       }>;
     };
@@ -679,43 +705,63 @@ export function scrubSentryEvent<
     };
   },
 >(event: T): T {
+  const rawEventMessage = asStringValue(event.message);
   return {
     ...event,
-    ...(typeof event.message === "string"
-      ? { message: scrubTelemetryTextWithUrls(event.message) }
+    ...(rawEventMessage !== undefined
+      ? { message: scrubTelemetryTextWithUrls(rawEventMessage) }
+      : {}),
+    ...(event.logentry
+      ? {
+          logentry: {
+            ...event.logentry,
+            ...(typeof event.logentry.message === "string"
+              ? { message: scrubTelemetryTextWithUrls(event.logentry.message) }
+              : {}),
+            ...(typeof event.logentry.formatted === "string"
+              ? { formatted: scrubTelemetryTextWithUrls(event.logentry.formatted) }
+              : {}),
+            ...(Array.isArray(event.logentry.params)
+              ? { params: sanitizeTelemetryContext(event.logentry.params) as unknown[] }
+              : {}),
+          },
+        }
       : {}),
     ...(event.exception?.values
       ? {
           exception: {
             ...event.exception,
-            values: event.exception.values.map((v) => ({
-              ...v,
-              ...(typeof v.value === "string"
-                ? { value: scrubTelemetryTextWithUrls(v.value) }
-                : {}),
-              ...(v.stacktrace?.frames
-                ? {
-                    stacktrace: {
-                      ...v.stacktrace,
-                      frames: v.stacktrace.frames.map((frame) => ({
-                        ...frame,
-                        ...(typeof frame.filename === "string"
-                          ? { filename: scrubTelemetryTextWithUrls(frame.filename) }
-                          : {}),
-                        ...(typeof frame.abs_path === "string"
-                          ? { abs_path: scrubTelemetryTextWithUrls(frame.abs_path) }
-                          : {}),
-                        ...(typeof frame.module === "string"
-                          ? { module: scrubTelemetryTextWithUrls(frame.module) }
-                          : {}),
-                        ...(typeof frame.function === "string"
-                          ? { function: scrubTelemetryTextWithUrls(frame.function) }
-                          : {}),
-                      })),
-                    },
-                  }
-                : {}),
-            })),
+            values: event.exception.values.map((v) => {
+              const rawExceptionValue = asStringValue(v.value);
+              return {
+                ...v,
+                ...(rawExceptionValue !== undefined
+                  ? { value: scrubTelemetryTextWithUrls(rawExceptionValue) }
+                  : {}),
+                ...(v.stacktrace?.frames
+                  ? {
+                      stacktrace: {
+                        ...v.stacktrace,
+                        frames: v.stacktrace.frames.map((frame) => ({
+                          ...frame,
+                          ...(typeof frame.filename === "string"
+                            ? { filename: scrubTelemetryTextWithUrls(frame.filename) }
+                            : {}),
+                          ...(typeof frame.abs_path === "string"
+                            ? { abs_path: scrubTelemetryTextWithUrls(frame.abs_path) }
+                            : {}),
+                          ...(typeof frame.module === "string"
+                            ? { module: scrubTelemetryTextWithUrls(frame.module) }
+                            : {}),
+                          ...(typeof frame.function === "string"
+                            ? { function: scrubTelemetryTextWithUrls(frame.function) }
+                            : {}),
+                        })),
+                      },
+                    }
+                  : {}),
+              };
+            }),
           },
         }
       : {}),
@@ -816,17 +862,41 @@ export function scrubSentrySpan<
  */
 export function scrubSentryLog<
   T extends {
-    message?: string;
+    message?: string | String;
     attributes?: Record<string, unknown>;
   },
 >(log: T): T {
+  const rawMessage = asStringValue(log.message);
+  const scrubbedMessage =
+    rawMessage !== undefined ? scrubTelemetryTextWithUrls(rawMessage) : undefined;
+  let scrubbedAttributes = log.attributes
+    ? (sanitizeTelemetryContext(log.attributes) as Record<string, unknown>)
+    : undefined;
+
+  if (
+    rawMessage !== undefined &&
+    scrubbedMessage !== undefined &&
+    scrubbedMessage !== rawMessage &&
+    scrubbedAttributes
+  ) {
+    scrubbedAttributes = Object.fromEntries(
+      Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
+        if (
+          attrKey.startsWith("sentry.message.parameter.") &&
+          typeof attrValue === "string" &&
+          rawMessage.includes(attrValue) &&
+          !scrubbedMessage.includes(attrValue)
+        ) {
+          return [attrKey, "[REDACTED]"];
+        }
+        return [attrKey, attrValue];
+      }),
+    );
+  }
+
   return {
     ...log,
-    ...(typeof log.message === "string"
-      ? { message: scrubTelemetryTextWithUrls(log.message) }
-      : {}),
-    ...(log.attributes
-      ? { attributes: sanitizeTelemetryContext(log.attributes) as Record<string, unknown> }
-      : {}),
+    ...(scrubbedMessage !== undefined ? { message: scrubbedMessage } : {}),
+    ...(scrubbedAttributes ? { attributes: scrubbedAttributes } : {}),
   };
 }

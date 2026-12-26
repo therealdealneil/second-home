@@ -716,5 +716,37 @@ describe("mobile safety & telemetry helpers", () => {
     expect(pass11DebugMetaEvent.debug_meta?.images?.[0]?.code_file).toBe(
       "https://example.com/app.js?token=%5BREDACTED%5D",
     );
+
+    // Regression: bracket-prefixed prose vs malformed JSON, boxed String log/exception, sentry.message.parameter.N, logentry
+    const bracketEvent = scrubSentryEvent({
+      message: "[map] Tile request failed",
+      logentry: {
+        message: "Call %s on %s",
+        formatted: "Call +12105550199 on mobile",
+        params: ["+12105550199", "mobile"],
+      },
+      exception: {
+        values: [{ value: new String("Auth Bearer secret.token failed") }],
+      },
+      extra: {
+        truncatedArray: '[{"token":"secret.token"}',
+      },
+    });
+    expect(bracketEvent.message).toBe("[map] Tile request failed");
+    expect(bracketEvent.logentry?.params).toEqual(["[PHONE_REDACTED]", "mobile"]);
+    expect(bracketEvent.exception?.values?.[0]?.value).toBe("Auth Bearer [REDACTED] failed");
+    expect(bracketEvent.extra?.truncatedArray).toBe("[REDACTED]");
+
+    const boxedLog = scrubSentryLog({
+      message: new String("Bearer secret.token for user alice"),
+      attributes: {
+        "sentry.message.template": "Bearer %s for user %s",
+        "sentry.message.parameter.0": "secret.token",
+        "sentry.message.parameter.1": "alice",
+      },
+    });
+    expect(boxedLog.message).toBe("Bearer [REDACTED] for user alice");
+    expect(boxedLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(boxedLog.attributes?.["sentry.message.parameter.1"]).toBe("alice");
   });
 });
