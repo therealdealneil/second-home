@@ -369,14 +369,14 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{]+)\?[^\s"'<>]+|(?<=^|[\s"'([{])\/[^\s"'<>]*#[^\s"'<>]+)/gi;
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{])\/[^\s"'<>]*#[^\s"'<>]+)/gi;
 
-function safeDecodeComponent(value: string): string {
-  const plusNormalized = value.replace(/\+/g, " ");
+function safeDecodeComponent(value: string, plusAsSpace = false): string {
+  const normalized = plusAsSpace ? value.replace(/\+/g, " ") : value;
   try {
-    return decodeURIComponent(plusNormalized);
+    return decodeURIComponent(normalized);
   } catch {
-    return plusNormalized.replace(/(?:%[0-9a-fA-F]{2})+|%[^0-9a-fA-F]{0,2}/g, (seq) => {
+    return normalized.replace(/(?:%[0-9a-fA-F]{2})+|%[^0-9a-fA-F]{0,2}/g, (seq) => {
       try {
         return decodeURIComponent(seq);
       } catch {
@@ -444,13 +444,13 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       const eqIdx = part.indexOf("=");
       if (eqIdx === -1) {
         return safeEncodeComponent(
-          scrubTelemetryTextWithUrls(safeDecodeComponent(part), depth + 1),
+          scrubTelemetryTextWithUrls(safeDecodeComponent(part, true), depth + 1),
         );
       }
       const rawKey = part.slice(0, eqIdx);
       const rawVal = part.slice(eqIdx + 1);
-      const decodedKey = safeDecodeComponent(rawKey);
-      const decodedVal = safeDecodeComponent(rawVal);
+      const decodedKey = safeDecodeComponent(rawKey, true);
+      const decodedVal = safeDecodeComponent(rawVal, true);
       let safeVal: string;
       const trimmedVal = decodedVal.trim();
       const looksLikeJson =
@@ -538,7 +538,7 @@ function scrubSerializedJsonIfApplicable(value: string): string | null {
       const parsed: unknown = JSON.parse(trimmed);
       return JSON.stringify(sanitizeTelemetryContext(parsed));
     } catch {
-      return null;
+      return "[REDACTED]";
     }
   }
   return null;
@@ -553,11 +553,13 @@ function isFormEncodedBody(value: string): boolean {
   if (eqIdx <= 0) {
     return false;
   }
-  const firstKey = trimmed.slice(0, eqIdx);
+  const firstKey = safeDecodeComponent(trimmed.slice(0, eqIdx), true);
   if (/\s/.test(firstKey)) {
     return false;
   }
-  return trimmed.includes("&") || isSensitiveTelemetryKey(safeDecodeComponent(firstKey));
+  return (
+    trimmed.includes("&") || isSensitiveTelemetryKey(firstKey) || /^[a-zA-Z0-9_.-]+$/.test(firstKey)
+  );
 }
 
 /**

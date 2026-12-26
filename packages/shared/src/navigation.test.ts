@@ -24,6 +24,7 @@ import {
   scrubSentryLog,
   scrubSentrySpan,
   scrubSensitiveText,
+  scrubUrlOrQueryString,
 } from "./navigation";
 
 describe("deep-link parsers", () => {
@@ -600,5 +601,24 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(deepJsonFragmentEvent.message).not.toContain("secret.token");
     expect(deepJsonFragmentEvent.message).toContain("payload=%5BREDACTED%5D");
+
+    // Regression: preserve '+' in path/anchor, multi-segment relative URLs, protocol-relative in prose, malformed JSON, single-field form body
+    expect(scrubUrlOrQueryString("https://example.com/a+b#section+one")).toBe(
+      "https://example.com/a+b#section+one",
+    );
+    const pass8Event = scrubSentryEvent({
+      message: "Failed calling api/map?token=secret.token and //alice:supersecret@example.com/map",
+      request: {
+        data: "payload=%7B%22token%22%3A%22secret.token%22%7D",
+      },
+      extra: {
+        malformedJson: '{"token":"secret.token",}',
+      },
+    });
+    expect(pass8Event.message).toBe(
+      "Failed calling api/map?token=%5BREDACTED%5D and //example.com/map",
+    );
+    expect(pass8Event.request?.data).toBe("payload=%7B%22token%22%3A%22%5BREDACTED%5D%22%7D");
+    expect(pass8Event.extra?.malformedJson).toBe("[REDACTED]");
   });
 });
