@@ -369,7 +369,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{])\/[^\s"'<>]*#[^\s"'<>]+)/gi;
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{])\?[^\s"'<>]+|(?<=^|[\s"'([{])\/[^\s"'<>]*#[^\s"'<>]+|(?<=^|[\s"'([{])#[^\s"'<>]*=[^\s"'<>]*)/gi;
 
 function safeDecodeComponent(value: string, plusAsSpace = false): string {
   const normalized = plusAsSpace ? value.replace(/\+/g, " ") : value;
@@ -409,6 +409,10 @@ function sanitizeFragment(rawHash: string, depth = 0): string {
  * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
  */
 export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
+  const scrubbedJson = depth < 2 ? scrubSerializedJsonIfApplicable(input) : null;
+  if (scrubbedJson !== null) {
+    return scrubbedJson;
+  }
   const withScrubbedUrls = input.replace(EMBEDDED_URL_PATTERN, (match) =>
     depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
   );
@@ -471,6 +475,20 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
     .join("&");
 }
 
+function sanitizePathSegments(rawPath: string): string {
+  return rawPath
+    .split("/")
+    .map((segment) => {
+      if (!segment) {
+        return segment;
+      }
+      const decoded = safeDecodeComponent(segment);
+      const scrubbed = scrubSensitiveText(decoded);
+      return scrubbed === decoded ? segment : safeEncodeComponent(scrubbed);
+    })
+    .join("/");
+}
+
 /**
  * Scrubs sensitive query parameters and encoded coordinates/phones/tokens from URLs or query strings.
  */
@@ -507,11 +525,10 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
         pathStart === -1 ? basePart.slice(schemeEnd) : basePart.slice(schemeEnd, pathStart);
       const atIdx = rawAuthority.lastIndexOf("@");
       const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
-      const safePath =
-        pathStart === -1 ? "" : scrubSensitiveText(safeDecodeComponent(basePart.slice(pathStart)));
+      const safePath = pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart));
       safeBase = `${scheme}${safeAuthority}${safePath}`;
     } else {
-      safeBase = scrubSensitiveText(safeDecodeComponent(basePart));
+      safeBase = sanitizePathSegments(basePart);
     }
 
     const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth)}` : "";
@@ -530,10 +547,7 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
 
 function scrubSerializedJsonIfApplicable(value: string): string | null {
   const trimmed = value.trim();
-  if (
-    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-    (trimmed.startsWith("[") && trimmed.endsWith("]"))
-  ) {
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
       return JSON.stringify(sanitizeTelemetryContext(parsed));
@@ -627,13 +641,27 @@ export function scrubSentryBreadcrumb<
   };
 }
 
+type SentryStackFrameLike = {
+  filename?: string;
+  abs_path?: string;
+  module?: string;
+  function?: string;
+  lineno?: number;
+  colno?: number;
+};
+
 /**
  * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like event before send.
  */
 export function scrubSentryEvent<
   T extends {
     message?: string;
-    exception?: { values?: Array<{ value?: string }> };
+    exception?: {
+      values?: Array<{
+        value?: string;
+        stacktrace?: { frames?: SentryStackFrameLike[] };
+      }>;
+    };
     breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
     extra?: Record<string, unknown>;
     contexts?: Record<string, unknown>;
@@ -659,6 +687,28 @@ export function scrubSentryEvent<
               ...v,
               ...(typeof v.value === "string"
                 ? { value: scrubTelemetryTextWithUrls(v.value) }
+                : {}),
+              ...(v.stacktrace?.frames
+                ? {
+                    stacktrace: {
+                      ...v.stacktrace,
+                      frames: v.stacktrace.frames.map((frame) => ({
+                        ...frame,
+                        ...(typeof frame.filename === "string"
+                          ? { filename: scrubTelemetryTextWithUrls(frame.filename) }
+                          : {}),
+                        ...(typeof frame.abs_path === "string"
+                          ? { abs_path: scrubTelemetryTextWithUrls(frame.abs_path) }
+                          : {}),
+                        ...(typeof frame.module === "string"
+                          ? { module: scrubTelemetryTextWithUrls(frame.module) }
+                          : {}),
+                        ...(typeof frame.function === "string"
+                          ? { function: scrubTelemetryTextWithUrls(frame.function) }
+                          : {}),
+                      })),
+                    },
+                  }
                 : {}),
             })),
           },

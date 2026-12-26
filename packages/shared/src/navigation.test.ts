@@ -620,5 +620,44 @@ describe("mobile safety & telemetry helpers", () => {
     );
     expect(pass8Event.request?.data).toBe("payload=%7B%22token%22%3A%22%5BREDACTED%5D%22%7D");
     expect(pass8Event.extra?.malformedJson).toBe("[REDACTED]");
+
+    // Regression: query-only/fragment-only in prose, encoded path delimiters, JSON exception value, truncated JSON, stacktrace frames
+    expect(scrubUrlOrQueryString("https://example.com/files/a%2Fb?page=1")).toBe(
+      "https://example.com/files/a%2Fb?page=1",
+    );
+    const pass9Event = scrubSentryEvent({
+      message: "Failed ?token=secret.token and #token=secret.token but kept #details",
+      exception: {
+        values: [
+          {
+            value: JSON.stringify({ token: "secret.token", lat: 29.5 }),
+            stacktrace: {
+              frames: [
+                {
+                  filename: "https://example.com/map?token=secret.token",
+                  lineno: 1,
+                  colno: 1234567,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      request: {
+        data: '{"token":"secret.token"',
+      },
+    });
+    expect(pass9Event.message).toBe(
+      "Failed ?token=%5BREDACTED%5D and #token=%5BREDACTED%5D but kept #details",
+    );
+    expect(pass9Event.exception?.values?.[0]?.value).toBe(
+      JSON.stringify({ token: "[REDACTED]", lat: "[REDACTED]" }),
+    );
+    expect(pass9Event.exception?.values?.[0]?.stacktrace?.frames?.[0]).toEqual({
+      filename: "https://example.com/map?token=%5BREDACTED%5D",
+      lineno: 1,
+      colno: 1234567,
+    });
+    expect(pass9Event.request?.data).toBe("[REDACTED]");
   });
 });
