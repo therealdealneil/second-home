@@ -64,6 +64,7 @@ function FiltersSheetBody() {
   }
 
   const hasCustomFilters =
+    state.filters.connectionView !== DEFAULT_DISCOVERY_FILTERS.connectionView ||
     state.filters.originMode !== DEFAULT_DISCOVERY_FILTERS.originMode ||
     state.filters.radiusMiles !== DEFAULT_DISCOVERY_FILTERS.radiusMiles ||
     state.filters.ageBrackets.length > 0 ||
