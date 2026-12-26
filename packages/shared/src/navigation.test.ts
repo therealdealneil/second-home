@@ -787,5 +787,16 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(logentryTokenEvent.logentry?.formatted).toBe("Bearer [REDACTED] for alice");
     expect(logentryTokenEvent.logentry?.params).toEqual(["[REDACTED]", "alice"]);
+
+    // Regression: logentry without formatted, numeric bracket prefix in diagnostic message
+    const logentryNoFormatted = scrubSentryEvent({
+      message: "[500] Request failed",
+      logentry: {
+        message: "Bearer %s for %s",
+        params: ["secret.token", "alice"],
+      },
+    });
+    expect(logentryNoFormatted.message).toBe("[500] Request failed");
+    expect(logentryNoFormatted.logentry?.params).toEqual(["[REDACTED]", "alice"]);
   });
 });

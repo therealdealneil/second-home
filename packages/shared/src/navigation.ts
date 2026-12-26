@@ -562,6 +562,9 @@ function isJsonShapedString(trimmed: string): boolean {
     return /^\{(?:\s*["}]|\s*$)/.test(trimmed);
   }
   if (trimmed.startsWith("[")) {
+    if (/^\[\d+\]\s+\S/.test(trimmed)) {
+      return false;
+    }
     return /^\[(?:\s*(?:[[{"\d-]|true\b|false\b|null\b)|\s*\])/.test(trimmed);
   }
   return false;
@@ -708,6 +711,19 @@ type SentryStackFrameLike = {
   colno?: number;
 };
 
+function formatLogEntryTemplate(template: string, params: unknown[]): string {
+  let idx = 0;
+  return template
+    .replace(/%s/g, () => {
+      const val = idx < params.length ? params[idx++] : undefined;
+      return val !== undefined ? String(val) : "%s";
+    })
+    .replace(/\{(\d+)\}/g, (match, indexStr) => {
+      const index = Number(indexStr);
+      return index < params.length ? String(params[index]) : match;
+    });
+}
+
 /**
  * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like event before send.
  */
@@ -748,7 +764,11 @@ export function scrubSentryEvent<
       : {}),
     ...(event.logentry
       ? (() => {
-          const rawLogEntryMsg = event.logentry.formatted ?? event.logentry.message;
+          const rawLogEntryMsg =
+            event.logentry.formatted ??
+            (typeof event.logentry.message === "string" && Array.isArray(event.logentry.params)
+              ? formatLogEntryTemplate(event.logentry.message, event.logentry.params)
+              : event.logentry.message);
           const scrubbedLogEntryMsg =
             typeof rawLogEntryMsg === "string"
               ? scrubTelemetryTextWithUrls(rawLogEntryMsg)
