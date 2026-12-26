@@ -525,5 +525,40 @@ describe("mobile safety & telemetry helpers", () => {
     );
     expect(typeof edgeCaseEvent.extra?.deepUrl).toBe("string");
     expect(edgeCaseEvent.extra?.deepUrl).not.toContain("29.521");
+
+    // Regression: quoted relative URLs, HTTP/1.1 span fallback, object & tuple query_string
+    const quotedAndTupleEvent = scrubSentryEvent({
+      message: 'Failed calling "/map?token=secret.token"',
+      request: {
+        query_string: { token: "secret.token", page: "1" },
+      },
+    });
+    expect(quotedAndTupleEvent.message).toBe('Failed calling "/map?token=%5BREDACTED%5D"');
+    expect(quotedAndTupleEvent.request?.query_string).toEqual({
+      token: "[REDACTED]",
+      page: "1",
+    });
+
+    const tupleQueryEvent = scrubSentryEvent({
+      request: {
+        query_string: [
+          ["token", "secret.token"],
+          ["lat", "29.521"],
+          ["page", "2"],
+        ],
+      },
+    });
+    expect(tupleQueryEvent.request?.query_string).toEqual([
+      ["token", "[REDACTED]"],
+      ["lat", "[REDACTED]"],
+      ["page", "2"],
+    ]);
+
+    const httpVersionSpan = scrubSentrySpan({
+      name: "GET /map?token=secret.token HTTP/1.1",
+      description: "GET /map?lat=29%2E5215 HTTP/1.1",
+    });
+    expect(httpVersionSpan.name).toBe("GET /map?token=%5BREDACTED%5D HTTP/1.1");
+    expect(httpVersionSpan.description).toBe("GET /map?lat=%5BREDACTED%5D HTTP/1.1");
   });
 });

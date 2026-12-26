@@ -369,7 +369,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|\s)(?:\/[^\s"'<>]*|[^\s?&=/"'<>]+)\?[^\s"'<>]+|(?<=^|\s)\/[^\s"'<>]*#[^\s"'<>]+)/gi;
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{]+)\?[^\s"'<>]+|(?<=^|[\s"'([{])\/[^\s"'<>]*#[^\s"'<>]+)/gi;
 
 function safeDecodeComponent(value: string): string {
   const plusNormalized = value.replace(/\+/g, " ");
@@ -511,7 +511,7 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
     return trimmed.startsWith("?") ? `?${serialized}` : serialized;
   }
 
-  return scrubSensitiveText(input);
+  return scrubTelemetryTextWithUrls(input, depth);
 }
 
 function scrubSerializedJsonIfApplicable(value: string): string | null {
@@ -663,8 +663,24 @@ export function scrubSentryEvent<
             ...(typeof event.request.url === "string"
               ? { url: scrubUrlOrQueryString(event.request.url) }
               : {}),
-            ...(typeof event.request.query_string === "string"
-              ? { query_string: scrubUrlOrQueryString(event.request.query_string) }
+            ...(event.request.query_string !== undefined && event.request.query_string !== null
+              ? {
+                  query_string:
+                    typeof event.request.query_string === "string"
+                      ? scrubUrlOrQueryString(event.request.query_string)
+                      : Array.isArray(event.request.query_string)
+                        ? event.request.query_string.map((entry) =>
+                            Array.isArray(entry) && entry.length >= 2
+                              ? [
+                                  entry[0],
+                                  isSensitiveTelemetryKey(String(entry[0]))
+                                    ? "[REDACTED]"
+                                    : sanitizeTelemetryContext(entry[1]),
+                                ]
+                              : sanitizeTelemetryContext(entry),
+                          )
+                        : sanitizeTelemetryContext(event.request.query_string),
+                }
               : {}),
             ...(event.request.headers
               ? {

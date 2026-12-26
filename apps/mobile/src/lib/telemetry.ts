@@ -75,7 +75,15 @@ export function captureException(error: unknown, context?: Record<string, unknow
     return;
   }
 
-  Sentry.captureException(error instanceof Error ? error : new Error(message), {
+  const scrubbedError = new Error(message);
+  if (error instanceof Error) {
+    scrubbedError.name = error.name;
+    if (stack) {
+      scrubbedError.stack = stack;
+    }
+  }
+
+  Sentry.captureException(scrubbedError, {
     extra: safeContext,
   });
 
