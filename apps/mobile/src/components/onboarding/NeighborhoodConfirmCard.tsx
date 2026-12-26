@@ -26,7 +26,6 @@ type NeighborhoodConfirmCardProps = {
 export function NeighborhoodConfirmCard({
   status,
   candidate,
-  offsetMiles,
   errorMessage,
   onCaptureGps,
   onConfirm,
@@ -55,8 +54,7 @@ export function NeighborhoodConfirmCard({
           <View style={styles.privacyBanner}>
             <Ionicons name="shield-checkmark" size={16} color="#0F766E" />
             <Text style={styles.privacyBannerText}>
-              ~1 mi privacy ring{offsetMiles ? ` (${offsetMiles.toFixed(2)} mi static offset)` : ""}
-              {" · "}Exact address hidden
+              ~1 mi privacy zone · Exact address stays private
             </Text>
           </View>
           <Text style={styles.body}>

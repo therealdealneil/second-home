@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HometownShareCard, type HometownShareCardRef } from "@/components/share/HometownShareCard";
 import { shareHometownCardImage, shareHometownCardText } from "@/lib/hometownCardShare";
@@ -154,19 +155,7 @@ function HometownCardSheetBody() {
       contentContainerStyle={styles.scrollContent}
       bottomPadding={16}
     >
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Share Hometown Card</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          hitSlop={8}
-          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
-          disabled={isBusy}
-          onPress={closeSheet}
-        >
-          <Ionicons name="close" size={20} color="#475569" />
-        </Pressable>
-      </View>
+      <SheetHeader title="Share Hometown Card" closeDisabled={isBusy} onClose={closeSheet} />
       <Text style={styles.subtitle}>
         Aggregate household counts only—exact address and phone stay private.
       </Text>
@@ -325,28 +314,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 18,
+    paddingTop: 16,
     gap: 10,
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  closeIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    flex: 1,
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#0F172A",
   },
   subtitle: {
     fontSize: 12,

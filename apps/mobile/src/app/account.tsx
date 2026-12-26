@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { fetchBlockedHouseholds } from "@/lib/api";
 import { clearStoredAppleAttestKey } from "@/lib/attestation";
@@ -30,6 +31,7 @@ import { openLegalUrl } from "@/lib/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS, RADII, SPACING } from "@/theme/tokens";
 
 function confirmDialog(
   title: string,
@@ -81,6 +83,7 @@ function AccountSheetBody() {
     accountStatus,
     myHousehold,
     myProfile,
+    toggleGhostMode,
     setWhatsappAlertsOptIn,
     updateMyHometown,
     updateHouseholdLocation,
@@ -89,7 +92,7 @@ function AccountSheetBody() {
     deleteAccount,
   } = useAppFlow();
   const [busyAction, setBusyAction] = useState<
-    "sign_out" | "delete" | "alerts" | "unblock" | "hometown" | "location" | null
+    "sign_out" | "delete" | "alerts" | "ghost" | "unblock" | "hometown" | "location" | null
   >(null);
   const [isEditingHometown, setIsEditingHometown] = useState(false);
   const [hometownQuery, setHometownQuery] = useState("");
@@ -270,19 +273,21 @@ function AccountSheetBody() {
     process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL?.trim() || "https://getsecondhome.com/privacy";
   const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
 
+  const isBlocked = accountStatus === "suspended" || accountStatus === "quarantined";
+  const isPaused = state.isGhostMode || accountStatus === "paused";
   const statusLabel = !isPhoneVerified
-    ? "Phone Verification Pending"
+    ? "Phone Pending"
     : accountStatus === "suspended"
-      ? "Account Blocked (Suspended)"
+      ? "Suspended"
       : accountStatus === "quarantined"
-        ? "Account Blocked (Under Review)"
-        : state.isGhostMode || accountStatus === "paused"
-          ? "Ghost Mode (Pin Paused)"
+        ? "Under Review"
+        : isPaused
+          ? "Ghost Mode"
           : accountStatus === "pending_household"
-            ? "Pending Household Setup"
+            ? "Setup Pending"
             : accountStatus === "active"
               ? "Active"
-              : "Status Unresolved";
+              : "Unresolved";
 
   async function runSignOut() {
     setErrorMessage(null);
@@ -331,104 +336,142 @@ function AccountSheetBody() {
     }
   }
 
+  const statusTone = isBlocked
+    ? "danger"
+    : !isPhoneVerified || isPaused || accountStatus !== "active"
+      ? "amber"
+      : "teal";
+
+  const householdTitle = myProfile?.firstName ?? myHousehold?.displayLabel ?? "Your Household";
+  const householdInitial = householdTitle.trim().slice(0, 1).toUpperCase() || "H";
+
   return (
     <SheetScrollView
       style={styles.container}
       contentContainerStyle={styles.scrollContent}
-      bottomPadding={16}
+      bottomPadding={20}
     >
-      <View style={styles.headerRow}>
-        <Text style={styles.title}>Your Account</Text>
+      <SheetHeader title="Your Account" closeDisabled={isBusy} onClose={closeSheet} />
+
+      {/* Profile summary */}
+      <View style={styles.summaryCard}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          hitSlop={8}
-          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
-          disabled={isBusy}
-          onPress={closeSheet}
+          accessibilityRole={canEditProfile ? "button" : undefined}
+          accessibilityLabel={canEditProfile ? "Edit profile and photo" : undefined}
+          disabled={!canEditProfile || isBusy}
+          style={({ pressed }) => [
+            styles.summaryTopRow,
+            pressed && canEditProfile && !isBusy && styles.profileHeaderCardPressed,
+            isBusy && styles.buttonDisabled,
+          ]}
+          onPress={() => {
+            if (!canEditProfile) return;
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            router.push("/edit-profile");
+          }}
         >
-          <Ionicons name="close" size={20} color="#475569" />
-        </Pressable>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Status</Text>
-          <View style={styles.statusPill}>
-            <Text style={styles.statusPillText}>{statusLabel}</Text>
-          </View>
-        </View>
-
-        {myProfile ? (
-          <Pressable
-            accessibilityRole={canEditProfile ? "button" : undefined}
-            accessibilityLabel={canEditProfile ? "Edit profile and photo" : undefined}
-            disabled={!canEditProfile || isBusy}
-            style={({ pressed }) => [
-              styles.profileHeaderCard,
-              pressed && canEditProfile && !isBusy && styles.profileHeaderCardPressed,
-              isBusy && styles.buttonDisabled,
-            ]}
-            onPress={() => {
-              if (!canEditProfile) return;
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/edit-profile");
-            }}
-          >
-            <View style={styles.avatarWrap}>
+          <View style={styles.avatarWrap}>
+            {myProfile ? (
               <MemberAvatar
                 firstName={myProfile.firstName}
                 avatarUrl={myProfile.avatarUrl}
-                size={48}
-                backgroundColor="#0F766E"
-                textStyle={styles.profileAvatarInitial}
+                size={46}
+                backgroundColor={COLORS.primary}
+                textStyle={styles.avatarInitial}
               />
-              {canEditProfile ? (
-                <View style={styles.avatarEditBadge}>
-                  <Ionicons name="camera" size={10} color="#FFFFFF" />
-                </View>
-              ) : null}
-            </View>
-            <View style={styles.profileHeaderText}>
-              <Text style={styles.profileHeaderName}>{myProfile.firstName}</Text>
-              <Text style={styles.profileHeaderBio} numberOfLines={2}>
-                {myProfile.bio?.trim() || "Add a photo & short bio so neighbors recognize you"}
-              </Text>
-            </View>
+            ) : (
+              <View style={styles.avatarCircle}>
+                <Text style={styles.avatarInitial}>{householdInitial}</Text>
+              </View>
+            )}
             {canEditProfile ? (
-              <View style={styles.profileEditAffordance}>
-                <Text style={styles.profileEditAffordanceText}>Edit</Text>
-                <Ionicons name="chevron-forward" size={16} color="#0F766E" />
+              <View style={styles.avatarEditBadge}>
+                <Ionicons name="camera" size={10} color={COLORS.white} />
               </View>
             ) : null}
-          </Pressable>
-        ) : null}
+          </View>
 
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>WhatsApp Phone</Text>
-          <View style={styles.verifiedRow}>
+          <View style={styles.summaryTitleCol}>
+            <View style={styles.summaryNameRow}>
+              <Text style={styles.householdTitle} numberOfLines={1}>
+                {householdTitle}
+              </Text>
+              <View
+                style={[
+                  styles.statusPill,
+                  statusTone === "amber" && styles.statusPillAmber,
+                  statusTone === "danger" && styles.statusPillDanger,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statusPillText,
+                    statusTone === "amber" && styles.statusPillTextAmber,
+                    statusTone === "danger" && styles.statusPillTextDanger,
+                  ]}
+                >
+                  {statusLabel}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.locationSummary} numberOfLines={2}>
+              {myProfile?.bio?.trim() ||
+                (canEditProfile
+                  ? "Add a photo & short bio so neighbors recognize you"
+                  : "Complete setup to appear on the map")}
+            </Text>
+          </View>
+          {canEditProfile ? (
+            <Ionicons name="chevron-forward" size={18} color={COLORS.primary} />
+          ) : null}
+        </Pressable>
+
+        <View style={styles.badgesRow}>
+          <View style={[styles.badgePill, !isPhoneVerified && styles.badgePillAmber]}>
             <Ionicons
               name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
-              size={15}
-              color={isPhoneVerified ? "#0F766E" : "#B45309"}
+              size={12}
+              color={isPhoneVerified ? COLORS.primary : COLORS.amber}
             />
-            <Text style={styles.rowValue}>
-              {isPhoneVerified ? "Verified (private)" : "Pending verification"}
+            <Text style={[styles.badgePillText, !isPhoneVerified && styles.badgePillTextAmber]}>
+              {isPhoneVerified ? "Phone Verified" : "Phone Pending"}
             </Text>
           </View>
+
+          {myHousehold?.isVerifiedLocal ? (
+            <View style={styles.badgePill}>
+              <Ionicons name="shield-checkmark" size={12} color={COLORS.primary} />
+              <Text style={styles.badgePillText}>Verified Local</Text>
+            </View>
+          ) : null}
+
+          {myHousehold?.isHometownVisitVerified ? (
+            <View style={[styles.badgePill, styles.badgePillSky]}>
+              <Ionicons name="airplane" size={12} color={COLORS.sky} />
+              <Text style={[styles.badgePillText, styles.badgePillTextSky]}>Hometown Visit</Text>
+            </View>
+          ) : null}
         </View>
 
-        <View style={styles.row}>
-          <View style={styles.locationLabelCol}>
-            <Text style={styles.rowLabel}>San Antonio Area</Text>
-            {myHousehold && !myHousehold.isHouseholdAdmin ? (
-              <Text style={styles.alertSub}>Managed by household admin</Text>
-            ) : null}
-          </View>
-          <View style={styles.locationValueCol}>
-            <Text style={styles.rowValue}>
-              {state.confirmedNeighborhood?.label ?? "Not confirmed"}
-            </Text>
+        {myHousehold && !myHousehold.isVerifiedLocal ? (
+          <Text style={styles.trustHint}>
+            Check in across 7 days in San Antonio to earn Verified Local.
+          </Text>
+        ) : null}
+      </View>
+
+      {/* Locations */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>LOCATIONS</Text>
+        <View style={styles.groupCard}>
+          <View style={styles.settingRow}>
+            <View style={styles.settingTextCol}>
+              <Text style={styles.settingTitle}>San Antonio Area</Text>
+              <Text style={styles.settingSub}>
+                {state.confirmedNeighborhood?.label ?? "Not confirmed"}
+                {myHousehold && !myHousehold.isHouseholdAdmin ? " · Managed by admin" : ""}
+              </Text>
+            </View>
             {myHousehold?.isHouseholdAdmin ? (
               <Pressable
                 accessibilityRole="button"
@@ -445,21 +488,23 @@ function AccountSheetBody() {
                 }
               >
                 {busyAction === "location" ? (
-                  <ActivityIndicator size="small" color="#0F766E" />
+                  <ActivityIndicator size="small" color={COLORS.primary} />
                 ) : (
-                  <Text style={styles.inlineActionText}>Update via GPS</Text>
+                  <Text style={styles.inlineActionText}>Update GPS</Text>
                 )}
               </Pressable>
             ) : null}
           </View>
-        </View>
 
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Gujarat Origin</Text>
-          <View style={styles.locationValueCol}>
-            <Text style={styles.rowValue}>
-              {state.selectedOrigin?.displayName ?? "Not selected"}
-            </Text>
+          <View style={styles.divider} />
+
+          <View style={styles.settingRow}>
+            <View style={styles.settingTextCol}>
+              <Text style={styles.settingTitle}>Gujarat Origin</Text>
+              <Text style={styles.settingSub}>
+                {state.selectedOrigin?.displayName ?? "Not selected"}
+              </Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -477,88 +522,95 @@ function AccountSheetBody() {
               <Text style={styles.inlineActionText}>{isEditingHometown ? "Cancel" : "Edit"}</Text>
             </Pressable>
           </View>
+
+          {isEditingHometown ? (
+            <View style={styles.hometownEditorBox}>
+              <BottomSheetTextInput
+                accessibilityLabel="Search Gujarat hometown"
+                style={styles.hometownInput}
+                value={hometownQuery}
+                onChangeText={setHometownQuery}
+                placeholder="Search city, taluka, or district..."
+                placeholderTextColor={COLORS.placeholder}
+                editable={!isBusy}
+                autoCorrect={false}
+              />
+              {busyAction === "hometown" ? (
+                <ActivityIndicator size="small" color={COLORS.primary} />
+              ) : (
+                <View style={styles.hometownResults}>
+                  {hometownSuggestions.map((loc) => (
+                    <Pressable
+                      key={loc.id}
+                      accessibilityRole="button"
+                      style={styles.hometownOptionRow}
+                      disabled={isBusy}
+                      onPress={() => void runSelectHometown(loc)}
+                    >
+                      <Text style={styles.hometownOptionName} numberOfLines={1}>
+                        {loc.displayName}
+                      </Text>
+                      <Text style={styles.hometownOptionMeta}>{loc.type}</Text>
+                    </Pressable>
+                  ))}
+                  {hometownSuggestions.length === 0 ? (
+                    <Text style={styles.emptyBlockedText}>No matching Gujarat locations.</Text>
+                  ) : null}
+                </View>
+              )}
+              <Text style={styles.settingSub}>
+                Changing your hometown resets Hometown Visit (7-day cooldown after 24 hours).
+              </Text>
+            </View>
+          ) : null}
         </View>
-
-        {isEditingHometown ? (
-          <View style={styles.hometownEditorBox}>
-            <BottomSheetTextInput
-              accessibilityLabel="Search Gujarat hometown"
-              style={styles.hometownInput}
-              value={hometownQuery}
-              onChangeText={setHometownQuery}
-              placeholder="Search city, taluka, or district..."
-              placeholderTextColor="#94A3B8"
-              editable={!isBusy}
-              autoCorrect={false}
-            />
-            {busyAction === "hometown" ? (
-              <ActivityIndicator size="small" color="#0F766E" />
-            ) : (
-              <View style={styles.hometownResults}>
-                {hometownSuggestions.map((loc) => (
-                  <Pressable
-                    key={loc.id}
-                    accessibilityRole="button"
-                    style={styles.hometownOptionRow}
-                    disabled={isBusy}
-                    onPress={() => void runSelectHometown(loc)}
-                  >
-                    <Text style={styles.hometownOptionName} numberOfLines={1}>
-                      {loc.displayName}
-                    </Text>
-                    <Text style={styles.hometownOptionMeta}>{loc.type}</Text>
-                  </Pressable>
-                ))}
-                {hometownSuggestions.length === 0 ? (
-                  <Text style={styles.emptyBlockedText}>No matching Gujarat locations.</Text>
-                ) : null}
-              </View>
-            )}
-            <Text style={styles.alertSub}>
-              Changing your hometown resets the Hometown Visit badge (7-day cooldown after the first
-              24 hours).
-            </Text>
-          </View>
-        ) : null}
-
         {locationNotice ? <Text style={styles.locationNotice}>{locationNotice}</Text> : null}
+      </View>
 
-        {myHousehold ? (
-          <>
-            <View style={styles.row}>
-              <Text style={styles.rowLabel}>Trust Badges</Text>
-              <View style={styles.trustBadgesWrap}>
-                {myHousehold.isVerifiedLocal ? (
-                  <View style={styles.verifiedBadgePill}>
-                    <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
-                    <Text style={styles.verifiedBadgePillText}>Verified Local</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.trustPendingText}>
-                    Unverified — check in over 7 days in San Antonio
-                  </Text>
-                )}
-                {myHousehold.isHometownVisitVerified ? (
-                  <View style={styles.hometownVisitBadgePill}>
-                    <Ionicons name="airplane" size={12} color="#0369A1" />
-                    <Text style={styles.hometownVisitBadgePillText}>Hometown Visit</Text>
-                  </View>
-                ) : null}
+      {/* Privacy & alerts */}
+      {myHousehold ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>PRIVACY &amp; ALERTS</Text>
+          <View style={styles.groupCard}>
+            <View style={styles.settingRow}>
+              <View style={styles.settingTextCol}>
+                <Text style={styles.settingTitle}>Ghost Mode</Text>
+                <Text style={styles.settingSub}>Hide your pin from the map</Text>
               </View>
+              <Switch
+                accessibilityLabel="Ghost Mode"
+                disabled={isBusy}
+                value={state.isGhostMode}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
+                onValueChange={(nextValue) => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setErrorMessage(null);
+                  setBusyAction("ghost");
+                  void toggleGhostMode(nextValue)
+                    .catch((err) => {
+                      setErrorMessage(
+                        err instanceof Error ? err.message : "Unable to update Ghost Mode.",
+                      );
+                    })
+                    .finally(() => setBusyAction(null));
+                }}
+              />
             </View>
 
-            <View style={styles.row}>
-              <View style={styles.alertCol}>
-                <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
-                <Text style={styles.alertSub}>
-                  Alert on WhatsApp when district neighbors join within 10 mi
+            <View style={styles.divider} />
+
+            <View style={styles.settingRow}>
+              <View style={styles.settingTextCol}>
+                <Text style={styles.settingTitle}>WhatsApp Match Alerts</Text>
+                <Text style={styles.settingSub}>
+                  Alert when district neighbors join within 10 mi
                 </Text>
               </View>
               <Switch
                 accessibilityLabel="WhatsApp Match Alerts"
                 disabled={isBusy}
                 value={myHousehold.whatsappAlertsOptIn}
-                trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
                 onValueChange={(nextValue) => {
                   setErrorMessage(null);
                   setBusyAction("alerts");
@@ -574,51 +626,74 @@ function AccountSheetBody() {
                 }}
               />
             </View>
-          </>
-        ) : null}
-      </View>
+          </View>
+        </View>
+      ) : null}
 
-      <View style={styles.quickActionsCol}>
-        {myHousehold?.inviteCode ? (
+      {/* Community actions */}
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>COMMUNITY</Text>
+        <View style={styles.groupCard}>
+          {myHousehold?.inviteCode ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.listRow}
+                onPress={() => {
+                  const code = myHousehold.inviteCode;
+                  if (!code) return;
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
+                    setInviteNotice(
+                      opened
+                        ? "WhatsApp invite opened."
+                        : `WhatsApp unavailable — share code: ${code}`,
+                    );
+                  });
+                }}
+              >
+                <View style={[styles.listIconWrap, styles.listIconWhatsapp]}>
+                  <Ionicons name="logo-whatsapp" size={18} color={COLORS.whatsappDark} />
+                </View>
+                <View style={styles.listTextCol}>
+                  <Text style={styles.settingTitle}>Invite Family</Text>
+                  <Text style={styles.settingSub}>
+                    Share code {myHousehold.inviteCode} via WhatsApp
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={COLORS.placeholder} />
+              </Pressable>
+              <View style={styles.divider} />
+            </>
+          ) : null}
+
           <Pressable
             accessibilityRole="button"
-            style={styles.inviteBtn}
+            style={styles.listRow}
             onPress={() => {
-              const code = myHousehold.inviteCode;
-              if (!code) return;
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
-                setInviteNotice(
-                  opened ? "WhatsApp invite opened." : `WhatsApp unavailable — share code: ${code}`,
-                );
-              });
+              router.push("/hometown-card");
             }}
           >
-            <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
-            <Text style={styles.inviteBtnText}>Invite Family · {myHousehold.inviteCode}</Text>
+            <View style={[styles.listIconWrap, styles.listIconTeal]}>
+              <Ionicons name="share-social-outline" size={18} color={COLORS.primary} />
+            </View>
+            <View style={styles.listTextCol}>
+              <Text style={styles.settingTitle}>Share Hometown Card</Text>
+              <Text style={styles.settingSub}>Post neighborhood stats to WhatsApp</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.placeholder} />
           </Pressable>
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          style={styles.shareCardBtn}
-          onPress={() => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            router.push("/hometown-card");
-          }}
-        >
-          <Ionicons name="share-social-outline" size={17} color="#0F766E" />
-          <Text style={styles.shareCardBtnText}>Share Hometown Card</Text>
-        </Pressable>
-
+        </View>
         {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
       </View>
 
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.sectionTitle}>Blocked Families</Text>
+      {/* Blocked families */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionLabel}>BLOCKED FAMILIES</Text>
           {isLoadingBlocked ? (
-            <ActivityIndicator size="small" color="#0F766E" />
+            <ActivityIndicator size="small" color={COLORS.primary} />
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -627,63 +702,70 @@ function AccountSheetBody() {
               disabled={isBusy}
               onPress={() => void loadBlockedHouseholds()}
             >
-              <Ionicons name="refresh" size={16} color="#475569" />
+              <Ionicons name="refresh" size={15} color={COLORS.muted} />
             </Pressable>
           )}
         </View>
-        {blockedError ? (
-          <Text style={styles.trustPendingText}>{blockedError}</Text>
-        ) : blockedHouseholds.length === 0 && !isLoadingBlocked ? (
-          <Text style={styles.emptyBlockedText}>You haven&apos;t blocked any families.</Text>
-        ) : (
-          <View style={styles.blockedList}>
-            {blockedHouseholds.map((item) => {
-              const isRowBusy = unblockingId === item.householdId;
-              return (
-                <View key={item.householdId} style={styles.blockedRow}>
-                  <View style={styles.blockedInfo}>
-                    <Text style={styles.blockedName} numberOfLines={1}>
-                      {item.displayLabel}
-                    </Text>
-                    <Text style={styles.blockedMeta} numberOfLines={1}>
-                      {item.neighborhoodName}
-                    </Text>
+        <View style={styles.groupCard}>
+          {blockedError ? (
+            <View style={styles.blockedEmptyPad}>
+              <Text style={styles.emptyBlockedText}>{blockedError}</Text>
+            </View>
+          ) : blockedHouseholds.length === 0 && !isLoadingBlocked ? (
+            <View style={styles.blockedEmptyPad}>
+              <Text style={styles.emptyBlockedText}>You haven&apos;t blocked any families.</Text>
+            </View>
+          ) : (
+            <View style={styles.blockedList}>
+              {blockedHouseholds.map((item) => {
+                const isRowBusy = unblockingId === item.householdId;
+                return (
+                  <View key={item.householdId} style={styles.blockedRow}>
+                    <View style={styles.blockedInfo}>
+                      <Text style={styles.blockedName} numberOfLines={1}>
+                        {item.displayLabel}
+                      </Text>
+                      <Text style={styles.blockedMeta} numberOfLines={1}>
+                        {item.neighborhoodName}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Unblock ${item.displayLabel}`}
+                      disabled={isBusy}
+                      style={[styles.unblockBtn, isBusy && styles.buttonDisabled]}
+                      onPress={() =>
+                        confirmDialog(
+                          `Unblock ${item.displayLabel}?`,
+                          "They will be able to appear on your map again as an unconnected household. Previous connections and WhatsApp links are not restored.",
+                          "Unblock",
+                          () => void runUnblockHousehold(item),
+                        )
+                      }
+                    >
+                      {isRowBusy ? (
+                        <ActivityIndicator size="small" color="#0F766E" />
+                      ) : (
+                        <Text style={styles.unblockBtnText}>Unblock</Text>
+                      )}
+                    </Pressable>
                   </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Unblock ${item.displayLabel}`}
-                    disabled={isBusy}
-                    style={[styles.unblockBtn, isBusy && styles.buttonDisabled]}
-                    onPress={() =>
-                      confirmDialog(
-                        `Unblock ${item.displayLabel}?`,
-                        "They will be able to appear on your map again as an unconnected household. Previous connections and WhatsApp links are not restored.",
-                        "Unblock",
-                        () => void runUnblockHousehold(item),
-                      )
-                    }
-                  >
-                    {isRowBusy ? (
-                      <ActivityIndicator size="small" color="#0F766E" />
-                    ) : (
-                      <Text style={styles.unblockBtnText}>Unblock</Text>
-                    )}
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-        )}
+                );
+              })}
+            </View>
+          )}
+        </View>
       </View>
 
       {errorMessage ? (
         <View style={styles.errorBanner}>
-          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Ionicons name="warning" size={16} color={COLORS.danger} />
           <Text style={styles.errorText}>{errorMessage}</Text>
         </View>
       ) : null}
 
-      <View style={styles.accountActionsRow}>
+      {/* Session & legal */}
+      <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
           style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
@@ -698,23 +780,17 @@ function AccountSheetBody() {
           }
         >
           {busyAction === "sign_out" ? (
-            <ActivityIndicator size="small" color="#0F172A" />
+            <ActivityIndicator size="small" color={COLORS.ink} />
           ) : (
-            <Ionicons name="log-out-outline" size={17} color="#0F172A" />
+            <Ionicons name="log-out-outline" size={17} color={COLORS.ink} />
           )}
-          <Text
-            style={styles.signOutButtonText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
-          >
-            Sign Out
-          </Text>
+          <Text style={styles.signOutButtonText}>Sign Out</Text>
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
-          style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
+          hitSlop={8}
+          style={[styles.deleteLinkBtn, isBusy && styles.buttonDisabled]}
           disabled={isBusy}
           onPress={() =>
             confirmDialog(
@@ -726,29 +802,24 @@ function AccountSheetBody() {
           }
         >
           {busyAction === "delete" ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Ionicons name="trash-outline" size={16} color="#FFFFFF" />
-          )}
-          <Text
-            style={styles.deleteButtonText}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
-          >
-            Delete Account
-          </Text>
+            <ActivityIndicator size="small" color={COLORS.danger} />
+          ) : null}
+          <Text style={styles.deleteLinkText}>Delete Account</Text>
         </Pressable>
-      </View>
 
-      <View style={styles.legalLinksRow}>
-        <Pressable onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}>
-          <Text style={styles.legalLink}>Privacy Policy</Text>
-        </Pressable>
-        <Text style={styles.legalDivider}>·</Text>
-        <Pressable onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}>
-          <Text style={styles.legalLink}>Terms of Service</Text>
-        </Pressable>
+        <View style={styles.legalLinksRow}>
+          <Pressable
+            onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}
+          >
+            <Text style={styles.legalLink}>Privacy Policy</Text>
+          </Pressable>
+          <Text style={styles.legalDivider}>·</Text>
+          <Pressable
+            onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}
+          >
+            <Text style={styles.legalLink}>Terms of Service</Text>
+          </Pressable>
+        </View>
       </View>
     </SheetScrollView>
   );
@@ -757,75 +828,75 @@ function AccountSheetBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.white,
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    gap: 12,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.lg,
+    gap: SPACING.lg,
   },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  closeIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    flex: 1,
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  card: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
+  summaryCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
     padding: 14,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
-  row: {
+  summaryTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.md,
+  },
+  avatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarInitial: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  summaryTitleCol: {
+    flex: 1,
+    gap: 3,
+  },
+  summaryNameRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
-  },
-  rowLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#475569",
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#0F172A",
+    gap: SPACING.sm,
   },
   emptyBlockedText: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.subtle,
+  },
+  blockedEmptyPad: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingRight: 2,
   },
   blockedList: {
-    gap: 8,
+    gap: 0,
   },
   blockedRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
   blockedInfo: {
     flex: 1,
@@ -834,88 +905,163 @@ const styles = StyleSheet.create({
   blockedName: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   blockedMeta: {
     fontSize: 11,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   unblockBtn: {
-    backgroundColor: "#F0FDFA",
-    borderRadius: 999,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
     minWidth: 68,
     alignItems: "center",
   },
   unblockBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
-  rowValue: {
-    fontSize: 13,
+  householdTitle: {
+    flex: 1,
+    fontSize: 16,
     fontWeight: "700",
-    color: "#0F172A",
-    flexShrink: 1,
-    textAlign: "right",
+    color: COLORS.ink,
   },
-  verifiedRow: {
+  locationSummary: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: COLORS.muted,
+  },
+  statusPill: {
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  statusPillAmber: {
+    backgroundColor: COLORS.amberTint,
+  },
+  statusPillDanger: {
+    backgroundColor: COLORS.dangerBg,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: COLORS.primaryTextDark,
+  },
+  statusPillTextAmber: {
+    color: COLORS.amberDark,
+  },
+  statusPillTextDanger: {
+    color: COLORS.danger,
+  },
+  badgesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  badgePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: COLORS.primaryBorder,
   },
-  alertCol: {
+  badgePillAmber: {
+    backgroundColor: COLORS.amberBg,
+    borderColor: COLORS.amberBorder,
+  },
+  badgePillSky: {
+    backgroundColor: COLORS.skyBg,
+    borderColor: COLORS.skyBg,
+  },
+  badgePillText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: COLORS.primary,
+  },
+  badgePillTextAmber: {
+    color: COLORS.amberDark,
+  },
+  badgePillTextSky: {
+    color: COLORS.sky,
+  },
+  trustHint: {
+    fontSize: 11,
+    color: COLORS.subtle,
+  },
+  section: {
+    gap: 6,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    color: COLORS.subtle,
+    paddingHorizontal: 2,
+  },
+  groupCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+  },
+  settingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  settingTextCol: {
     flex: 1,
     gap: 2,
   },
-  alertSub: {
-    fontSize: 11,
-    color: "#64748B",
-    lineHeight: 15,
-  },
-  locationLabelCol: {
-    gap: 2,
-  },
-  locationValueCol: {
-    alignItems: "flex-end",
-    gap: 4,
-    flexShrink: 1,
+  settingTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: COLORS.ink,
   },
   inlineActionBtn: {
     paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: "#F0FDFA",
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.primaryBg,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
     minWidth: 50,
     alignItems: "center",
   },
   inlineActionText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   hometownEditorBox: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 10,
+    paddingHorizontal: 14,
+    paddingBottom: 12,
     gap: 8,
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
   },
   hometownInput: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.white,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     fontSize: 13,
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   hometownResults: {
     gap: 4,
@@ -928,92 +1074,47 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 8,
     borderRadius: 8,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   hometownOptionName: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   hometownOptionMeta: {
     fontSize: 10,
     fontWeight: "600",
-    color: "#64748B",
+    color: COLORS.subtle,
     textTransform: "capitalize",
   },
   locationNotice: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.primary,
+    paddingHorizontal: 4,
   },
-  statusPill: {
-    backgroundColor: "#CCFBF1",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  statusPillText: {
+  settingSub: {
     fontSize: 12,
-    fontWeight: "700",
-    color: "#115E59",
+    lineHeight: 16,
+    color: COLORS.subtle,
   },
-  trustBadgesWrap: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    gap: 6,
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginHorizontal: 14,
   },
-  verifiedBadgePill: {
+  listRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "#CCFBF1",
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  verifiedBadgePillText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#0F766E",
-  },
-  hometownVisitBadgePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#E0F2FE",
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  hometownVisitBadgePillText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#0369A1",
-  },
-  trustPendingText: {
-    fontSize: 11,
-    color: "#64748B",
-    textAlign: "right",
-    flexShrink: 1,
-  },
-  quickActionsCol: {
-    gap: 8,
-  },
-  profileHeaderCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
+    gap: SPACING.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   profileHeaderCardPressed: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
   },
   avatarWrap: {
     position: "relative",
@@ -1025,132 +1126,79 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
   },
-  profileAvatarInitial: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#FFFFFF",
+  listIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  profileHeaderText: {
+  listIconWhatsapp: {
+    backgroundColor: COLORS.whatsappTint,
+  },
+  listIconTeal: {
+    backgroundColor: COLORS.primaryTint,
+  },
+  listTextCol: {
     flex: 1,
-    gap: 2,
-  },
-  profileHeaderName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  profileHeaderBio: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: "#475569",
-  },
-  profileEditAffordance: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    paddingLeft: 4,
-  },
-  profileEditAffordanceText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#0F766E",
-  },
-  inviteBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#DCFCE7",
-    borderRadius: 12,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: "#86EFAC",
-  },
-  inviteBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#15803D",
+    gap: 1,
   },
   inviteNotice: {
     fontSize: 11,
-    color: "#166534",
-    textAlign: "center",
-  },
-  shareCardBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#CCFBF1",
-    borderRadius: 12,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: "#5EEAD4",
-  },
-  shareCardBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.whatsappDark,
+    paddingHorizontal: 4,
   },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FEF2F2",
-    borderRadius: 12,
-    padding: 12,
+    gap: SPACING.sm,
+    backgroundColor: COLORS.dangerBg,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
   },
   errorText: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
-  accountActionsRow: {
-    flexDirection: "row",
-    gap: 10,
+  footer: {
+    gap: 12,
+    marginTop: 2,
   },
   signOutButton: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: "#F1F5F9",
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    backgroundColor: COLORS.surfaceAlt,
+    paddingVertical: 13,
+    borderRadius: RADII.md,
   },
   signOutButtonText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
-  deleteButton: {
-    flex: 1,
+  deleteLinkBtn: {
+    alignSelf: "center",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
     gap: 6,
-    backgroundColor: "#B91C1C",
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    paddingVertical: 4,
   },
-  deleteButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#FFFFFF",
+  deleteLinkText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: COLORS.danger,
   },
   buttonDisabled: {
     opacity: 0.6,
@@ -1159,17 +1207,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    gap: 8,
-    marginTop: 4,
+    gap: SPACING.sm,
+    marginTop: 2,
   },
   legalLink: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.primary,
     textDecorationLine: "underline",
   },
   legalDivider: {
     fontSize: 12,
-    color: "#94A3B8",
+    color: COLORS.placeholder,
   },
 });

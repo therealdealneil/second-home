@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppBottomSheet } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { fetchCurrentUserProfileAndHousehold } from "@/lib/api";
@@ -671,15 +672,15 @@ export default function EditProfileSheet() {
           contentContainerStyle={styles.scrollContent}
           bottomPadding={20}
         >
-          <Text style={styles.eyebrow}>PROFILE &amp; ROOTS</Text>
-          <Text style={styles.title}>Profile editing unavailable</Text>
+          <SheetHeader
+            eyebrow="PROFILE & ROOTS"
+            title="Profile editing unavailable"
+            onClose={() => dismissOrReturnHome(router)}
+          />
           <Text style={styles.helperText}>
             Your profile must be active and loaded before you can edit your details or upload a
             photo.
           </Text>
-          <Pressable style={styles.cancelBtn} onPress={() => dismissOrReturnHome(router)}>
-            <Text style={styles.cancelBtnText}>Close</Text>
-          </Pressable>
         </SheetScrollView>
       </AppBottomSheet>
     );

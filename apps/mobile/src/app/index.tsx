@@ -1,3 +1,5 @@
+import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import {
   DEFAULT_DISCOVERY_FILTERS,
   GUJARAT_ALL_ZOOM,
@@ -28,8 +30,10 @@ import { MapCanvas, type MapSyncCamera } from "@/components/MapCanvas";
 import { StatusBanner } from "@/components/StatusBanner";
 import {
   DiscoveryBottomTray,
+  DiscoveryHeaderActions,
   DiscoveryTopControls,
   HomeCorridorTile,
+  PinSpotFab,
 } from "@/components/discovery/DiscoveryHud";
 import { VouchPromptBanner } from "@/components/discovery/VouchPromptBanner";
 import { BlurredPreviewCard } from "@/components/onboarding/BlurredPreviewCard";
@@ -71,7 +75,6 @@ export default function MapHomeScreen() {
     circleMapHouseholds,
     acceptedHouseholdIds,
     householdConnectionBadges,
-    acceptedConnections,
     incomingPendingRequests,
     eligibleVouchCandidates,
     mapCameraTarget,
@@ -609,54 +612,83 @@ export default function MapHomeScreen() {
 
       <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
         <View pointerEvents="box-none" style={styles.topBar}>
-          <HomeCorridorTile
-            isDiscovery={state.phase === "discovery"}
-            isGujaratView={isGujaratView}
-            subtitle={
-              isGujaratView
-                ? state.filters.connectionView === "my_circle"
-                  ? "Your San Antonio circle in Gujarat"
-                  : state.filters.originMode === "exact_town" && state.selectedOrigin
-                    ? `Roots: ${state.selectedOrigin.displayName}`
-                    : "All Gujarat hometowns"
-                : state.confirmedNeighborhood
-                  ? `Near ${state.confirmedNeighborhood.label}`
-                  : "Gujarat → San Antonio"
-            }
-            onFlip={toggleMapRegion}
-          />
+          <View pointerEvents="box-none" style={styles.topHeaderRow}>
+            <View style={styles.corridorTileWrap}>
+              <HomeCorridorTile
+                isDiscovery={state.phase === "discovery"}
+                isGujaratView={isGujaratView}
+                subtitle={
+                  isGujaratView
+                    ? state.filters.connectionView === "my_circle"
+                      ? "Your San Antonio circle in Gujarat"
+                      : state.filters.originMode === "exact_town" && state.selectedOrigin
+                        ? `Roots: ${state.selectedOrigin.displayName}`
+                        : "All Gujarat hometowns"
+                    : state.confirmedNeighborhood
+                      ? `Near ${state.confirmedNeighborhood.label}`
+                      : "Gujarat → San Antonio"
+                }
+                onFlip={toggleMapRegion}
+              />
+            </View>
+
+            {state.phase === "discovery" ? (
+              <DiscoveryHeaderActions
+                incomingRequestsCount={incomingPendingRequests.length}
+                readyToVouchCount={eligibleVouchCandidates.length}
+                isGhostMode={state.isGhostMode}
+                onOpenConnections={() => router.push("/connections")}
+                onOpenAccount={() => router.push("/account")}
+              />
+            ) : null}
+          </View>
 
           {state.phase === "discovery" ? (
-            <DiscoveryTopControls
-              filters={state.filters}
-              selectedOrigin={state.selectedOrigin}
-              isGhostMode={state.isGhostMode}
-              acceptedConnectionsCount={acceptedConnections.length}
-              circleHouseholdsCount={circleMapHouseholds.length}
-              incomingRequestsCount={incomingPendingRequests.length}
-              readyToVouchCount={eligibleVouchCandidates.length}
-              showCommunityPins={showCommunityPins}
-              communityPinsCount={communityPins.length}
-              onToggleOriginMode={() =>
-                updateFilters({
-                  originMode:
-                    state.filters.originMode === "exact_town" ? "all_gujarat" : "exact_town",
-                })
-              }
-              onCycleConnectionView={() =>
-                updateFilters({
-                  connectionView: NEXT_CONNECTION_VIEW[state.filters.connectionView],
-                })
-              }
-              onOpenFilters={() => router.push("/filters")}
-              onToggleGhostMode={() => void toggleGhostMode()}
-              onToggleCommunityPins={toggleShowCommunityPins}
-              onAddCommunityPin={
-                isGujaratView ? undefined : () => router.push("/add-community-pin")
-              }
-              onOpenConnections={() => router.push("/connections")}
-              onOpenAccount={() => router.push("/account")}
-            />
+            <>
+              <DiscoveryTopControls
+                filters={state.filters}
+                selectedOrigin={state.selectedOrigin}
+                mapRegion={state.mapRegion}
+                circleHouseholdsCount={circleMapHouseholds.length}
+                showCommunityPins={showCommunityPins}
+                communityPinsCount={communityPins.length}
+                onToggleOriginMode={() =>
+                  updateFilters({
+                    originMode:
+                      state.filters.originMode === "exact_town" ? "all_gujarat" : "exact_town",
+                  })
+                }
+                onCycleConnectionView={() =>
+                  updateFilters({
+                    connectionView: NEXT_CONNECTION_VIEW[state.filters.connectionView],
+                  })
+                }
+                onOpenFilters={() => router.push("/filters")}
+                onToggleCommunityPins={toggleShowCommunityPins}
+              />
+
+              {state.isGhostMode ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ghost Mode on. Tap to resume visibility"
+                  style={styles.ghostBanner}
+                  onPress={() => {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    void toggleGhostMode(false).catch(() => undefined);
+                  }}
+                >
+                  <Ionicons name="eye-off" size={13} color="#92400E" />
+                  <Text style={styles.ghostBannerText}>Ghost Mode on · Tap to resume</Text>
+                </Pressable>
+              ) : null}
+
+              <StatusBanner
+                loading={isLoadingDiscovery}
+                loadingLabel="Finding nearby Gujarat neighbors..."
+                error={discoveryError}
+                onRetry={() => void refreshLiveDiscovery()}
+              />
+            </>
           ) : null}
 
           {state.selectedOrigin && state.phase === "confirm_neighborhood" ? (
@@ -761,12 +793,6 @@ export default function MapHomeScreen() {
 
           {state.phase === "discovery" ? (
             <>
-              <StatusBanner
-                loading={isLoadingDiscovery}
-                loadingLabel="Finding nearby Gujarat neighbors..."
-                error={discoveryError}
-                onRetry={() => void refreshLiveDiscovery()}
-              />
               {eligibleVouchCandidates[0] ? (
                 <VouchPromptBanner
                   candidate={eligibleVouchCandidates[0]}
@@ -797,6 +823,9 @@ export default function MapHomeScreen() {
                   onOpenHousehold={(householdId) => handlePressDiscoveryPin(householdId)}
                 />
               ) : null}
+              {!isGujaratView && showCommunityPins ? (
+                <PinSpotFab onPress={() => router.push("/add-community-pin")} />
+              ) : null}
               {activeCreatedInviteCode ? (
                 <HouseholdCreatedCard
                   inviteCode={activeCreatedInviteCode}
@@ -824,7 +853,6 @@ export default function MapHomeScreen() {
                   }
                   onShowAllNeighbors={() => updateFilters({ connectionView: "all" })}
                   onResetFilters={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
-                  onOpenShareCard={() => router.push("/hometown-card")}
                 />
               )}
             </>
@@ -858,6 +886,32 @@ const styles = StyleSheet.create({
   topBar: {
     gap: 8,
     alignItems: "flex-start",
+  },
+  topHeaderRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  corridorTileWrap: {
+    flex: 1,
+  },
+  ghostBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FEF3C7",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  ghostBannerText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#92400E",
   },
   chip: {
     backgroundColor: "#CCFBF1",
