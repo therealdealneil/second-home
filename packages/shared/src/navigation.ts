@@ -457,9 +457,7 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       const decodedVal = safeDecodeComponent(rawVal, true);
       let safeVal: string;
       const trimmedVal = decodedVal.trim();
-      const looksLikeJson =
-        (trimmedVal.startsWith("{") && trimmedVal.endsWith("}")) ||
-        (trimmedVal.startsWith("[") && trimmedVal.endsWith("]"));
+      const looksLikeJson = trimmedVal.startsWith("{") || trimmedVal.startsWith("[");
       if (isSensitiveTelemetryKey(decodedKey)) {
         safeVal = "[REDACTED]";
       } else if (looksLikeJson) {
@@ -467,6 +465,8 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
           depth >= 2 ? "[REDACTED]" : (scrubSerializedJsonIfApplicable(decodedVal) ?? "[REDACTED]");
       } else if (isUrlLikeString(decodedVal)) {
         safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
+      } else if (isFormEncodedBody(decodedVal)) {
+        safeVal = depth >= 2 ? "[REDACTED]" : sanitizeQuerySegment(decodedVal, depth + 1);
       } else {
         safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
       }

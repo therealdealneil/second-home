@@ -659,5 +659,17 @@ describe("mobile safety & telemetry helpers", () => {
       colno: 1234567,
     });
     expect(pass9Event.request?.data).toBe("[REDACTED]");
+
+    // Regression: truncated JSON in message query value, form-encoded data inside query value
+    const pass10Event = scrubSentryEvent({
+      message: "Failed /map?payload=%7B%22token%22%3A%22secret.token%22",
+      request: {
+        url: "https://example.com/?payload=token%3Dsecret.token&ok=hello",
+      },
+    });
+    expect(pass10Event.message).toBe("Failed /map?payload=%5BREDACTED%5D");
+    expect(pass10Event.request?.url).toBe(
+      "https://example.com/?payload=token%3D%255BREDACTED%255D&ok=hello",
+    );
   });
 });
