@@ -41,6 +41,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       url: "https://sentry.io/",
       project: "second-home-mobile",
       organization: "digital-temple",
+      disableAutoUpload: !process.env.SENTRY_AUTH_TOKEN,
     },
   );
 };

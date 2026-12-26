@@ -367,8 +367,9 @@ const CORRELATION_ID_KEY_PATTERN = /^(trace_?id|span_?id|parent_?span_?id|profil
 const VALID_CORRELATION_ID_PATTERN =
   /^[0-9a-f]{16,32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const URL_BEARING_KEY_PATTERN =
-  /(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)/i;
-const EMBEDDED_URL_PATTERN = /(?:https?:\/\/[^\s"'<>]+|(?<=^|\s)\/[^\s"'<>]*(?:\?|#)[^\s"'<>]+)/gi;
+  /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
+const EMBEDDED_URL_PATTERN =
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|\s)(?:\/[^\s"'<>]*|[^\s?&=/"'<>]+)\?[^\s"'<>]+|(?<=^|\s)\/[^\s"'<>]*#[^\s"'<>]+)/gi;
 
 function safeDecodeComponent(value: string): string {
   const plusNormalized = value.replace(/\+/g, " ");
@@ -385,28 +386,31 @@ function safeDecodeComponent(value: string): string {
   }
 }
 
-function sanitizeFragment(rawHash: string): string {
+function sanitizeFragment(rawHash: string, depth = 0): string {
   if (!rawHash) {
     return "";
   }
   const queryIdx = rawHash.indexOf("?");
   if (queryIdx !== -1) {
-    const hashPath = scrubSensitiveText(safeDecodeComponent(rawHash.slice(0, queryIdx)));
-    const hashQuery = sanitizeQuerySegment(rawHash.slice(queryIdx + 1));
+    const hashPath = scrubTelemetryTextWithUrls(
+      safeDecodeComponent(rawHash.slice(0, queryIdx)),
+      depth + 1,
+    );
+    const hashQuery = sanitizeQuerySegment(rawHash.slice(queryIdx + 1), depth + 1);
     return `#${hashPath}${hashQuery ? `?${hashQuery}` : ""}`;
   }
   if (rawHash.includes("=") && !/\s/.test(rawHash.split("=")[0] ?? "")) {
-    return `#${sanitizeQuerySegment(rawHash)}`;
+    return `#${sanitizeQuerySegment(rawHash, depth + 1)}`;
   }
-  return `#${scrubSensitiveText(safeDecodeComponent(rawHash))}`;
+  return `#${scrubTelemetryTextWithUrls(safeDecodeComponent(rawHash), depth + 1)}`;
 }
 
 /**
  * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
  */
-export function scrubTelemetryTextWithUrls(input: string): string {
+export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
   const withScrubbedUrls = input.replace(EMBEDDED_URL_PATTERN, (match) =>
-    scrubUrlOrQueryString(match),
+    depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
   );
   return scrubSensitiveText(withScrubbedUrls);
 }
@@ -439,7 +443,9 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       }
       const eqIdx = part.indexOf("=");
       if (eqIdx === -1) {
-        return safeEncodeComponent(scrubTelemetryTextWithUrls(safeDecodeComponent(part)));
+        return safeEncodeComponent(
+          scrubTelemetryTextWithUrls(safeDecodeComponent(part), depth + 1),
+        );
       }
       const rawKey = part.slice(0, eqIdx);
       const rawVal = part.slice(eqIdx + 1);
@@ -448,10 +454,10 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       let safeVal: string;
       if (isSensitiveTelemetryKey(decodedKey)) {
         safeVal = "[REDACTED]";
-      } else if (depth < 2 && isUrlLikeString(decodedVal)) {
-        safeVal = scrubUrlOrQueryString(decodedVal, depth + 1);
+      } else if (isUrlLikeString(decodedVal)) {
+        safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
       } else {
-        safeVal = scrubTelemetryTextWithUrls(decodedVal);
+        safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
       }
       return `${safeEncodeComponent(decodedKey)}=${safeEncodeComponent(safeVal)}`;
     })
@@ -495,7 +501,7 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
     }
 
     const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth)}` : "";
-    const safeHash = sanitizeFragment(rawHash);
+    const safeHash = sanitizeFragment(rawHash, depth);
     return `${safeBase}${safeQuery}${safeHash}`;
   }
 
@@ -524,6 +530,22 @@ function scrubSerializedJsonIfApplicable(value: string): string | null {
   return null;
 }
 
+function isFormEncodedBody(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith("<")) {
+    return false;
+  }
+  const eqIdx = trimmed.indexOf("=");
+  if (eqIdx <= 0) {
+    return false;
+  }
+  const firstKey = trimmed.slice(0, eqIdx);
+  if (/\s/.test(firstKey)) {
+    return false;
+  }
+  return trimmed.includes("&") || isSensitiveTelemetryKey(safeDecodeComponent(firstKey));
+}
+
 /**
  * Recursively redacts sensitive keys and text values from telemetry context objects.
  */
@@ -540,17 +562,18 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     return "[REDACTED]";
   }
   if (typeof value === "string") {
+    const scrubbedJson = scrubSerializedJsonIfApplicable(value);
+    if (scrubbedJson !== null) {
+      return scrubbedJson;
+    }
     if (
       (key && URL_BEARING_KEY_PATTERN.test(key)) ||
       /^https?:\/\//i.test(value) ||
       ((value.startsWith("/") || /^[^\s?&=]+\?/.test(value)) &&
-        (value.includes("?") || value.includes("#")))
+        (value.includes("?") || value.includes("#"))) ||
+      isFormEncodedBody(value)
     ) {
       return scrubUrlOrQueryString(value);
-    }
-    const scrubbedJson = scrubSerializedJsonIfApplicable(value);
-    if (scrubbedJson !== null) {
-      return scrubbedJson;
     }
     return scrubTelemetryTextWithUrls(value);
   }

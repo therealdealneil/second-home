@@ -502,5 +502,28 @@ describe("mobile safety & telemetry helpers", () => {
     expect(complexEvent.request?.data).toBe(
       JSON.stringify({ phone_e164: "[REDACTED]", lat: "[REDACTED]", lng: "[REDACTED]" }),
     );
+
+    // Regression: JSON under "custom" key, form-encoded body, path-relative URL in prose, deep nesting
+    const edgeCaseEvent = scrubSentryEvent({
+      message: "Failed calling map?lat=29%2E5215&token=secret.token",
+      extra: {
+        custom: JSON.stringify({ token: "secret.token", lat: 29.5 }),
+        deepUrl: "/?next=".repeat(20) + "/map?lat=29.521",
+      },
+      request: {
+        data: "lat=29%2E5215&lng=-98%2E5647&token=secret.token",
+      },
+    });
+    expect(edgeCaseEvent.message).toBe(
+      "Failed calling map?lat=%5BREDACTED%5D&token=%5BREDACTED%5D",
+    );
+    expect(edgeCaseEvent.extra?.custom).toBe(
+      JSON.stringify({ token: "[REDACTED]", lat: "[REDACTED]" }),
+    );
+    expect(edgeCaseEvent.request?.data).toBe(
+      "lat=%5BREDACTED%5D&lng=%5BREDACTED%5D&token=%5BREDACTED%5D",
+    );
+    expect(typeof edgeCaseEvent.extra?.deepUrl).toBe("string");
+    expect(edgeCaseEvent.extra?.deepUrl).not.toContain("29.521");
   });
 });
