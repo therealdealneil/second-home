@@ -78,8 +78,12 @@ export function captureException(error: unknown, context?: Record<string, unknow
   const scrubbedError = new Error(message);
   if (error instanceof Error) {
     scrubbedError.name = error.name;
-    if (stack) {
-      scrubbedError.stack = stack;
+    if (typeof error.stack === "string") {
+      const newlineIdx = error.stack.indexOf("\n");
+      scrubbedError.stack =
+        newlineIdx === -1
+          ? `${error.name}: ${message}`
+          : `${error.name}: ${message}${error.stack.slice(newlineIdx)}`;
     }
   }
 

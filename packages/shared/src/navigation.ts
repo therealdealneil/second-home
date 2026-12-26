@@ -454,10 +454,15 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       let safeVal: string;
       if (isSensitiveTelemetryKey(decodedKey)) {
         safeVal = "[REDACTED]";
-      } else if (isUrlLikeString(decodedVal)) {
-        safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
       } else {
-        safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
+        const scrubbedJson = depth < 2 ? scrubSerializedJsonIfApplicable(decodedVal) : null;
+        if (scrubbedJson !== null) {
+          safeVal = scrubbedJson;
+        } else if (isUrlLikeString(decodedVal)) {
+          safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
+        } else {
+          safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
+        }
       }
       return `${safeEncodeComponent(decodedKey)}=${safeEncodeComponent(safeVal)}`;
     })
@@ -490,12 +495,15 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
     let safeBase = basePart;
     if (/^https?:\/\//i.test(basePart)) {
       const schemeEnd = basePart.indexOf("://") + 3;
+      const scheme = basePart.slice(0, schemeEnd);
       const pathStart = basePart.indexOf("/", schemeEnd);
-      if (pathStart !== -1) {
-        const origin = basePart.slice(0, pathStart);
-        const path = basePart.slice(pathStart);
-        safeBase = `${origin}${scrubSensitiveText(safeDecodeComponent(path))}`;
-      }
+      const rawAuthority =
+        pathStart === -1 ? basePart.slice(schemeEnd) : basePart.slice(schemeEnd, pathStart);
+      const atIdx = rawAuthority.lastIndexOf("@");
+      const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
+      const safePath =
+        pathStart === -1 ? "" : scrubSensitiveText(safeDecodeComponent(basePart.slice(pathStart)));
+      safeBase = `${scheme}${safeAuthority}${safePath}`;
     } else {
       safeBase = scrubSensitiveText(safeDecodeComponent(basePart));
     }
@@ -625,6 +633,7 @@ export function scrubSentryEvent<
       url?: string;
       query_string?: unknown;
       headers?: Record<string, unknown>;
+      cookies?: unknown;
       data?: unknown;
     };
   },
@@ -689,6 +698,9 @@ export function scrubSentryEvent<
                     unknown
                   >,
                 }
+              : {}),
+            ...(event.request.cookies !== undefined
+              ? { cookies: sanitizeTelemetryContext(event.request.cookies) }
               : {}),
             ...(event.request.data !== undefined
               ? { data: sanitizeTelemetryContext(event.request.data) }

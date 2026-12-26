@@ -560,5 +560,27 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(httpVersionSpan.name).toBe("GET /map?token=%5BREDACTED%5D HTTP/1.1");
     expect(httpVersionSpan.description).toBe("GET /map?lat=%5BREDACTED%5D HTTP/1.1");
+
+    // Regression: JSON inside query values, request.cookies, URL authority credentials
+    const credsAndCookiesEvent = scrubSentryEvent({
+      request: {
+        url: "https://alice:supersecret@example.com:8443/map?payload=%7B%22token%22%3A%22secret.token%22%7D&page=1",
+        cookies: {
+          phone_e164: "+12105550199",
+          theme: "light",
+        },
+      },
+      extra: {
+        hostOnlyUrl: "https://bob:pw123@example.com",
+      },
+    });
+    expect(credsAndCookiesEvent.request?.url).toBe(
+      "https://example.com:8443/map?payload=%7B%22token%22%3A%22%5BREDACTED%5D%22%7D&page=1",
+    );
+    expect(credsAndCookiesEvent.request?.cookies).toEqual({
+      phone_e164: "[REDACTED]",
+      theme: "light",
+    });
+    expect(credsAndCookiesEvent.extra?.hostOnlyUrl).toBe("https://example.com");
   });
 });
