@@ -798,5 +798,21 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(logentryNoFormatted.message).toBe("[500] Request failed");
     expect(logentryNoFormatted.logentry?.params).toEqual(["[REDACTED]", "alice"]);
+
+    // Regression: phone in query param name, dotted sensitive attribute keys in spans/logs
+    const dottedAndKeyPhone = scrubSentrySpan({
+      attributes: {
+        "url.full": "https://getsecondhome.com/?contact%2B12105550199=1&page=2",
+        "geo.latitude": 29.5,
+        "auth.token": "secret.token",
+        "http.status_code": 200,
+      },
+    });
+    expect(dottedAndKeyPhone.attributes?.["url.full"]).toBe(
+      "https://getsecondhome.com/?contact%5BPHONE_REDACTED%5D=1&page=2",
+    );
+    expect(dottedAndKeyPhone.attributes?.["geo.latitude"]).toBe("[REDACTED]");
+    expect(dottedAndKeyPhone.attributes?.["auth.token"]).toBe("[REDACTED]");
+    expect(dottedAndKeyPhone.attributes?.["http.status_code"]).toBe(200);
   });
 });

@@ -344,7 +344,7 @@ const TELEMETRY_SENSITIVE_KEY_PATTERN =
 
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalized = key
-    .replace(/-/g, "_")
+    .replace(/[.-]/g, "_")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
   return TELEMETRY_SENSITIVE_KEY_PATTERN.test(normalized);
@@ -472,7 +472,7 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       } else {
         safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
       }
-      return `${safeEncodeComponent(decodedKey)}=${safeEncodeComponent(safeVal)}`;
+      return `${safeEncodeComponent(scrubSensitiveText(decodedKey))}=${safeEncodeComponent(safeVal)}`;
     })
     .join("&");
 }
