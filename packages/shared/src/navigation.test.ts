@@ -1015,5 +1015,39 @@ describe("mobile safety & telemetry helpers", () => {
       message: `{"${"{".repeat(50000)}`,
     });
     expect(manyBracesBreadcrumb.message).toBe("[REDACTED]");
+
+    const repeatedBracketsStart = Date.now();
+    const repeatedBracketsBreadcrumb = scrubSentryBreadcrumb({
+      message: "a[".repeat(50000),
+    });
+    expect(repeatedBracketsBreadcrumb.message).toBe("a[".repeat(50000));
+    expect(Date.now() - repeatedBracketsStart).toBeLessThan(1000);
+
+    const quotedSchemeLog = scrubSentryLog({
+      message: 'Authorization: "Basic dXNlcjpwYXNz"',
+      attributes: {
+        "sentry.message.parameter.0": "dXNlcjpwYXNz",
+        other: "safe",
+      },
+    });
+    expect(quotedSchemeLog.message).toBe("Authorization: [REDACTED]");
+    expect(quotedSchemeLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(quotedSchemeLog.attributes?.other).toBe("safe");
+
+    const block = `{"pad":"${"a".repeat(8182)}"}`;
+    const budgetExhaustedBreadcrumb = scrubSentryBreadcrumb({
+      message: `Payloads ${(block + " ").repeat(4)}{"token":"secret.value"}`,
+    });
+    expect(budgetExhaustedBreadcrumb.message?.endsWith("[REDACTED]")).toBe(true);
+    expect(budgetExhaustedBreadcrumb.message).not.toContain("secret.value");
+
+    const wholeRedactedBreadcrumb = scrubSentryBreadcrumb({
+      message: 'Auth {"token":"secret.value"',
+      data: {
+        arguments: ['Auth {"token":"secret.value"', "secret.value"],
+      },
+    });
+    expect(wholeRedactedBreadcrumb.message).toBe("Auth [REDACTED]");
+    expect(wholeRedactedBreadcrumb.data?.arguments).toEqual(["[REDACTED]", "[REDACTED]"]);
   });
 });
