@@ -406,7 +406,7 @@ function sanitizeFragment(rawHash: string, depth = 0): string {
   return `#${scrubTelemetryTextWithUrls(safeDecodeComponent(rawHash), depth + 1)}`;
 }
 
-function scrubInlineJsonObjects(input: string): string {
+function scrubInlineJsonObjects(input: string, depth = 0): string {
   let result = "";
   let i = 0;
   while (i < input.length) {
@@ -415,7 +415,7 @@ function scrubInlineJsonObjects(input: string): string {
       i++;
       continue;
     }
-    let depth = 0;
+    let braceDepth = 0;
     let inString = false;
     let escaped = false;
     let end = -1;
@@ -435,10 +435,10 @@ function scrubInlineJsonObjects(input: string): string {
       if (ch === '"') {
         inString = true;
       } else if (ch === "{") {
-        depth++;
+        braceDepth++;
       } else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
+        braceDepth--;
+        if (braceDepth === 0) {
           end = j;
           break;
         }
@@ -447,10 +447,14 @@ function scrubInlineJsonObjects(input: string): string {
     if (end !== -1) {
       const candidate = input.slice(i, end + 1);
       if (candidate.includes('"') && candidate.includes(":")) {
-        result += scrubSerializedJsonIfApplicable(candidate) ?? "[REDACTED]";
+        result +=
+          depth >= 2 ? "[REDACTED]" : (scrubSerializedJsonIfApplicable(candidate) ?? "[REDACTED]");
         i = end + 1;
         continue;
       }
+    } else if (isJsonShapedString(input.slice(i))) {
+      result += "[REDACTED]";
+      break;
     }
     result += input[i];
     i++;
@@ -462,11 +466,16 @@ function scrubInlineJsonObjects(input: string): string {
  * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
  */
 export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
-  const scrubbedJson = depth < 2 ? scrubSerializedJsonIfApplicable(input) : null;
+  const scrubbedJson =
+    depth >= 2
+      ? isJsonShapedString(input.trim())
+        ? "[REDACTED]"
+        : null
+      : scrubSerializedJsonIfApplicable(input);
   if (scrubbedJson !== null) {
     return scrubbedJson;
   }
-  const withScrubbedInlineJson = depth < 2 ? scrubInlineJsonObjects(input) : input;
+  const withScrubbedInlineJson = scrubInlineJsonObjects(input, depth);
   const withScrubbedUrls = withScrubbedInlineJson.replace(EMBEDDED_URL_PATTERN, (match) =>
     depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
   );
@@ -479,7 +488,7 @@ export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
           : match,
     )
     .replace(
-      /\b([A-Za-z0-9_.-]+):\s+((?:(?:Basic|Bearer|Digest|Token|ApiKey)\s+)?[^\s"'&,;)}\]]+)/gi,
+      /\b([A-Za-z0-9_.-]+):\s*((?:(?:Basic|Bearer|Digest|Token|ApiKey)\s+)?[^\s"'&,;)}\]]+)/gi,
       (match, k: string, v: string) =>
         isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
           ? `${k}: [REDACTED]`
@@ -841,16 +850,24 @@ export const SENTRY_WEB_DATA_COLLECTION = {
   },
 };
 
+function safeParamString(val: unknown): string {
+  try {
+    return String(val);
+  } catch {
+    return "[UNSERIALIZABLE]";
+  }
+}
+
 function formatLogEntryTemplate(template: string, params: unknown[]): string {
   let idx = 0;
   return template
     .replace(/%[sdifoO]/g, (spec) => {
       const val = idx < params.length ? params[idx++] : undefined;
-      return val !== undefined ? String(val) : spec;
+      return val !== undefined ? safeParamString(val) : spec;
     })
     .replace(/\{(\d+)\}/g, (match, indexStr) => {
       const index = Number(indexStr);
-      return index < params.length ? String(params[index]) : match;
+      return index < params.length ? safeParamString(params[index]) : match;
     });
 }
 

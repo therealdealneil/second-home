@@ -871,5 +871,73 @@ describe("mobile safety & telemetry helpers", () => {
       detail: "status=failed for user",
       spacedNote: "token=[REDACTED] def",
     });
+
+    // Regression: nested JSON in prose, Authorization schemes (colon & equals), formatted console args, query_string param names across all 3 forms
+    const pass16Event = scrubSentryEvent({
+      message:
+        'Auth failed: {"session":{"id":"abc123"}}, Authorization: Basic dXNlcjpwYXNz, authorization=Basic dXNlcjpwYXNz',
+      request: {
+        query_string: [
+          ["contact+12105550199", "1"],
+          ["page", "2"],
+        ],
+      },
+    });
+    expect(pass16Event.message).toBe(
+      'Auth failed: {"session":"[REDACTED]"}, Authorization: [REDACTED], authorization=[REDACTED]',
+    );
+    expect(pass16Event.request?.query_string).toEqual([
+      ["contact[PHONE_REDACTED]", "1"],
+      ["page", "2"],
+    ]);
+
+    const pass16ObjQuery = scrubSentryEvent({
+      request: {
+        query_string: { "contact+12105550199": "1", page: "2" },
+      },
+    });
+    expect(pass16ObjQuery.request?.query_string).toEqual({
+      "contact[PHONE_REDACTED]": "1",
+      page: "2",
+    });
+
+    const pass16ConsoleBreadcrumb = scrubSentryBreadcrumb({
+      message: "Bearer %s secret.token",
+      data: {
+        arguments: ["Bearer %s", "secret.token", "ok"],
+      },
+    });
+    expect(pass16ConsoleBreadcrumb.message).toBe("Bearer [REDACTED]");
+    expect(pass16ConsoleBreadcrumb.data?.arguments).toEqual(["Bearer %s", "[REDACTED]", "ok"]);
+
+    // Regression: depth-limited inline JSON in query, no-space Authorization:Basic, Object.create(null) param, incomplete & >8192 inline JSON
+    const pass17Event = scrubSentryEvent({
+      message: "Failed /map?note=Auth%20failed%3A%20%7B%22token%22%3A%22secret.token%22%7D",
+      exception: {
+        values: [
+          {
+            value:
+              'Request failed Authorization:Basic dXNlcjpwYXNz and Auth failed: {"token":"secret.token"',
+          },
+          {
+            value: `Over limit: {"token":"secret.token","pad":"${"a".repeat(8200)}"}`,
+          },
+        ],
+      },
+      logentry: {
+        message: "Value %o and {0}",
+        params: [Object.create(null)],
+      },
+      extra: {
+        proseWithBraces: "Template {userId} failed",
+      },
+    });
+    expect(pass17Event.message).not.toContain("secret.token");
+    expect(pass17Event.exception?.values?.[0]?.value).toBe(
+      "Request failed Authorization: [REDACTED] and Auth failed: [REDACTED]",
+    );
+    expect(pass17Event.exception?.values?.[1]?.value).toBe("Over limit: [REDACTED]");
+    expect(pass17Event.logentry?.message).toBe("Value %o and {0}");
+    expect(pass17Event.extra?.proseWithBraces).toBe("Template {userId} failed");
   });
 });
