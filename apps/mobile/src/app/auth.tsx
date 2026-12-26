@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { sendLiveSmsOtp } from "@/lib/api";
 import {
@@ -15,14 +15,23 @@ import {
   signInWithGoogle,
   verifyTwilioPhoneOtp,
 } from "@/lib/auth";
-import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
+import { openLegalUrl } from "@/lib/navigation";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 type AuthStep = "provider" | "phone_otp";
 
 export default function SoftAuthSheet() {
+  return (
+    <AppBottomSheet snapPoints={["65%", "90%"]}>
+      <SoftAuthSheetBody />
+    </AppBottomSheet>
+  );
+}
+
+function SoftAuthSheetBody() {
   const router = useRouter();
+  const closeSheet = useAppBottomSheetClose();
   const { state, authSession, completeAuth } = useAppFlow();
 
   const [manualStep, setManualStep] = useState<AuthStep | null>(null);
@@ -61,7 +70,7 @@ export default function SoftAuthSheet() {
       if (user.phone_confirmed_at) {
         const result = await activateVerifiedAccount();
         completeAuth(result.status, user.id);
-        dismissOrReturnHome(router);
+        closeSheet();
         return;
       }
       setManualStep("phone_otp");
@@ -83,7 +92,7 @@ export default function SoftAuthSheet() {
       if (user.phone_confirmed_at) {
         const result = await activateVerifiedAccount();
         completeAuth(result.status, user.id);
-        dismissOrReturnHome(router);
+        closeSheet();
         return;
       }
       setManualStep("phone_otp");
@@ -125,7 +134,7 @@ export default function SoftAuthSheet() {
       const result = await activateVerifiedAccount();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       completeAuth(result.status);
-      dismissOrReturnHome(router);
+      closeSheet();
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Unable to verify SMS code.");
     } finally {
@@ -140,213 +149,205 @@ export default function SoftAuthSheet() {
   const termsUrl = process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://getsecondhome.com/terms";
 
   return (
-    <AppBottomSheet snapPoints={["65%", "90%"]}>
-      <SheetScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        bottomPadding={20}
-      >
-        <Text style={styles.eyebrow}>VERIFIED COMMUNITY ACCESS</Text>
-        <Text style={styles.title}>
-          {step === "phone_otp" ? "Verify your WhatsApp number" : "Unlock nearby neighbors"}
-        </Text>
-        <Text style={styles.body}>
-          {step === "phone_otp"
-            ? "SMS OTP lets neighbors connect with you via 1-tap WhatsApp handoff. Your number stays private until you mutually accept."
-            : "Sign in in 1 tap to unlock full household profiles, send introductions, and connect on WhatsApp."}
-        </Text>
+    <SheetScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      bottomPadding={20}
+    >
+      <Text style={styles.eyebrow}>VERIFIED COMMUNITY ACCESS</Text>
+      <Text style={styles.title}>
+        {step === "phone_otp" ? "Verify your WhatsApp number" : "Unlock nearby neighbors"}
+      </Text>
+      <Text style={styles.body}>
+        {step === "phone_otp"
+          ? "SMS OTP lets neighbors connect with you via 1-tap WhatsApp handoff. Your number stays private until you mutually accept."
+          : "Sign in in 1 tap to unlock full household profiles, send introductions, and connect on WhatsApp."}
+      </Text>
 
-        {!supabaseReady ? (
-          <View style={styles.banner}>
-            <Text style={styles.bannerText}>
-              Supabase Auth environment variables are not configured in this build.
+      {!supabaseReady ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>
+            Supabase Auth environment variables are not configured in this build.
+          </Text>
+        </View>
+      ) : null}
+
+      {state.pendingInviteCode ? (
+        <View style={styles.banner}>
+          <Text style={styles.bannerText}>Joining household invite: {state.pendingInviteCode}</Text>
+        </View>
+      ) : null}
+
+      {step === "provider" ? (
+        <View style={styles.actions}>
+          {appleAvailable ? (
+            <Pressable
+              style={[styles.appleButton, isBusy && styles.buttonDisabled]}
+              disabled={isBusy}
+              onPress={() => void handleAppleSignIn()}
+            >
+              {loadingAction === "apple" ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons name="logo-apple" size={18} color="#FFFFFF" />
+              )}
+              <Text style={styles.appleButtonText}>Continue with Apple</Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            style={[styles.googleButton, isBusy && styles.buttonDisabled]}
+            disabled={isBusy}
+            onPress={() => void handleGoogleSignIn()}
+          >
+            {loadingAction === "google" ? (
+              <ActivityIndicator size="small" color="#0F172A" />
+            ) : (
+              <Ionicons name="logo-google" size={16} color="#0F172A" />
+            )}
+            <Text style={styles.googleButtonText}>Continue with Google</Text>
+          </Pressable>
+
+          {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
+
+          <Pressable style={styles.secondaryButton} disabled={isBusy} onPress={closeSheet}>
+            <Text style={styles.secondaryButtonText}>Back to Map Preview</Text>
+          </Pressable>
+
+          <Text style={styles.legalText}>
+            By continuing, you agree to our{" "}
+            <Text
+              style={styles.legalLink}
+              onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setAuthError)}
+            >
+              Terms of Service
+            </Text>{" "}
+            and{" "}
+            <Text
+              style={styles.legalLink}
+              onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
+            >
+              Privacy Policy
             </Text>
-          </View>
-        ) : null}
+            .
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.otpBox}>
+          <Text style={styles.inputLabel}>Mobile Number (for WhatsApp)</Text>
+          <BottomSheetTextInput
+            style={styles.input}
+            value={phoneInput}
+            onChangeText={(txt) => {
+              setPhoneInput(txt);
+              setAuthError(null);
+              setOtpVerified(false);
+              if (sentPhoneE164) {
+                setSentPhoneE164(null);
+              }
+            }}
+            keyboardType="phone-pad"
+            textContentType="telephoneNumber"
+            autoComplete="tel"
+            editable={!isBusy}
+            placeholder="+1 (210) 555-0199"
+            placeholderTextColor="#94A3B8"
+          />
 
-        {state.pendingInviteCode ? (
-          <View style={styles.banner}>
-            <Text style={styles.bannerText}>
-              Joining household invite: {state.pendingInviteCode}
-            </Text>
-          </View>
-        ) : null}
-
-        {step === "provider" ? (
-          <View style={styles.actions}>
-            {appleAvailable ? (
+          {!sentPhoneE164 ? (
+            <>
+              <Text style={styles.legalText}>
+                By tapping Send SMS Code, you agree to receive a one-time SMS verification code
+                (message &amp; data rates may apply) and our{" "}
+                <Text
+                  style={styles.legalLink}
+                  onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
+                >
+                  Privacy Policy
+                </Text>
+                .
+              </Text>
               <Pressable
-                style={[styles.appleButton, isBusy && styles.buttonDisabled]}
+                style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
                 disabled={isBusy}
-                onPress={() => void handleAppleSignIn()}
+                onPress={() => void handleSendOtp()}
               >
-                {loadingAction === "apple" ? (
+                {loadingAction === "send_otp" ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Ionicons name="logo-apple" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryButtonText}>Send SMS Code</Text>
                 )}
-                <Text style={styles.appleButtonText}>Continue with Apple</Text>
               </Pressable>
-            ) : null}
-
-            <Pressable
-              style={[styles.googleButton, isBusy && styles.buttonDisabled]}
-              disabled={isBusy}
-              onPress={() => void handleGoogleSignIn()}
-            >
-              {loadingAction === "google" ? (
-                <ActivityIndicator size="small" color="#0F172A" />
-              ) : (
-                <Ionicons name="logo-google" size={16} color="#0F172A" />
-              )}
-              <Text style={styles.googleButtonText}>Continue with Google</Text>
-            </Pressable>
-
-            {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
-
-            <Pressable
-              style={styles.secondaryButton}
-              disabled={isBusy}
-              onPress={() => dismissOrReturnHome(router)}
-            >
-              <Text style={styles.secondaryButtonText}>Back to Map Preview</Text>
-            </Pressable>
-
-            <Text style={styles.legalText}>
-              By continuing, you agree to our{" "}
-              <Text
-                style={styles.legalLink}
-                onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setAuthError)}
-              >
-                Terms of Service
-              </Text>{" "}
-              and{" "}
-              <Text
-                style={styles.legalLink}
-                onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
-              >
-                Privacy Policy
-              </Text>
-              .
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.otpBox}>
-            <Text style={styles.inputLabel}>Mobile Number (for WhatsApp)</Text>
-            <BottomSheetTextInput
-              style={styles.input}
-              value={phoneInput}
-              onChangeText={(txt) => {
-                setPhoneInput(txt);
-                setAuthError(null);
-                setOtpVerified(false);
-                if (sentPhoneE164) {
-                  setSentPhoneE164(null);
-                }
-              }}
-              keyboardType="phone-pad"
-              textContentType="telephoneNumber"
-              autoComplete="tel"
-              editable={!isBusy}
-              placeholder="+1 (210) 555-0199"
-              placeholderTextColor="#94A3B8"
-            />
-
-            {!sentPhoneE164 ? (
-              <>
-                <Text style={styles.legalText}>
-                  By tapping Send SMS Code, you agree to receive a one-time SMS verification code
-                  (message &amp; data rates may apply) and our{" "}
-                  <Text
-                    style={styles.legalLink}
-                    onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setAuthError)}
-                  >
-                    Privacy Policy
+            </>
+          ) : (
+            <>
+              <View style={styles.otpHeader}>
+                <Text style={styles.inputLabel}>6-Digit SMS Code</Text>
+                <Pressable disabled={isBusy} onPress={() => void handleSendOtp()}>
+                  <Text style={styles.resendLink}>
+                    {loadingAction === "send_otp" ? "Sending..." : "Resend Code"}
                   </Text>
-                  .
-                </Text>
-                <Pressable
-                  style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
-                  disabled={isBusy}
-                  onPress={() => void handleSendOtp()}
-                >
-                  {loadingAction === "send_otp" ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.primaryButtonText}>Send SMS Code</Text>
-                  )}
                 </Pressable>
-              </>
-            ) : (
-              <>
-                <View style={styles.otpHeader}>
-                  <Text style={styles.inputLabel}>6-Digit SMS Code</Text>
-                  <Pressable disabled={isBusy} onPress={() => void handleSendOtp()}>
-                    <Text style={styles.resendLink}>
-                      {loadingAction === "send_otp" ? "Sending..." : "Resend Code"}
-                    </Text>
-                  </Pressable>
-                </View>
-                <BottomSheetTextInput
-                  style={styles.input}
-                  value={otpCode}
-                  onChangeText={(txt) => {
-                    setOtpCode(txt.replace(/\D/g, "").slice(0, 6));
-                    setAuthError(null);
-                  }}
-                  keyboardType="number-pad"
-                  textContentType="oneTimeCode"
-                  autoComplete="sms-otp"
-                  maxLength={6}
-                  editable={!isBusy}
-                  placeholder="6-digit code"
-                  placeholderTextColor="#94A3B8"
-                />
+              </View>
+              <BottomSheetTextInput
+                style={styles.input}
+                value={otpCode}
+                onChangeText={(txt) => {
+                  setOtpCode(txt.replace(/\D/g, "").slice(0, 6));
+                  setAuthError(null);
+                }}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="sms-otp"
+                maxLength={6}
+                editable={!isBusy}
+                placeholder="6-digit code"
+                placeholderTextColor="#94A3B8"
+              />
 
-                <Pressable
-                  style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
-                  disabled={isBusy}
-                  onPress={() => void handleVerifyOtp()}
-                >
-                  {loadingAction === "verify_otp" ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Text style={styles.primaryButtonText}>
-                      {otpVerified ? "Retry Activation" : "Verify & Unlock"}
-                    </Text>
-                  )}
-                </Pressable>
-              </>
-            )}
+              <Pressable
+                style={[styles.primaryButton, isBusy && styles.buttonDisabled]}
+                disabled={isBusy}
+                onPress={() => void handleVerifyOtp()}
+              >
+                {loadingAction === "verify_otp" ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>
+                    {otpVerified ? "Retry Activation" : "Verify & Unlock"}
+                  </Text>
+                )}
+              </Pressable>
+            </>
+          )}
 
-            {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
+          {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
 
+          <Pressable
+            style={styles.secondaryButton}
+            disabled={isBusy}
+            onPress={() => {
+              setAuthError(null);
+              setSentPhoneE164(null);
+              setOtpCode("");
+              setManualStep("provider");
+            }}
+          >
+            <Text style={styles.secondaryButtonText}>Back</Text>
+          </Pressable>
+
+          {hasUnverifiedSession ? (
             <Pressable
               style={styles.secondaryButton}
               disabled={isBusy}
-              onPress={() => {
-                setAuthError(null);
-                setSentPhoneE164(null);
-                setOtpCode("");
-                setManualStep("provider");
-              }}
+              onPress={() => router.push("/account")}
             >
-              <Text style={styles.secondaryButtonText}>Back</Text>
+              <Text style={styles.secondaryButtonText}>Manage or Delete Account</Text>
             </Pressable>
-
-            {hasUnverifiedSession ? (
-              <Pressable
-                style={styles.secondaryButton}
-                disabled={isBusy}
-                onPress={() => router.push("/account")}
-              >
-                <Text style={styles.secondaryButtonText}>Manage or Delete Account</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        )}
-      </SheetScrollView>
-    </AppBottomSheet>
+          ) : null}
+        </View>
+      )}
+    </SheetScrollView>
   );
 }
 

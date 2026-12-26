@@ -29,7 +29,7 @@ import { StatusBanner } from "@/components/StatusBanner";
 import {
   DiscoveryBottomTray,
   DiscoveryTopControls,
-  MapFlipButton,
+  HomeCorridorTile,
 } from "@/components/discovery/DiscoveryHud";
 import { VouchPromptBanner } from "@/components/discovery/VouchPromptBanner";
 import { BlurredPreviewCard } from "@/components/onboarding/BlurredPreviewCard";
@@ -609,12 +609,11 @@ export default function MapHomeScreen() {
 
       <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
         <View pointerEvents="box-none" style={styles.topBar}>
-          <View style={[styles.badge, isGujaratView && styles.badgeGujarat]}>
-            <Text style={[styles.badgeTitle, isGujaratView && styles.badgeTitleGujarat]}>
-              {isGujaratView ? "Second Home · Gujarat" : "Second Home · San Antonio"}
-            </Text>
-            <Text style={styles.badgeSub}>
-              {isGujaratView
+          <HomeCorridorTile
+            isDiscovery={state.phase === "discovery"}
+            isGujaratView={isGujaratView}
+            subtitle={
+              isGujaratView
                 ? state.filters.connectionView === "my_circle"
                   ? "Your San Antonio circle in Gujarat"
                   : state.filters.originMode === "exact_town" && state.selectedOrigin
@@ -622,9 +621,10 @@ export default function MapHomeScreen() {
                     : "All Gujarat hometowns"
                 : state.confirmedNeighborhood
                   ? `Near ${state.confirmedNeighborhood.label}`
-                  : "Gujarat → San Antonio"}
-            </Text>
-          </View>
+                  : "Gujarat → San Antonio"
+            }
+            onFlip={toggleMapRegion}
+          />
 
           {state.phase === "discovery" ? (
             <DiscoveryTopControls
@@ -797,7 +797,6 @@ export default function MapHomeScreen() {
                   onOpenHousehold={(householdId) => handlePressDiscoveryPin(householdId)}
                 />
               ) : null}
-              <MapFlipButton mapRegion={state.mapRegion} onFlip={toggleMapRegion} />
               {activeCreatedInviteCode ? (
                 <HouseholdCreatedCard
                   inviteCode={activeCreatedInviteCode}
@@ -859,30 +858,6 @@ const styles = StyleSheet.create({
   topBar: {
     gap: 8,
     alignItems: "flex-start",
-  },
-  badge: {
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  badgeGujarat: {
-    borderColor: "#FDE68A",
-    backgroundColor: "rgba(255, 251, 235, 0.96)",
-  },
-  badgeTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  badgeTitleGujarat: {
-    color: "#92400E",
-  },
-  badgeSub: {
-    fontSize: 12,
-    color: "#475569",
   },
   chip: {
     backgroundColor: "#CCFBF1",

@@ -553,3 +553,55 @@ export function toActiveMatchedHouseholdPin(
     members: detail.members,
   };
 }
+
+export const RpcBlockedHouseholdRowSchema = z.object({
+  household_id: z.string().uuid(),
+  display_label: z.string().nullable().optional().default(null),
+  neighborhood_name: z.string().nullable().optional().default(null),
+  blocked_at: z.string(),
+});
+export type RpcBlockedHouseholdRow = z.infer<typeof RpcBlockedHouseholdRowSchema>;
+export const RpcBlockedHouseholdRowsSchema = z.array(RpcBlockedHouseholdRowSchema);
+
+export type BlockedHouseholdSummary = {
+  householdId: string;
+  displayLabel: string;
+  neighborhoodName: string;
+  blockedAt: string;
+};
+
+export function mapRpcBlockedHouseholdRow(row: RpcBlockedHouseholdRow): BlockedHouseholdSummary {
+  return {
+    householdId: row.household_id,
+    displayLabel: row.display_label?.trim() || "Blocked Household",
+    neighborhoodName: row.neighborhood_name?.trim() || "San Antonio",
+    blockedAt: row.blocked_at,
+  };
+}
+
+export const UnblockHouseholdRowSchema = z.object({
+  unblocked_household_id: z.string().uuid(),
+  removed_count: z.number().int().min(0),
+});
+export const UnblockHouseholdRowsSchema = z.array(UnblockHouseholdRowSchema);
+
+export const UpdateMyHometownRowSchema = z.object({
+  hometown_name: z.string(),
+  hometown_district: z.string(),
+  hometown_lat: z.number().finite().min(-90).max(90),
+  hometown_lng: z.number().finite().min(-180).max(180),
+  is_hometown_visit_verified: z.boolean(),
+});
+export type UpdateMyHometownRow = z.infer<typeof UpdateMyHometownRowSchema>;
+export const UpdateMyHometownRowsSchema = z.array(UpdateMyHometownRowSchema);
+
+export const UpdateHouseholdLocationResponseSchema = z.object({
+  householdId: z.string().uuid(),
+  neighborhoodName: z.string().nullable(),
+  h3IndexRes7: z.string(),
+  publicLat: z.number().finite().min(-90).max(90),
+  publicLng: z.number().finite().min(-180).max(180),
+  isVerifiedLocal: z.boolean(),
+  locationUpdatedAt: z.string(),
+});
+export type UpdateHouseholdLocationResponse = z.infer<typeof UpdateHouseholdLocationResponseSchema>;

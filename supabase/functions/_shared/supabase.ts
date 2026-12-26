@@ -150,6 +150,23 @@ export interface EdgeDbAdapter {
     invite_code: string;
     is_verified_local: boolean;
   }>;
+  updateHouseholdLocationAtomic(input: {
+    userId: string;
+    exactPoint: LatLng;
+    publicPoint: LatLng;
+    h3IndexRes7: string;
+    neighborhoodName: string;
+    accountStatus: "quarantined" | "active";
+    nowIso: string;
+  }): Promise<{
+    household_id: string;
+    neighborhood_name: string | null;
+    h3_index_res7: string;
+    public_lat: number;
+    public_lng: number;
+    is_verified_local: boolean;
+    location_updated_at: string;
+  }>;
   createUserProfile(input: {
     id: string;
     householdId: string;
@@ -362,6 +379,36 @@ export function createEdgeDbAdapter(
         neighborhood_name: string | null;
         invite_code: string;
         is_verified_local: boolean;
+      };
+    },
+
+    async updateHouseholdLocationAtomic(input) {
+      const { data, error } = await client.rpc("update_household_location_atomic", {
+        p_user_id: input.userId,
+        p_exact_lng: input.exactPoint.lng,
+        p_exact_lat: input.exactPoint.lat,
+        p_public_lng: input.publicPoint.lng,
+        p_public_lat: input.publicPoint.lat,
+        p_h3_index_res7: input.h3IndexRes7,
+        p_neighborhood_name: input.neighborhoodName,
+        p_account_status: input.accountStatus,
+        p_now: input.nowIso,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) {
+        throw new Error("updateHouseholdLocationAtomic returned no row");
+      }
+      return row as {
+        household_id: string;
+        neighborhood_name: string | null;
+        h3_index_res7: string;
+        public_lat: number;
+        public_lng: number;
+        is_verified_local: boolean;
+        location_updated_at: string;
       };
     },
 

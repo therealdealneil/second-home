@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { buildHometownCardModel, type HometownCardFormat } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
-import { Redirect, useRouter } from "expo-router";
+import { Redirect } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -12,20 +12,35 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HometownShareCard, type HometownShareCardRef } from "@/components/share/HometownShareCard";
 import { shareHometownCardImage, shareHometownCardText } from "@/lib/hometownCardShare";
-import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function HometownCardSheet() {
-  const router = useRouter();
+  const { isHydrated, authSession } = useAppFlow();
+
+  if (!isHydrated) {
+    return null;
+  }
+
+  if (!authSession?.user) {
+    return <Redirect href="/" />;
+  }
+
+  return (
+    <AppBottomSheet snapPoints={["85%", "95%"]}>
+      <HometownCardSheetBody />
+    </AppBottomSheet>
+  );
+}
+
+function HometownCardSheetBody() {
+  const closeSheet = useAppBottomSheetClose();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const {
     state,
-    isHydrated,
-    authSession,
     liveHouseholds,
     myHousehold,
     isLoadingDiscovery,
@@ -74,14 +89,6 @@ export default function HometownCardSheet() {
       AccessibilityInfo.announceForAccessibility(statusNotice);
     }
   }, [statusNotice]);
-
-  if (!isHydrated) {
-    return null;
-  }
-
-  if (!authSession?.user) {
-    return <Redirect href="/" />;
-  }
 
   const isBusy = busyAction !== null;
   const isDiscoveryPending = isLoadingDiscovery || Boolean(discoveryError);
@@ -142,174 +149,172 @@ export default function HometownCardSheet() {
   }
 
   return (
-    <AppBottomSheet snapPoints={["85%", "95%"]}>
-      <SheetScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        bottomPadding={16}
-      >
-        <View style={styles.headerRow}>
-          <Text style={styles.title}>Share Hometown Card</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={8}
-            style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
-            disabled={isBusy}
-            onPress={() => dismissOrReturnHome(router)}
-          >
-            <Ionicons name="close" size={20} color="#475569" />
-          </Pressable>
-        </View>
-        <Text style={styles.subtitle}>
-          Aggregate household counts only—exact address and phone stay private.
-        </Text>
+    <SheetScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      bottomPadding={16}
+    >
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>Share Hometown Card</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={8}
+          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={closeSheet}
+        >
+          <Ionicons name="close" size={20} color="#475569" />
+        </Pressable>
+      </View>
+      <Text style={styles.subtitle}>
+        Aggregate household counts only—exact address and phone stay private.
+      </Text>
 
-        <View style={styles.formatRow} accessibilityRole="tablist">
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: format === "group" }}
-            disabled={isBusy}
-            style={[styles.formatPill, format === "group" && styles.formatPillActive]}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setFormat("group");
-            }}
-          >
-            <Ionicons
-              name="chatbubbles-outline"
-              size={15}
-              color={format === "group" ? "#FFFFFF" : "#0F172A"}
-            />
-            <Text style={[styles.formatText, format === "group" && styles.formatTextActive]}>
-              WhatsApp Group (4:5)
-            </Text>
-          </Pressable>
+      <View style={styles.formatRow} accessibilityRole="tablist">
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: format === "group" }}
+          disabled={isBusy}
+          style={[styles.formatPill, format === "group" && styles.formatPillActive]}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setFormat("group");
+          }}
+        >
+          <Ionicons
+            name="chatbubbles-outline"
+            size={15}
+            color={format === "group" ? "#FFFFFF" : "#0F172A"}
+          />
+          <Text style={[styles.formatText, format === "group" && styles.formatTextActive]}>
+            WhatsApp Group (4:5)
+          </Text>
+        </Pressable>
 
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: format === "status" }}
-            disabled={isBusy}
-            style={[styles.formatPill, format === "status" && styles.formatPillActive]}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setFormat("status");
-            }}
-          >
-            <Ionicons
-              name="phone-portrait-outline"
-              size={15}
-              color={format === "status" ? "#FFFFFF" : "#0F172A"}
-            />
-            <Text style={[styles.formatText, format === "status" && styles.formatTextActive]}>
-              WhatsApp Status (9:16)
-            </Text>
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: format === "status" }}
+          disabled={isBusy}
+          style={[styles.formatPill, format === "status" && styles.formatPillActive]}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setFormat("status");
+          }}
+        >
+          <Ionicons
+            name="phone-portrait-outline"
+            size={15}
+            color={format === "status" ? "#FFFFFF" : "#0F172A"}
+          />
+          <Text style={[styles.formatText, format === "status" && styles.formatTextActive]}>
+            WhatsApp Status (9:16)
+          </Text>
+        </Pressable>
+      </View>
 
-        <View style={styles.previewStage}>
+      <View style={styles.previewStage}>
+        <View
+          style={{
+            width: scaledWidth,
+            height: scaledHeight,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           <View
             style={{
-              width: scaledWidth,
-              height: scaledHeight,
-              alignItems: "center",
-              justifyContent: "center",
+              width: cardWidth,
+              height: cardHeight,
+              transform: [{ scale: previewScale }],
             }}
           >
-            <View
-              style={{
-                width: cardWidth,
-                height: cardHeight,
-                transform: [{ scale: previewScale }],
-              }}
-            >
-              <HometownShareCard ref={cardRef} model={model} format={format} />
-            </View>
+            <HometownShareCard ref={cardRef} model={model} format={format} />
           </View>
         </View>
+      </View>
 
-        {isLoadingDiscovery ? (
-          <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
-            <ActivityIndicator size="small" color="#0F766E" />
-            <Text style={styles.noticeText}>
-              Updating household count for your current filters...
-            </Text>
-          </View>
-        ) : null}
+      {isLoadingDiscovery ? (
+        <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
+          <ActivityIndicator size="small" color="#0F766E" />
+          <Text style={styles.noticeText}>
+            Updating household count for your current filters...
+          </Text>
+        </View>
+      ) : null}
 
-        {discoveryError ? (
-          <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
-            <Ionicons name="warning" size={16} color="#B91C1C" />
-            <Text style={styles.errorText}>{discoveryError}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading household count"
-              onPress={() => void refreshLiveDiscovery()}
-            >
-              <Text style={styles.retryLink}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {statusNotice ? (
-          <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
-            <Ionicons name="checkmark-circle" size={16} color="#0F766E" />
-            <Text style={styles.noticeText}>{statusNotice}</Text>
-          </View>
-        ) : null}
-
-        {errorMessage ? (
-          <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
-            <Ionicons name="warning" size={16} color="#B91C1C" />
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.actionsRow}>
+      {discoveryError ? (
+        <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{discoveryError}</Text>
           <Pressable
             accessibilityRole="button"
-            style={[styles.primaryButton, shareDisabled && styles.buttonDisabled]}
-            disabled={shareDisabled}
-            onPress={() => void handleShareImage()}
+            accessibilityLabel="Retry loading household count"
+            onPress={() => void refreshLiveDiscovery()}
           >
-            {busyAction === "image" ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Ionicons name="image-outline" size={18} color="#FFFFFF" />
-            )}
-            <Text
-              style={styles.primaryButtonText}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-            >
-              Share Image
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            style={[styles.whatsappButton, shareDisabled && styles.buttonDisabled]}
-            disabled={shareDisabled}
-            onPress={() => void handleShareWhatsappText()}
-          >
-            {busyAction === "text" ? (
-              <ActivityIndicator size="small" color="#15803D" />
-            ) : (
-              <Ionicons name="logo-whatsapp" size={18} color="#15803D" />
-            )}
-            <Text
-              style={styles.whatsappButtonText}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-            >
-              WhatsApp Link
-            </Text>
+            <Text style={styles.retryLink}>Retry</Text>
           </Pressable>
         </View>
-      </SheetScrollView>
-    </AppBottomSheet>
+      ) : null}
+
+      {statusNotice ? (
+        <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
+          <Ionicons name="checkmark-circle" size={16} color="#0F766E" />
+          <Text style={styles.noticeText}>{statusNotice}</Text>
+        </View>
+      ) : null}
+
+      {errorMessage ? (
+        <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.actionsRow}>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.primaryButton, shareDisabled && styles.buttonDisabled]}
+          disabled={shareDisabled}
+          onPress={() => void handleShareImage()}
+        >
+          {busyAction === "image" ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="image-outline" size={18} color="#FFFFFF" />
+          )}
+          <Text
+            style={styles.primaryButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            Share Image
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.whatsappButton, shareDisabled && styles.buttonDisabled]}
+          disabled={shareDisabled}
+          onPress={() => void handleShareWhatsappText()}
+        >
+          {busyAction === "text" ? (
+            <ActivityIndicator size="small" color="#15803D" />
+          ) : (
+            <Ionicons name="logo-whatsapp" size={18} color="#15803D" />
+          )}
+          <Text
+            style={styles.whatsappButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            WhatsApp Link
+          </Text>
+        </Pressable>
+      </View>
+    </SheetScrollView>
   );
 }
 

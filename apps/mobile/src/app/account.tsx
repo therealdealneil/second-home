@@ -1,8 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
-import { buildHouseholdInviteWhatsappUrl } from "@second-home/shared";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
+import {
+  buildHouseholdInviteWhatsappUrl,
+  searchGujaratLocations,
+  validateCapturedGpsFix,
+  type BlockedHouseholdSummary,
+  type GujaratLocation,
+} from "@second-home/shared";
 import * as Haptics from "expo-haptics";
+import * as Location from "expo-location";
 import { Redirect, useRouter } from "expo-router";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,11 +21,13 @@ import {
   Text,
   View,
 } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { SheetScrollView } from "@/components/SheetScrollView";
+import { fetchBlockedHouseholds } from "@/lib/api";
 import { clearStoredAppleAttestKey } from "@/lib/attestation";
-import { dismissOrReturnHome, openLegalUrl } from "@/lib/navigation";
+import { openLegalUrl } from "@/lib/navigation";
+import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -45,21 +55,7 @@ function confirmDialog(
 }
 
 export default function AccountSheet() {
-  const router = useRouter();
-  const {
-    state,
-    isHydrated,
-    authSession,
-    accountStatus,
-    myHousehold,
-    myProfile,
-    setWhatsappAlertsOptIn,
-    signOut,
-    deleteAccount,
-  } = useAppFlow();
-  const [busyAction, setBusyAction] = useState<"sign_out" | "delete" | "alerts" | null>(null);
-  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { isHydrated, authSession } = useAppFlow();
 
   if (!isHydrated) {
     return null;
@@ -67,6 +63,203 @@ export default function AccountSheet() {
 
   if (!authSession?.user) {
     return <Redirect href="/" />;
+  }
+
+  return (
+    <AppBottomSheet snapPoints={["80%", "92%"]}>
+      <AccountSheetBody />
+    </AppBottomSheet>
+  );
+}
+
+function AccountSheetBody() {
+  const router = useRouter();
+  const closeSheet = useAppBottomSheetClose();
+  const {
+    state,
+    authSession,
+    accountStatus,
+    myHousehold,
+    myProfile,
+    setWhatsappAlertsOptIn,
+    updateMyHometown,
+    updateHouseholdLocation,
+    unblockHousehold,
+    signOut,
+    deleteAccount,
+  } = useAppFlow();
+  const [busyAction, setBusyAction] = useState<
+    "sign_out" | "delete" | "alerts" | "unblock" | "hometown" | "location" | null
+  >(null);
+  const [isEditingHometown, setIsEditingHometown] = useState(false);
+  const [hometownQuery, setHometownQuery] = useState("");
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [blockedHouseholds, setBlockedHouseholds] = useState<BlockedHouseholdSummary[]>([]);
+  const [isLoadingBlocked, setIsLoadingBlocked] = useState(false);
+  const [blockedError, setBlockedError] = useState<string | null>(null);
+  const blockedRequestGenRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const activeUserIdRef = useRef<string | null>(authSession?.user?.id ?? null);
+  useEffect(() => {
+    activeUserIdRef.current = authSession?.user?.id ?? null;
+  }, [authSession?.user?.id]);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadBlockedHouseholds = useCallback(async () => {
+    if (!getSupabaseClient() || !authSession?.user?.id) {
+      return;
+    }
+    const gen = ++blockedRequestGenRef.current;
+    setIsLoadingBlocked(true);
+    setBlockedError(null);
+    try {
+      const rows = await fetchBlockedHouseholds();
+      if (gen === blockedRequestGenRef.current) {
+        setBlockedHouseholds(rows);
+      }
+    } catch (err) {
+      if (gen === blockedRequestGenRef.current) {
+        setBlockedError(
+          err instanceof Error ? err.message : "Unable to load blocked families right now.",
+        );
+      }
+    } finally {
+      if (gen === blockedRequestGenRef.current) {
+        setIsLoadingBlocked(false);
+      }
+    }
+  }, [authSession?.user?.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return loadBlockedHouseholds();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadBlockedHouseholds]);
+
+  const hometownSuggestions = useMemo(
+    () => (isEditingHometown ? searchGujaratLocations(hometownQuery, 6) : []),
+    [hometownQuery, isEditingHometown],
+  );
+
+  async function runSelectHometown(origin: GujaratLocation) {
+    setErrorMessage(null);
+    setLocationNotice(null);
+    setBusyAction("hometown");
+    try {
+      await updateMyHometown(origin);
+      setIsEditingHometown(false);
+      setHometownQuery("");
+      setLocationNotice(`Gujarat origin updated to ${origin.displayName}.`);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Unable to update your Gujarat origin right now.",
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function runUpdateLocationViaGps() {
+    const initiatingUserId = authSession?.user?.id ?? null;
+    setErrorMessage(null);
+    setLocationNotice(null);
+    setBusyAction("location");
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!isMountedRef.current || activeUserIdRef.current !== initiatingUserId) {
+        return;
+      }
+      if (permission.status !== "granted") {
+        setErrorMessage("Location permission is required to update your San Antonio area.");
+        return;
+      }
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      if (!isMountedRef.current || activeUserIdRef.current !== initiatingUserId) {
+        return;
+      }
+      const validation = validateCapturedGpsFix({
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+        mocked: position.mocked === true,
+      });
+      if (!validation.ok) {
+        setErrorMessage(
+          validation.reason === "mock_gps"
+            ? "Mock GPS detected. Disable simulated location apps and try again."
+            : "Your current GPS fix appears outside Greater San Antonio.",
+        );
+        return;
+      }
+      const wasVerifiedLocal = Boolean(myHousehold?.isVerifiedLocal);
+      const updated = await updateHouseholdLocation({
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+        accuracyMeters: position.coords.accuracy ?? null,
+        mocked: position.mocked === true,
+      });
+      if (!isMountedRef.current || activeUserIdRef.current !== initiatingUserId) {
+        return;
+      }
+      setLocationNotice(
+        wasVerifiedLocal && !updated.isVerifiedLocal
+          ? `San Antonio area updated to ${updated.neighborhoodName}. Verified Local badge reset until your next check-ins.`
+          : `San Antonio area updated to ${updated.neighborhoodName}.`,
+      );
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      if (isMountedRef.current && activeUserIdRef.current === initiatingUserId) {
+        setErrorMessage(
+          err instanceof Error ? err.message : "Unable to update your San Antonio location.",
+        );
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setBusyAction(null);
+      }
+    }
+  }
+
+  async function runUnblockHousehold(household: BlockedHouseholdSummary) {
+    setErrorMessage(null);
+    setBusyAction("unblock");
+    setUnblockingId(household.householdId);
+    blockedRequestGenRef.current += 1;
+    try {
+      await unblockHousehold(household.householdId);
+      setBlockedHouseholds((prev) =>
+        prev.filter((item) => item.householdId !== household.householdId),
+      );
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : `Unable to unblock ${household.displayLabel}.`,
+      );
+    } finally {
+      setIsLoadingBlocked(false);
+      setUnblockingId(null);
+      setBusyAction(null);
+    }
+  }
+
+  if (!authSession?.user) {
+    return null;
   }
 
   const isBusy = busyAction !== null;
@@ -139,24 +332,31 @@ export default function AccountSheet() {
   }
 
   return (
-    <AppBottomSheet snapPoints={["80%", "92%"]}>
-      <SheetScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        bottomPadding={16}
-      >
-        <View style={styles.headerRow}>
-          <Text style={styles.title}>Your Account</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            hitSlop={8}
-            style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
-            disabled={isBusy}
-            onPress={() => dismissOrReturnHome(router)}
-          >
-            <Ionicons name="close" size={20} color="#475569" />
-          </Pressable>
+    <SheetScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      bottomPadding={16}
+    >
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>Your Account</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          hitSlop={8}
+          style={[styles.closeIconBtn, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={closeSheet}
+        >
+          <Ionicons name="close" size={20} color="#475569" />
+        </Pressable>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Status</Text>
+          <View style={styles.statusPill}>
+            <Text style={styles.statusPillText}>{statusLabel}</Text>
+          </View>
         </View>
 
         {myProfile ? (
@@ -204,215 +404,353 @@ export default function AccountSheet() {
           </Pressable>
         ) : null}
 
-        <View style={styles.card}>
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>Status</Text>
-            <View style={styles.statusPill}>
-              <Text style={styles.statusPillText}>{statusLabel}</Text>
-            </View>
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>WhatsApp Phone</Text>
+          <View style={styles.verifiedRow}>
+            <Ionicons
+              name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
+              size={15}
+              color={isPhoneVerified ? "#0F766E" : "#B45309"}
+            />
+            <Text style={styles.rowValue}>
+              {isPhoneVerified ? "Verified (private)" : "Pending verification"}
+            </Text>
           </View>
+        </View>
 
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>WhatsApp Phone</Text>
-            <View style={styles.verifiedRow}>
-              <Ionicons
-                name={isPhoneVerified ? "checkmark-circle" : "time-outline"}
-                size={15}
-                color={isPhoneVerified ? "#0F766E" : "#B45309"}
-              />
-              <Text style={styles.rowValue}>
-                {isPhoneVerified ? "Verified (private)" : "Pending verification"}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.row}>
+        <View style={styles.row}>
+          <View style={styles.locationLabelCol}>
             <Text style={styles.rowLabel}>San Antonio Area</Text>
+            {myHousehold && !myHousehold.isHouseholdAdmin ? (
+              <Text style={styles.alertSub}>Managed by household admin</Text>
+            ) : null}
+          </View>
+          <View style={styles.locationValueCol}>
             <Text style={styles.rowValue}>
               {state.confirmedNeighborhood?.label ?? "Not confirmed"}
             </Text>
+            {myHousehold?.isHouseholdAdmin ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Update San Antonio location via GPS"
+                disabled={isBusy}
+                style={[styles.inlineActionBtn, isBusy && styles.buttonDisabled]}
+                onPress={() =>
+                  confirmDialog(
+                    "Update San Antonio location?",
+                    "Uses your live hardware GPS to move the shared household pin (cooldown: 30 days after the first 24 hours). Moving more than 2 miles resets Verified Local.",
+                    "Update via GPS",
+                    () => void runUpdateLocationViaGps(),
+                  )
+                }
+              >
+                {busyAction === "location" ? (
+                  <ActivityIndicator size="small" color="#0F766E" />
+                ) : (
+                  <Text style={styles.inlineActionText}>Update via GPS</Text>
+                )}
+              </Pressable>
+            ) : null}
           </View>
+        </View>
 
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>Gujarat Origin</Text>
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>Gujarat Origin</Text>
+          <View style={styles.locationValueCol}>
             <Text style={styles.rowValue}>
               {state.selectedOrigin?.displayName ?? "Not selected"}
             </Text>
-          </View>
-
-          {myHousehold ? (
-            <>
-              <View style={styles.row}>
-                <Text style={styles.rowLabel}>Trust Badges</Text>
-                <View style={styles.trustBadgesWrap}>
-                  {myHousehold.isVerifiedLocal ? (
-                    <View style={styles.verifiedBadgePill}>
-                      <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
-                      <Text style={styles.verifiedBadgePillText}>Verified Local</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.trustPendingText}>
-                      Unverified — check in over 7 days in San Antonio
-                    </Text>
-                  )}
-                  {myHousehold.isHometownVisitVerified ? (
-                    <View style={styles.hometownVisitBadgePill}>
-                      <Ionicons name="airplane" size={12} color="#0369A1" />
-                      <Text style={styles.hometownVisitBadgePillText}>Hometown Visit</Text>
-                    </View>
-                  ) : null}
-                </View>
-              </View>
-
-              <View style={styles.row}>
-                <View style={styles.alertCol}>
-                  <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
-                  <Text style={styles.alertSub}>
-                    Alert on WhatsApp when district neighbors join within 10 mi
-                  </Text>
-                </View>
-                <Switch
-                  accessibilityLabel="WhatsApp Match Alerts"
-                  disabled={isBusy}
-                  value={myHousehold.whatsappAlertsOptIn}
-                  trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
-                  onValueChange={(nextValue) => {
-                    setErrorMessage(null);
-                    setBusyAction("alerts");
-                    void setWhatsappAlertsOptIn(nextValue)
-                      .catch((err) => {
-                        setErrorMessage(
-                          err instanceof Error
-                            ? err.message
-                            : "Unable to update WhatsApp alert preference.",
-                        );
-                      })
-                      .finally(() => setBusyAction(null));
-                  }}
-                />
-              </View>
-            </>
-          ) : null}
-        </View>
-
-        <View style={styles.quickActionsCol}>
-          {myHousehold?.inviteCode ? (
             <Pressable
               accessibilityRole="button"
-              style={styles.inviteBtn}
+              accessibilityLabel={
+                isEditingHometown ? "Cancel editing Gujarat origin" : "Edit Gujarat origin"
+              }
+              disabled={isBusy || !myHousehold}
+              style={[styles.inlineActionBtn, (isBusy || !myHousehold) && styles.buttonDisabled]}
               onPress={() => {
-                const code = myHousehold.inviteCode;
-                if (!code) return;
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
-                  setInviteNotice(
-                    opened
-                      ? "WhatsApp invite opened."
-                      : `WhatsApp unavailable — share code: ${code}`,
-                  );
-                });
+                setErrorMessage(null);
+                setLocationNotice(null);
+                setIsEditingHometown((prev) => !prev);
+                setHometownQuery("");
               }}
             >
-              <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
-              <Text style={styles.inviteBtnText}>Invite Family · {myHousehold.inviteCode}</Text>
+              <Text style={styles.inlineActionText}>{isEditingHometown ? "Cancel" : "Edit"}</Text>
             </Pressable>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            style={styles.shareCardBtn}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/hometown-card");
-            }}
-          >
-            <Ionicons name="share-social-outline" size={17} color="#0F766E" />
-            <Text style={styles.shareCardBtnText}>Share Hometown Card</Text>
-          </Pressable>
-
-          {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
+          </View>
         </View>
 
-        {errorMessage ? (
-          <View style={styles.errorBanner}>
-            <Ionicons name="warning" size={16} color="#B91C1C" />
-            <Text style={styles.errorText}>{errorMessage}</Text>
+        {isEditingHometown ? (
+          <View style={styles.hometownEditorBox}>
+            <BottomSheetTextInput
+              accessibilityLabel="Search Gujarat hometown"
+              style={styles.hometownInput}
+              value={hometownQuery}
+              onChangeText={setHometownQuery}
+              placeholder="Search city, taluka, or district..."
+              placeholderTextColor="#94A3B8"
+              editable={!isBusy}
+              autoCorrect={false}
+            />
+            {busyAction === "hometown" ? (
+              <ActivityIndicator size="small" color="#0F766E" />
+            ) : (
+              <View style={styles.hometownResults}>
+                {hometownSuggestions.map((loc) => (
+                  <Pressable
+                    key={loc.id}
+                    accessibilityRole="button"
+                    style={styles.hometownOptionRow}
+                    disabled={isBusy}
+                    onPress={() => void runSelectHometown(loc)}
+                  >
+                    <Text style={styles.hometownOptionName} numberOfLines={1}>
+                      {loc.displayName}
+                    </Text>
+                    <Text style={styles.hometownOptionMeta}>{loc.type}</Text>
+                  </Pressable>
+                ))}
+                {hometownSuggestions.length === 0 ? (
+                  <Text style={styles.emptyBlockedText}>No matching Gujarat locations.</Text>
+                ) : null}
+              </View>
+            )}
+            <Text style={styles.alertSub}>
+              Changing your hometown resets the Hometown Visit badge (7-day cooldown after the first
+              24 hours).
+            </Text>
           </View>
         ) : null}
 
-        <View style={styles.accountActionsRow}>
+        {locationNotice ? <Text style={styles.locationNotice}>{locationNotice}</Text> : null}
+
+        {myHousehold ? (
+          <>
+            <View style={styles.row}>
+              <Text style={styles.rowLabel}>Trust Badges</Text>
+              <View style={styles.trustBadgesWrap}>
+                {myHousehold.isVerifiedLocal ? (
+                  <View style={styles.verifiedBadgePill}>
+                    <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                    <Text style={styles.verifiedBadgePillText}>Verified Local</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.trustPendingText}>
+                    Unverified — check in over 7 days in San Antonio
+                  </Text>
+                )}
+                {myHousehold.isHometownVisitVerified ? (
+                  <View style={styles.hometownVisitBadgePill}>
+                    <Ionicons name="airplane" size={12} color="#0369A1" />
+                    <Text style={styles.hometownVisitBadgePillText}>Hometown Visit</Text>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.row}>
+              <View style={styles.alertCol}>
+                <Text style={styles.rowLabel}>WhatsApp Match Alerts</Text>
+                <Text style={styles.alertSub}>
+                  Alert on WhatsApp when district neighbors join within 10 mi
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="WhatsApp Match Alerts"
+                disabled={isBusy}
+                value={myHousehold.whatsappAlertsOptIn}
+                trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+                onValueChange={(nextValue) => {
+                  setErrorMessage(null);
+                  setBusyAction("alerts");
+                  void setWhatsappAlertsOptIn(nextValue)
+                    .catch((err) => {
+                      setErrorMessage(
+                        err instanceof Error
+                          ? err.message
+                          : "Unable to update WhatsApp alert preference.",
+                      );
+                    })
+                    .finally(() => setBusyAction(null));
+                }}
+              />
+            </View>
+          </>
+        ) : null}
+      </View>
+
+      <View style={styles.quickActionsCol}>
+        {myHousehold?.inviteCode ? (
           <Pressable
             accessibilityRole="button"
-            style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
-            disabled={isBusy}
-            onPress={() =>
-              confirmDialog(
-                "Sign out?",
-                "You can sign back in anytime with Apple or Google.",
-                "Sign Out",
-                () => void runSignOut(),
-              )
-            }
+            style={styles.inviteBtn}
+            onPress={() => {
+              const code = myHousehold.inviteCode;
+              if (!code) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              void openWhatsappUrl(buildHouseholdInviteWhatsappUrl(code)).then((opened) => {
+                setInviteNotice(
+                  opened ? "WhatsApp invite opened." : `WhatsApp unavailable — share code: ${code}`,
+                );
+              });
+            }}
           >
-            {busyAction === "sign_out" ? (
-              <ActivityIndicator size="small" color="#0F172A" />
-            ) : (
-              <Ionicons name="log-out-outline" size={17} color="#0F172A" />
-            )}
-            <Text
-              style={styles.signOutButtonText}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-            >
-              Sign Out
-            </Text>
+            <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
+            <Text style={styles.inviteBtnText}>Invite Family · {myHousehold.inviteCode}</Text>
           </Pressable>
+        ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
-            disabled={isBusy}
-            onPress={() =>
-              confirmDialog(
-                "Delete account permanently?",
-                "Permanently deletes your account, connections, and household pin if no other family members remain. This cannot be undone.",
-                "Delete Account",
-                () => void runDeleteAccount(),
-              )
-            }
-          >
-            {busyAction === "delete" ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Ionicons name="trash-outline" size={16} color="#FFFFFF" />
-            )}
-            <Text
-              style={styles.deleteButtonText}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-            >
-              Delete Account
-            </Text>
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.shareCardBtn}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            router.push("/hometown-card");
+          }}
+        >
+          <Ionicons name="share-social-outline" size={17} color="#0F766E" />
+          <Text style={styles.shareCardBtnText}>Share Hometown Card</Text>
+        </Pressable>
 
-        <View style={styles.legalLinksRow}>
-          <Pressable
-            onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}
-          >
-            <Text style={styles.legalLink}>Privacy Policy</Text>
-          </Pressable>
-          <Text style={styles.legalDivider}>·</Text>
-          <Pressable
-            onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}
-          >
-            <Text style={styles.legalLink}>Terms of Service</Text>
-          </Pressable>
+        {inviteNotice ? <Text style={styles.inviteNotice}>{inviteNotice}</Text> : null}
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <Text style={styles.sectionTitle}>Blocked Families</Text>
+          {isLoadingBlocked ? (
+            <ActivityIndicator size="small" color="#0F766E" />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refresh blocked families"
+              hitSlop={6}
+              disabled={isBusy}
+              onPress={() => void loadBlockedHouseholds()}
+            >
+              <Ionicons name="refresh" size={16} color="#475569" />
+            </Pressable>
+          )}
         </View>
-      </SheetScrollView>
-    </AppBottomSheet>
+        {blockedError ? (
+          <Text style={styles.trustPendingText}>{blockedError}</Text>
+        ) : blockedHouseholds.length === 0 && !isLoadingBlocked ? (
+          <Text style={styles.emptyBlockedText}>You haven&apos;t blocked any families.</Text>
+        ) : (
+          <View style={styles.blockedList}>
+            {blockedHouseholds.map((item) => {
+              const isRowBusy = unblockingId === item.householdId;
+              return (
+                <View key={item.householdId} style={styles.blockedRow}>
+                  <View style={styles.blockedInfo}>
+                    <Text style={styles.blockedName} numberOfLines={1}>
+                      {item.displayLabel}
+                    </Text>
+                    <Text style={styles.blockedMeta} numberOfLines={1}>
+                      {item.neighborhoodName}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Unblock ${item.displayLabel}`}
+                    disabled={isBusy}
+                    style={[styles.unblockBtn, isBusy && styles.buttonDisabled]}
+                    onPress={() =>
+                      confirmDialog(
+                        `Unblock ${item.displayLabel}?`,
+                        "They will be able to appear on your map again as an unconnected household. Previous connections and WhatsApp links are not restored.",
+                        "Unblock",
+                        () => void runUnblockHousehold(item),
+                      )
+                    }
+                  >
+                    {isRowBusy ? (
+                      <ActivityIndicator size="small" color="#0F766E" />
+                    ) : (
+                      <Text style={styles.unblockBtnText}>Unblock</Text>
+                    )}
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      {errorMessage ? (
+        <View style={styles.errorBanner}>
+          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.accountActionsRow}>
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.signOutButton, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() =>
+            confirmDialog(
+              "Sign out?",
+              "You can sign back in anytime with Apple or Google.",
+              "Sign Out",
+              () => void runSignOut(),
+            )
+          }
+        >
+          {busyAction === "sign_out" ? (
+            <ActivityIndicator size="small" color="#0F172A" />
+          ) : (
+            <Ionicons name="log-out-outline" size={17} color="#0F172A" />
+          )}
+          <Text
+            style={styles.signOutButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            Sign Out
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.deleteButton, isBusy && styles.buttonDisabled]}
+          disabled={isBusy}
+          onPress={() =>
+            confirmDialog(
+              "Delete account permanently?",
+              "Permanently deletes your account, connections, and household pin if no other family members remain. This cannot be undone.",
+              "Delete Account",
+              () => void runDeleteAccount(),
+            )
+          }
+        >
+          {busyAction === "delete" ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="trash-outline" size={16} color="#FFFFFF" />
+          )}
+          <Text
+            style={styles.deleteButtonText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+          >
+            Delete Account
+          </Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.legalLinksRow}>
+        <Pressable onPress={() => void openLegalUrl(privacyUrl, "Privacy Policy", setErrorMessage)}>
+          <Text style={styles.legalLink}>Privacy Policy</Text>
+        </Pressable>
+        <Text style={styles.legalDivider}>·</Text>
+        <Pressable onPress={() => void openLegalUrl(termsUrl, "Terms of Service", setErrorMessage)}>
+          <Text style={styles.legalLink}>Terms of Service</Text>
+        </Pressable>
+      </View>
+    </SheetScrollView>
   );
 }
 
@@ -465,6 +803,58 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#475569",
   },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  emptyBlockedText: {
+    fontSize: 12,
+    color: "#64748B",
+  },
+  blockedList: {
+    gap: 8,
+  },
+  blockedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  blockedInfo: {
+    flex: 1,
+    gap: 1,
+  },
+  blockedName: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  blockedMeta: {
+    fontSize: 11,
+    color: "#64748B",
+  },
+  unblockBtn: {
+    backgroundColor: "#F0FDFA",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+    minWidth: 68,
+    alignItems: "center",
+  },
+  unblockBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
   rowValue: {
     fontSize: 13,
     fontWeight: "700",
@@ -485,6 +875,77 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: "#64748B",
     lineHeight: 15,
+  },
+  locationLabelCol: {
+    gap: 2,
+  },
+  locationValueCol: {
+    alignItems: "flex-end",
+    gap: 4,
+    flexShrink: 1,
+  },
+  inlineActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: "#F0FDFA",
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+    minWidth: 50,
+    alignItems: "center",
+  },
+  inlineActionText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0F766E",
+  },
+  hometownEditorBox: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+  },
+  hometownInput: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    fontSize: 13,
+    color: "#0F172A",
+  },
+  hometownResults: {
+    gap: 4,
+  },
+  hometownOptionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: "#F8FAFC",
+  },
+  hometownOptionName: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0F172A",
+  },
+  hometownOptionMeta: {
+    fontSize: 10,
+    fontWeight: "600",
+    color: "#64748B",
+    textTransform: "capitalize",
+  },
+  locationNotice: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0F766E",
   },
   statusPill: {
     backgroundColor: "#CCFBF1",

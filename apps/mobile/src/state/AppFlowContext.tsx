@@ -25,6 +25,7 @@ import {
   type ConnectionRelationshipType,
   type CreateCommunityPinPayload,
   type DiscoveryFilters,
+  type GujaratLocation,
   type HouseholdConnectionBadge,
   type LatLng,
   type LifeStage,
@@ -56,6 +57,9 @@ import type { RawGpsFix } from "@/hooks/useSanAntonioLocation";
 import { useForegroundGpsHeartbeat } from "@/hooks/useForegroundGpsHeartbeat";
 import {
   blockLiveUser,
+  unblockLiveHousehold,
+  updateLiveHouseholdLocation,
+  updateLiveMyHometown,
   createLiveCommunityPin,
   createLiveHousehold,
   fetchCurrentUserProfileAndHousehold,
@@ -108,6 +112,7 @@ export type MyHouseholdSummary = {
   neighborhoodName: string | null;
   isVerifiedLocal: boolean;
   isHometownVisitVerified: boolean;
+  isHouseholdAdmin: boolean;
   whatsappAlertsOptIn: boolean;
 };
 
@@ -203,8 +208,14 @@ type AppFlowContextValue = {
     householdId: string;
     memberUserIds: readonly string[];
   }) => Promise<void>;
+  unblockHousehold: (householdId: string) => Promise<void>;
   reportMember: (userId: string, reasonCode: ReportReasonCode) => Promise<void>;
   setWhatsappAlertsOptIn: (enabled: boolean) => Promise<void>;
+  updateMyHometown: (origin: GujaratLocation) => Promise<void>;
+  updateHouseholdLocation: (gps: RawGpsFix) => Promise<{
+    neighborhoodName: string;
+    isVerifiedLocal: boolean;
+  }>;
   applyTrustFlags: (flags: { isVerifiedLocal: boolean; isHometownVisitVerified: boolean }) => void;
   refreshCommunityPins: (categoryOverride?: CommunityPinCategory | null) => Promise<void>;
   toggleShowCommunityPins: () => void;
@@ -270,6 +281,8 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
   const profileRequestGenRef = useRef(0);
   const connectionsRequestGenRef = useRef(0);
   const connectionsLoadingGenRef = useRef(0);
+  const blockedMembersByHouseholdRef = useRef<Map<string, readonly string[]>>(new Map());
+  const locationMutationGenRef = useRef(0);
   const connectedHouseholdsGenRef = useRef(0);
   const vouchMutationGenRef = useRef(0);
   const pendingVouchSyncRef = useRef<{ userId: string; userIds: string[] } | null>(null);
@@ -299,6 +312,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const loadMyProfileAndConnections = useCallback(async (userId: string) => {
     const startingVouchGen = vouchMutationGenRef.current;
+    const startingLocationGen = locationMutationGenRef.current;
     const startingLifetime = accountLifetimeIdRef.current;
     const profileGen = ++profileRequestGenRef.current;
     const connGen = ++connectionsRequestGenRef.current;
@@ -324,7 +338,10 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (profileGen === profileRequestGenRef.current) {
+      if (
+        profileGen === profileRequestGenRef.current &&
+        startingLocationGen === locationMutationGenRef.current
+      ) {
         if (profileResult.status === "fulfilled" && profileResult.value) {
           const { profile, household, inviteCode } = profileResult.value;
           setMyHousehold({
@@ -335,6 +352,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             neighborhoodName: household.neighborhood_name,
             isVerifiedLocal: household.is_verified_local,
             isHometownVisitVerified: profile.is_hometown_visit_verified,
+            isHouseholdAdmin: profile.is_household_admin,
             whatsappAlertsOptIn: profile.whatsapp_alerts_opt_in,
           });
           setMyProfile({
@@ -872,6 +890,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             neighborhoodName: joined.neighborhoodName,
             isVerifiedLocal: joined.isVerifiedLocal,
             isHometownVisitVerified: false,
+            isHouseholdAdmin: false,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setMyProfile({
@@ -914,6 +933,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
             neighborhoodName: created.neighborhoodName,
             isVerifiedLocal: created.isVerifiedLocal,
             isHometownVisitVerified: false,
+            isHouseholdAdmin: true,
             whatsappAlertsOptIn: options?.whatsappAlertsOptIn ?? false,
           });
           setMyProfile({
@@ -1289,8 +1309,17 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
 
   const blockHousehold = useCallback(
     async (params: { householdId: string; memberUserIds: readonly string[] }) => {
-      if (getSupabaseClient() && authSession?.user?.id && params.memberUserIds.length > 0) {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
+      blockedMembersByHouseholdRef.current.set(params.householdId, params.memberUserIds);
+      if (getSupabaseClient() && initiatingUserId && params.memberUserIds.length > 0) {
         await Promise.all(params.memberUserIds.map((userId) => blockLiveUser(userId)));
+      }
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return;
       }
       trackedDispatch({
         type: "BLOCK_HOUSEHOLD",
@@ -1304,9 +1333,92 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       setLiveConnections((prev) =>
         prev.filter((conn) => conn.counterpartHouseholdId !== params.householdId),
       );
-      await refreshLiveConnections().catch(() => undefined);
+      void refreshLiveConnections().catch(() => undefined);
     },
     [authSession?.user?.id, refreshLiveConnections, trackedDispatch],
+  );
+
+  const unblockHousehold = useCallback(
+    async (householdId: string) => {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
+      if (getSupabaseClient() && initiatingUserId) {
+        await unblockLiveHousehold(householdId);
+      }
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return;
+      }
+      const memberUserIds = blockedMembersByHouseholdRef.current.get(householdId);
+      blockedMembersByHouseholdRef.current.delete(householdId);
+      trackedDispatch({
+        type: "UNBLOCK_HOUSEHOLD",
+        householdId,
+        memberUserIds,
+      });
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
+    },
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
+  );
+
+  const updateMyHometown = useCallback(
+    async (origin: GujaratLocation) => {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
+      let nextVerified = false;
+      if (getSupabaseClient() && initiatingUserId) {
+        const result = await updateLiveMyHometown(origin.id);
+        nextVerified = result.is_hometown_visit_verified;
+      }
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return;
+      }
+      locationMutationGenRef.current += 1;
+      trackedDispatch({ type: "SELECT_ORIGIN", origin });
+      setMyHousehold((prev) => (prev ? { ...prev, isHometownVisitVerified: nextVerified } : prev));
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
+    },
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
+  );
+
+  const updateHouseholdLocation = useCallback(
+    async (gps: RawGpsFix): Promise<{ neighborhoodName: string; isVerifiedLocal: boolean }> => {
+      const initiatingUserId = authSession?.user?.id ?? null;
+      const initiatingLifetimeId = accountLifetimeIdRef.current;
+      const updated = await updateLiveHouseholdLocation(gps);
+      const neighborhoodName = updated.neighborhoodName?.trim() || "San Antonio";
+      if (
+        currentUserIdRef.current !== initiatingUserId ||
+        accountLifetimeIdRef.current !== initiatingLifetimeId
+      ) {
+        return { neighborhoodName, isVerifiedLocal: updated.isVerifiedLocal };
+      }
+      locationMutationGenRef.current += 1;
+      trackedDispatch({
+        type: "UPDATE_CONFIRMED_NEIGHBORHOOD",
+        neighborhood: {
+          label: neighborhoodName,
+          fuzzedCenter: { lat: updated.publicLat, lng: updated.publicLng },
+        },
+      });
+      setMyHousehold((prev) =>
+        prev
+          ? {
+              ...prev,
+              neighborhoodName,
+              isVerifiedLocal: updated.isVerifiedLocal,
+            }
+          : prev,
+      );
+      await Promise.allSettled([refreshLiveDiscovery(), refreshLiveConnections()]);
+      return { neighborhoodName, isVerifiedLocal: updated.isVerifiedLocal };
+    },
+    [authSession?.user?.id, refreshLiveConnections, refreshLiveDiscovery, trackedDispatch],
   );
 
   const reportMember = useCallback(
@@ -1327,6 +1439,7 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
     communityPinsGenRef.current += 1;
     currentUserIdRef.current = null;
     accountLifetimeIdRef.current += 1;
+    blockedMembersByHouseholdRef.current.clear();
     setIsLoadingDiscovery(false);
     setIsLoadingConnections(false);
     setDiscoveryError(null);
@@ -1631,8 +1744,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       dismissVouchPrompt,
       blockHousehold,
+      unblockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
+      updateMyHometown,
+      updateHouseholdLocation,
       applyTrustFlags,
       refreshCommunityPins,
       toggleShowCommunityPins,
@@ -1691,8 +1807,11 @@ export function AppFlowProvider({ children }: { children: ReactNode }) {
       vouchMember,
       dismissVouchPrompt,
       blockHousehold,
+      unblockHousehold,
       reportMember,
       setWhatsappAlertsOptIn,
+      updateMyHometown,
+      updateHouseholdLocation,
       applyTrustFlags,
       refreshCommunityPins,
       toggleShowCommunityPins,

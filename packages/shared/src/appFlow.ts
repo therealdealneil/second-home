@@ -61,6 +61,7 @@ export type AppFlowAction =
   | { type: "SET_PENDING_INVITE_CODE"; code: string }
   | { type: "CLEAR_PENDING_INVITE_CODE" }
   | { type: "CONFIRM_NEIGHBORHOOD"; neighborhood: ConfirmedNeighborhood }
+  | { type: "UPDATE_CONFIRMED_NEIGHBORHOOD"; neighborhood: ConfirmedNeighborhood }
   | { type: "EDIT_NEIGHBORHOOD" }
   | { type: "SELECT_ORIGIN"; origin: GujaratLocation }
   | { type: "EDIT_ORIGIN" }
@@ -90,6 +91,7 @@ export type AppFlowAction =
       memberUserIds: readonly string[];
       timestamp?: string;
     }
+  | { type: "UNBLOCK_HOUSEHOLD"; householdId: string; memberUserIds?: readonly string[] }
   | { type: "REPORT_MEMBER"; userId: string; reasonCode: ReportReasonCode }
   | { type: "RESET_FLOW" };
 
@@ -182,6 +184,16 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
         ...state,
         confirmedNeighborhood: action.neighborhood,
         phase: nextPhase,
+      };
+    }
+
+    case "UPDATE_CONFIRMED_NEIGHBORHOOD": {
+      if (!state.isAuthenticated) {
+        return state;
+      }
+      return {
+        ...state,
+        confirmedNeighborhood: action.neighborhood,
       };
     }
 
@@ -432,6 +444,25 @@ export function appFlowReducer(state: AppFlowState, action: AppFlowAction): AppF
       return {
         ...state,
         blockedHouseholdIds,
+        connectionsByUserId: nextConnections,
+      };
+    }
+
+    case "UNBLOCK_HOUSEHOLD": {
+      if (!state.blockedHouseholdIds.includes(action.householdId)) {
+        return state;
+      }
+      const nextConnections = { ...state.connectionsByUserId };
+      if (action.memberUserIds && action.memberUserIds.length > 0) {
+        for (const memberId of action.memberUserIds) {
+          if (nextConnections[memberId]?.status === "blocked") {
+            delete nextConnections[memberId];
+          }
+        }
+      }
+      return {
+        ...state,
+        blockedHouseholdIds: state.blockedHouseholdIds.filter((id) => id !== action.householdId),
         connectionsByUserId: nextConnections,
       };
     }

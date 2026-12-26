@@ -6,16 +6,22 @@ import {
   type WaitlistMetro,
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
-import { dismissOrReturnHome } from "@/lib/navigation";
 
 export default function MetroWaitlistSheet() {
-  const router = useRouter();
+  return (
+    <AppBottomSheet snapPoints={["70%", "90%"]}>
+      <MetroWaitlistSheetBody />
+    </AppBottomSheet>
+  );
+}
+
+function MetroWaitlistSheetBody() {
+  const closeSheet = useAppBottomSheetClose();
   const [metro, setMetro] = useState<WaitlistMetro>("Austin, TX");
   const [customCity, setCustomCity] = useState("");
   // Kept strictly in ephemeral local state — never persisted in AsyncStorage
@@ -60,123 +66,117 @@ export default function MetroWaitlistSheet() {
   }
 
   return (
-    <AppBottomSheet snapPoints={["70%", "90%"]}>
-      <SheetScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        bottomPadding={20}
-      >
-        <Text style={styles.eyebrow}>METRO EXPANSION WAITLIST · F-17</Text>
-        <Text style={styles.title}>We&apos;re currently live in San Antonio!</Text>
-        <Text style={styles.body}>
-          Your GPS appears to be outside the Greater San Antonio launch corridor. Tell us which
-          metro to unlock next and we&apos;ll notify you when your corridor opens.
-        </Text>
+    <SheetScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      bottomPadding={20}
+    >
+      <Text style={styles.eyebrow}>METRO EXPANSION WAITLIST · F-17</Text>
+      <Text style={styles.title}>We&apos;re currently live in San Antonio!</Text>
+      <Text style={styles.body}>
+        Your GPS appears to be outside the Greater San Antonio launch corridor. Tell us which metro
+        to unlock next and we&apos;ll notify you when your corridor opens.
+      </Text>
 
-        {submittedCity ? (
-          <View style={styles.successCard}>
-            <Ionicons name="checkmark-circle" size={20} color="#0F766E" />
-            <View style={styles.successTextCol}>
-              <Text style={styles.successTitle}>You&apos;re on the list for {submittedCity}</Text>
-              <Text style={styles.successBody}>
-                We&apos;ll notify you as soon as the {submittedCity} corridor opens.
-              </Text>
-            </View>
+      {submittedCity ? (
+        <View style={styles.successCard}>
+          <Ionicons name="checkmark-circle" size={20} color="#0F766E" />
+          <View style={styles.successTextCol}>
+            <Text style={styles.successTitle}>You&apos;re on the list for {submittedCity}</Text>
+            <Text style={styles.successBody}>
+              We&apos;ll notify you as soon as the {submittedCity} corridor opens.
+            </Text>
           </View>
-        ) : (
-          <View style={styles.form}>
-            <Text style={styles.label}>Next Corridor City</Text>
-            <View accessibilityRole="radiogroup" style={styles.pillsRow}>
-              {WAITLIST_TARGET_METROS.map((option) => {
-                const selected = metro === option;
-                return (
-                  <Pressable
-                    key={option}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    style={[styles.pill, selected && styles.pillSelected]}
-                    onPress={() => {
-                      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setMetro(option);
-                      setErrorMessage(null);
-                    }}
-                  >
-                    <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
-                      {option}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {metro === "Other" ? (
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Your City</Text>
-                <BottomSheetTextInput
-                  accessibilityLabel="Your City"
-                  style={styles.input}
-                  value={customCity}
-                  onChangeText={(txt) => {
-                    setCustomCity(txt);
+        </View>
+      ) : (
+        <View style={styles.form}>
+          <Text style={styles.label}>Next Corridor City</Text>
+          <View accessibilityRole="radiogroup" style={styles.pillsRow}>
+            {WAITLIST_TARGET_METROS.map((option) => {
+              const selected = metro === option;
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  style={[styles.pill, selected && styles.pillSelected]}
+                  onPress={() => {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setMetro(option);
                     setErrorMessage(null);
                   }}
-                  placeholder="e.g., Sugar Land, TX"
-                  placeholderTextColor="#94A3B8"
-                  autoCapitalize="words"
-                />
-              </View>
-            ) : null}
+                >
+                  <Text style={[styles.pillText, selected && styles.pillTextSelected]}>
+                    {option}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
+          {metro === "Other" ? (
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Email or Mobile Number</Text>
+              <Text style={styles.label}>Your City</Text>
               <BottomSheetTextInput
-                accessibilityLabel="Email or Mobile Number"
+                accessibilityLabel="Your City"
                 style={styles.input}
-                value={contact}
+                value={customCity}
                 onChangeText={(txt) => {
-                  setContact(txt);
+                  setCustomCity(txt);
                   setErrorMessage(null);
                 }}
-                placeholder="you@example.com or +1 (512) 555-0199"
+                placeholder="e.g., Sugar Land, TX"
                 placeholderTextColor="#94A3B8"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                returnKeyType="done"
-                onSubmitEditing={() => void handleSubmit()}
+                autoCapitalize="words"
               />
             </View>
+          ) : null}
 
-            {errorMessage ? (
-              <Text style={styles.errorText} accessibilityLiveRegion="polite">
-                {errorMessage}
-              </Text>
-            ) : null}
-
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.primaryButton, isSubmitting && styles.buttonDisabled]}
-              disabled={isSubmitting}
-              onPress={() => void handleSubmit()}
-            >
-              {isSubmitting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryButtonText}>Join Waitlist</Text>
-              )}
-            </Pressable>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Email or Mobile Number</Text>
+            <BottomSheetTextInput
+              accessibilityLabel="Email or Mobile Number"
+              style={styles.input}
+              value={contact}
+              onChangeText={(txt) => {
+                setContact(txt);
+                setErrorMessage(null);
+              }}
+              placeholder="you@example.com or +1 (512) 555-0199"
+              placeholderTextColor="#94A3B8"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              returnKeyType="done"
+              onSubmitEditing={() => void handleSubmit()}
+            />
           </View>
-        )}
 
-        <Pressable
-          accessibilityRole="button"
-          style={styles.secondaryButton}
-          onPress={() => dismissOrReturnHome(router)}
-        >
-          <Text style={styles.secondaryButtonText}>Back to San Antonio Map</Text>
-        </Pressable>
-      </SheetScrollView>
-    </AppBottomSheet>
+          {errorMessage ? (
+            <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              {errorMessage}
+            </Text>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            style={[styles.primaryButton, isSubmitting && styles.buttonDisabled]}
+            disabled={isSubmitting}
+            onPress={() => void handleSubmit()}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.primaryButtonText}>Join Waitlist</Text>
+            )}
+          </Pressable>
+        </View>
+      )}
+
+      <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={closeSheet}>
+        <Text style={styles.secondaryButtonText}>Back to San Antonio Map</Text>
+      </Pressable>
+    </SheetScrollView>
   );
 }
 
