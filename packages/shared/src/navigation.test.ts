@@ -421,5 +421,56 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(log.message).toBe("Console error for [PHONE_REDACTED]");
     expect(log.attributes).toEqual({ phone_e164: "[REDACTED]", component: "RootLayout" });
+
+    // Regression: clean request URL with sensitive Referer header
+    const refererEvent = scrubSentryEvent({
+      message: "Failed calling /map?lat=29%2E5215&lng=-98%2E5647&token=secret.token",
+      exception: {
+        values: [{ value: "GET /map?lat=29%2E5215&lng=-98%2E5647&token=secret.token" }],
+      },
+      request: {
+        url: "https://getsecondhome.com/",
+        headers: {
+          Referer: "https://getsecondhome.com/map?lat=29.5215&lng=-98.5647",
+          "User-Agent": "Mozilla/5.0",
+        },
+      },
+    });
+    expect(refererEvent.message).toBe(
+      "Failed calling /map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D&token=%5BREDACTED%5D",
+    );
+    expect(refererEvent.exception?.values?.[0]?.value).toBe(
+      "GET /map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D&token=%5BREDACTED%5D",
+    );
+    expect(refererEvent.request?.headers?.Referer).toBe(
+      "https://getsecondhome.com/map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D",
+    );
+    expect(refererEvent.request?.headers?.["User-Agent"]).toBe("Mozilla/5.0");
+
+    // Regression: parameter-style fragments vs ordinary anchors, and malformed trailing %
+    const navBreadcrumb = scrubSentryBreadcrumb({
+      message: "Navigated to https://getsecondhome.com/map?note=29%2E5215,-98%2E5647%",
+      data: {
+        to: "/map#lat=29.521&lng=-98.564",
+        anchor: "/map#details",
+      },
+    });
+    expect(navBreadcrumb.message).toContain("note=%5BCOORD_REDACTED%5D%2C%5BCOORD_REDACTED%5D");
+    expect(navBreadcrumb.data?.to).toBe("/map#lat=%5BREDACTED%5D&lng=%5BREDACTED%5D");
+    expect(navBreadcrumb.data?.anchor).toBe("/map#details");
+
+    // Regression: streamed span format (name + attributes)
+    const streamedSpan = scrubSentrySpan({
+      name: "GET /map?lat=29%2E5215&lng=-98%2E5647",
+      attributes: {
+        span_id: "1234567890123456",
+        "url.full": "https://getsecondhome.com/map?lat=29.5215&lng=-98.5647",
+      },
+    });
+    expect(streamedSpan.name).toBe("GET /map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D");
+    expect(streamedSpan.attributes?.span_id).toBe("1234567890123456");
+    expect(streamedSpan.attributes?.["url.full"]).toBe(
+      "https://getsecondhome.com/map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D",
+    );
   });
 });

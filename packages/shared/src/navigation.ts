@@ -366,14 +366,49 @@ export function scrubSensitiveText(input: string): string {
 const CORRELATION_ID_KEY_PATTERN = /^(trace_?id|span_?id|parent_?span_?id|profile_?id)$/i;
 const VALID_CORRELATION_ID_PATTERN =
   /^[0-9a-f]{16,32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const URL_BEARING_KEY_PATTERN = /(url|href|path|endpoint|from|to|query)/i;
+const URL_BEARING_KEY_PATTERN =
+  /(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)/i;
+const EMBEDDED_URL_PATTERN = /(?:https?:\/\/[^\s"'<>]+|(?<=^|\s)\/[^\s"'<>]*(?:\?|#)[^\s"'<>]+)/gi;
 
 function safeDecodeComponent(value: string): string {
+  const plusNormalized = value.replace(/\+/g, " ");
   try {
-    return decodeURIComponent(value.replace(/\+/g, " "));
+    return decodeURIComponent(plusNormalized);
   } catch {
-    return value;
+    return plusNormalized.replace(/(?:%[0-9a-fA-F]{2})+|%[^0-9a-fA-F]{0,2}/g, (seq) => {
+      try {
+        return decodeURIComponent(seq);
+      } catch {
+        return "[REDACTED]";
+      }
+    });
   }
+}
+
+function sanitizeFragment(rawHash: string): string {
+  if (!rawHash) {
+    return "";
+  }
+  const queryIdx = rawHash.indexOf("?");
+  if (queryIdx !== -1) {
+    const hashPath = scrubSensitiveText(safeDecodeComponent(rawHash.slice(0, queryIdx)));
+    const hashQuery = sanitizeQuerySegment(rawHash.slice(queryIdx + 1));
+    return `#${hashPath}${hashQuery ? `?${hashQuery}` : ""}`;
+  }
+  if (rawHash.includes("=") && !/\s/.test(rawHash.split("=")[0] ?? "")) {
+    return `#${sanitizeQuerySegment(rawHash)}`;
+  }
+  return `#${scrubSensitiveText(safeDecodeComponent(rawHash))}`;
+}
+
+/**
+ * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
+ */
+export function scrubTelemetryTextWithUrls(input: string): string {
+  const withScrubbedUrls = input.replace(EMBEDDED_URL_PATTERN, (match) =>
+    scrubUrlOrQueryString(match),
+  );
+  return scrubSensitiveText(withScrubbedUrls);
 }
 
 function sanitizeQuerySegment(rawQuery: string): string {
@@ -439,7 +474,7 @@ export function scrubUrlOrQueryString(input: string): string {
     }
 
     const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery)}` : "";
-    const safeHash = rawHash ? `#${scrubSensitiveText(safeDecodeComponent(rawHash))}` : "";
+    const safeHash = sanitizeFragment(rawHash);
     return `${safeBase}${safeQuery}${safeHash}`;
   }
 
@@ -471,7 +506,7 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     if (
       (key && URL_BEARING_KEY_PATTERN.test(key)) ||
       /^https?:\/\//i.test(value) ||
-      (value.startsWith("/") && value.includes("?"))
+      (value.startsWith("/") && (value.includes("?") || value.includes("#")))
     ) {
       return scrubUrlOrQueryString(value);
     }
@@ -503,7 +538,7 @@ export function scrubSentryBreadcrumb<
   return {
     ...breadcrumb,
     ...(typeof breadcrumb.message === "string"
-      ? { message: scrubSensitiveText(breadcrumb.message) }
+      ? { message: scrubTelemetryTextWithUrls(breadcrumb.message) }
       : {}),
     ...(breadcrumb.data
       ? { data: sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown> }
@@ -521,19 +556,23 @@ export function scrubSentryEvent<
     breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
     extra?: Record<string, unknown>;
     contexts?: Record<string, unknown>;
-    request?: { url?: string; query_string?: unknown };
+    request?: { url?: string; query_string?: unknown; headers?: Record<string, unknown> };
   },
 >(event: T): T {
   return {
     ...event,
-    ...(typeof event.message === "string" ? { message: scrubSensitiveText(event.message) } : {}),
+    ...(typeof event.message === "string"
+      ? { message: scrubTelemetryTextWithUrls(event.message) }
+      : {}),
     ...(event.exception?.values
       ? {
           exception: {
             ...event.exception,
             values: event.exception.values.map((v) => ({
               ...v,
-              ...(typeof v.value === "string" ? { value: scrubSensitiveText(v.value) } : {}),
+              ...(typeof v.value === "string"
+                ? { value: scrubTelemetryTextWithUrls(v.value) }
+                : {}),
             })),
           },
         }
@@ -557,6 +596,14 @@ export function scrubSentryEvent<
             ...(typeof event.request.query_string === "string"
               ? { query_string: scrubUrlOrQueryString(event.request.query_string) }
               : {}),
+            ...(event.request.headers
+              ? {
+                  headers: sanitizeTelemetryContext(event.request.headers) as Record<
+                    string,
+                    unknown
+                  >,
+                }
+              : {}),
           },
         }
       : {}),
@@ -564,12 +611,14 @@ export function scrubSentryEvent<
 }
 
 /**
- * Scrubs sensitive URL parameters and text from a Sentry span while preserving span identifiers.
+ * Scrubs sensitive URL parameters and text from legacy and streamed Sentry spans while preserving span IDs.
  */
 export function scrubSentrySpan<
   T extends {
     description?: string;
     data?: Record<string, unknown>;
+    name?: string;
+    attributes?: Record<string, unknown>;
   },
 >(span: T): T {
   return {
@@ -578,6 +627,10 @@ export function scrubSentrySpan<
       ? { description: scrubUrlOrQueryString(span.description) }
       : {}),
     ...(span.data ? { data: sanitizeTelemetryContext(span.data) as Record<string, unknown> } : {}),
+    ...(typeof span.name === "string" ? { name: scrubUrlOrQueryString(span.name) } : {}),
+    ...(span.attributes
+      ? { attributes: sanitizeTelemetryContext(span.attributes) as Record<string, unknown> }
+      : {}),
   };
 }
 
@@ -592,7 +645,9 @@ export function scrubSentryLog<
 >(log: T): T {
   return {
     ...log,
-    ...(typeof log.message === "string" ? { message: scrubSensitiveText(log.message) } : {}),
+    ...(typeof log.message === "string"
+      ? { message: scrubTelemetryTextWithUrls(log.message) }
+      : {}),
     ...(log.attributes
       ? { attributes: sanitizeTelemetryContext(log.attributes) as Record<string, unknown> }
       : {}),
