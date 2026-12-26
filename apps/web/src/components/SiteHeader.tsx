@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SecondHomeLogo } from "./SecondHomeLogo";
 
 type SiteHeaderProps = {
   onOpenAppModal?: () => void;
@@ -10,16 +11,14 @@ export function SiteHeader({ onOpenAppModal, onOpenWaitlistModal }: SiteHeaderPr
     <header className="border-b border-light-outline-variant bg-light-surface">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-4 md:px-8">
         <Link href="/" className="group flex items-center gap-2.5">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-light-primary text-light-on-primary transition-colors duration-120 group-hover:bg-light-primary-container">
-            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-              explore
-            </span>
-          </span>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center">
+            <SecondHomeLogo className="h-11 w-11" decorative />
+          </div>
           <div className="flex flex-col">
-            <span className="font-headline text-title-lg leading-tight text-light-on-surface">
-              Second Home
+            <span className="font-headline text-headline-md leading-none tracking-tight text-light-on-surface">
+              Second <em className="font-semibold italic text-light-primary">Home</em>
             </span>
-            <span className="font-body text-body-sm text-light-on-surface-variant">
+            <span className="pt-0.5 font-body text-body-sm text-light-on-surface-variant">
               Gujarat → Greater San Antonio
             </span>
           </div>
