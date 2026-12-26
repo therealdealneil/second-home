@@ -5,14 +5,12 @@ import { SecondHomeLogo } from "./SecondHomeLogo";
 import { SiteHeader } from "./SiteHeader";
 
 describe("SiteHeader and SecondHomeLogo", () => {
-  it("renders the Second Home SVG logo", () => {
+  it("renders the Second Home logo image", () => {
     const html = renderToStaticMarkup(createElement(SecondHomeLogo));
 
-    expect(html).toContain("<svg");
-    expect(html).toContain('role="img"');
-    expect(html).toContain('aria-label="Second Home logo"');
-    expect(html).toContain("#973311");
-    expect(html).toContain("#32685A");
+    expect(html).toContain("<img");
+    expect(html).toContain('src="/images/second-home-logo.png"');
+    expect(html).toContain('alt="Second Home logo"');
   });
 
   it("renders the Stitch navbar brand title, subtitle, and primary links", () => {
@@ -20,7 +18,7 @@ describe("SiteHeader and SecondHomeLogo", () => {
 
     expect(html).toContain("<header");
     expect(html).toContain('aria-hidden="true"');
-    expect(html).not.toContain('aria-label="Second Home logo"');
+    expect(html).toContain('alt=""');
     expect(html).toContain("Second <em");
     expect(html).toContain(">Home</em>");
     expect(html).toContain("Gujarat → Greater San Antonio");
