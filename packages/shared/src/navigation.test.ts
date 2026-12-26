@@ -814,5 +814,62 @@ describe("mobile safety & telemetry helpers", () => {
     expect(dottedAndKeyPhone.attributes?.["geo.latitude"]).toBe("[REDACTED]");
     expect(dottedAndKeyPhone.attributes?.["auth.token"]).toBe("[REDACTED]");
     expect(dottedAndKeyPhone.attributes?.["http.status_code"]).toBe(200);
+
+    // Regression: OAuth fragment before ?, prose key=value & inline JSON, timestamp prefixes, user/tags/transaction, frame.vars, whitespace text
+    const oauthFragmentBreadcrumb = scrubSentryBreadcrumb({
+      data: {
+        to: "/map#access_token=abc123&next=/trips?page=1",
+      },
+    });
+    expect(oauthFragmentBreadcrumb.data?.to).toBe(
+      "/map#access_token=%5BREDACTED%5D&next=%2Ftrips%3Fpage%3D1",
+    );
+
+    const proseAndUserEvent = scrubSentryEvent({
+      message:
+        'Login failed: {"token":"secret.token"}, Refresh failed token=secret.token, Redirect failed: next=/map?token=secret.token',
+      transaction: "GET /map?lat=29.521",
+      user: { id: "u1", phone: "+12105550199" },
+      tags: { phone: "+12105550199", region: "sa" },
+      exception: {
+        values: [
+          {
+            value: "[12:30:01] Request failed [2/5] Upload failed",
+            stacktrace: {
+              frames: [
+                {
+                  filename: "app.js",
+                  vars: { token: "secret.token", lat: 29.5, ok: "yes" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      extra: {
+        reason: "Retry? no",
+        detail: "status=failed for user",
+        spacedNote: "token=abc def",
+      },
+    });
+    expect(proseAndUserEvent.message).toBe(
+      'Login failed: {"token":"[REDACTED]"}, Refresh failed token=[REDACTED], Redirect failed: next=/map?token=%5BREDACTED%5D',
+    );
+    expect(proseAndUserEvent.transaction).toBe("GET /map?lat=%5BREDACTED%5D");
+    expect(proseAndUserEvent.user).toEqual({ id: "u1", phone: "[REDACTED]" });
+    expect(proseAndUserEvent.tags).toEqual({ phone: "[REDACTED]", region: "sa" });
+    expect(proseAndUserEvent.exception?.values?.[0]?.value).toBe(
+      "[12:30:01] Request failed [2/5] Upload failed",
+    );
+    expect(proseAndUserEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]?.vars).toEqual({
+      token: "[REDACTED]",
+      lat: "[REDACTED]",
+      ok: "yes",
+    });
+    expect(proseAndUserEvent.extra).toEqual({
+      reason: "Retry? no",
+      detail: "status=failed for user",
+      spacedNote: "token=[REDACTED] def",
+    });
   });
 });

@@ -369,7 +369,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{])\?[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>#]*)#[^\s"'<>]+|(?<=^|[\s"'([{])#[^\s"'<>]*=[^\s"'<>]*)/gi;
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>#]*)#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*)/gi;
 
 function safeDecodeComponent(value: string, plusAsSpace = false): string {
   const normalized = plusAsSpace ? value.replace(/\+/g, " ") : value;
@@ -391,7 +391,8 @@ function sanitizeFragment(rawHash: string, depth = 0): string {
     return "";
   }
   const queryIdx = rawHash.indexOf("?");
-  if (queryIdx !== -1) {
+  const eqIdx = rawHash.indexOf("=");
+  if (queryIdx !== -1 && (eqIdx === -1 || queryIdx < eqIdx)) {
     const hashPath = scrubTelemetryTextWithUrls(
       safeDecodeComponent(rawHash.slice(0, queryIdx)),
       depth + 1,
@@ -399,7 +400,7 @@ function sanitizeFragment(rawHash: string, depth = 0): string {
     const hashQuery = sanitizeQuerySegment(rawHash.slice(queryIdx + 1), depth + 1);
     return `#${hashPath}${hashQuery ? `?${hashQuery}` : ""}`;
   }
-  if (rawHash.includes("=") && !/\s/.test(rawHash.split("=")[0] ?? "")) {
+  if (eqIdx !== -1 && !/\s/.test(rawHash.slice(0, eqIdx))) {
     return `#${sanitizeQuerySegment(rawHash, depth + 1)}`;
   }
   return `#${scrubTelemetryTextWithUrls(safeDecodeComponent(rawHash), depth + 1)}`;
@@ -413,10 +414,27 @@ export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
   if (scrubbedJson !== null) {
     return scrubbedJson;
   }
-  const withScrubbedUrls = input.replace(EMBEDDED_URL_PATTERN, (match) =>
+  const withScrubbedInlineJson =
+    depth < 2
+      ? input.replace(/\{[^{}]*"[^"]+"\s*:[^{}]*\}/g, (jsonMatch) => {
+          return scrubSerializedJsonIfApplicable(jsonMatch) ?? "[REDACTED]";
+        })
+      : input;
+  const withScrubbedUrls = withScrubbedInlineJson.replace(EMBEDDED_URL_PATTERN, (match) =>
     depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
   );
-  return scrubSensitiveText(withScrubbedUrls);
+  const withScrubbedKeyValues = withScrubbedUrls
+    .replace(/\b([A-Za-z0-9_.-]+)=([^\s"'&,;)}\]]+)/g, (match, k: string, v: string) =>
+      isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
+        ? `${k}=[REDACTED]`
+        : match,
+    )
+    .replace(/\b([A-Za-z0-9_.-]+):\s+([^\s"'&,;)}\]]+)/g, (match, k: string, v: string) =>
+      isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
+        ? `${k}: [REDACTED]`
+        : match,
+    );
+  return scrubSensitiveText(withScrubbedKeyValues);
 }
 
 function safeEncodeComponent(value: string): string {
@@ -565,7 +583,9 @@ function isJsonShapedString(trimmed: string): boolean {
     if (/^\[\d+\]\s+\S/.test(trimmed)) {
       return false;
     }
-    return /^\[(?:\s*(?:[[{"\d-]|true\b|false\b|null\b)|\s*\])/.test(trimmed);
+    return /^\[(?:\s*(?:[[{"-]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:\s*(?:,|\]|$))|true\b|false\b|null\b)|\s*\])/.test(
+      trimmed,
+    );
   }
   return false;
 }
@@ -622,12 +642,14 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     if (scrubbedJson !== null) {
       return scrubbedJson;
     }
+    const hasWhitespace = /\s/.test(stringValue.trim());
     if (
-      (key && URL_BEARING_KEY_PATTERN.test(key)) ||
-      /^https?:\/\//i.test(stringValue) ||
-      ((stringValue.startsWith("/") || /^[^\s?&=]+\?/.test(stringValue)) &&
-        (stringValue.includes("?") || stringValue.includes("#"))) ||
-      isFormEncodedBody(stringValue)
+      !hasWhitespace &&
+      ((key && URL_BEARING_KEY_PATTERN.test(key)) ||
+        /^https?:\/\//i.test(stringValue) ||
+        ((stringValue.startsWith("/") || /^[^\s?&=]+\?/.test(stringValue)) &&
+          (stringValue.includes("?") || stringValue.includes("#"))) ||
+        isFormEncodedBody(stringValue))
     ) {
       return scrubUrlOrQueryString(stringValue);
     }
@@ -709,6 +731,40 @@ type SentryStackFrameLike = {
   function?: string;
   lineno?: number;
   colno?: number;
+  vars?: Record<string, unknown>;
+};
+
+export const SENTRY_WEB_DATA_COLLECTION = {
+  userInfo: false,
+  cookies: false,
+  httpBodies: [] as [],
+  databaseQueryData: false,
+  graphQL: { document: false, variables: false },
+  genAI: { inputs: false, outputs: false },
+  urlQueryParams: {
+    deny: [
+      "lat",
+      "lng",
+      "latlng",
+      "latitude",
+      "longitude",
+      "coord",
+      "coords",
+      "coordinate",
+      "coordinates",
+      "exact_current_geog",
+      "phone",
+      "phone_e164",
+      "token",
+      "access_token",
+      "secret",
+      "jwt",
+    ],
+  },
+  httpHeaders: {
+    request: { deny: ["authorization", "cookie", "set-cookie", "x-api-key"] },
+    response: { deny: ["set-cookie"] },
+  },
 };
 
 function formatLogEntryTemplate(template: string, params: unknown[]): string {
@@ -730,6 +786,9 @@ function formatLogEntryTemplate(template: string, params: unknown[]): string {
 export function scrubSentryEvent<
   T extends {
     message?: string | String;
+    transaction?: string;
+    user?: Record<string, unknown>;
+    tags?: Record<string, unknown>;
     logentry?: {
       message?: string;
       formatted?: string;
@@ -761,6 +820,15 @@ export function scrubSentryEvent<
     ...event,
     ...(rawEventMessage !== undefined
       ? { message: scrubTelemetryTextWithUrls(rawEventMessage) }
+      : {}),
+    ...(typeof event.transaction === "string"
+      ? { transaction: scrubUrlOrQueryString(event.transaction) }
+      : {}),
+    ...(event.user
+      ? { user: sanitizeTelemetryContext(event.user) as Record<string, unknown> }
+      : {}),
+    ...(event.tags
+      ? { tags: sanitizeTelemetryContext(event.tags) as Record<string, unknown> }
       : {}),
     ...(event.logentry
       ? (() => {
@@ -828,6 +896,14 @@ export function scrubSentryEvent<
                             : {}),
                           ...(typeof frame.function === "string"
                             ? { function: scrubTelemetryTextWithUrls(frame.function) }
+                            : {}),
+                          ...(frame.vars
+                            ? {
+                                vars: sanitizeTelemetryContext(frame.vars) as Record<
+                                  string,
+                                  unknown
+                                >,
+                              }
                             : {}),
                         })),
                       },
