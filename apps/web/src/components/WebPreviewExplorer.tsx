@@ -63,7 +63,7 @@ export function WebPreviewExplorer({
   const [selectedHexId, setSelectedHexId] = useState<string | null>(
     initialCells[0]?.h3Index ?? null,
   );
-  const [showCommunityPins, setShowCommunityPins] = useState(true);
+  const [showCommunityPins, setShowCommunityPins] = useState(false);
   const [activeSideTab, setActiveSideTab] = useState<"clusters" | "spots">("clusters");
   const [communityPins, setCommunityPins] = useState<readonly CommunityPin[]>(initialCommunityPins);
   const [pinsSource, setPinsSource] = useState<"live" | "preview">(initialPinsSource);
@@ -75,6 +75,7 @@ export function WebPreviewExplorer({
   );
   const [activeNeighborhood, setActiveNeighborhood] = useState<string | null>(null);
   const [flyToTarget, setFlyToTarget] = useState<MapFlyToTarget | null>(null);
+  const [fitBoundsNonce, setFitBoundsNonce] = useState(0);
   const [isHandoffOpen, setIsHandoffOpen] = useState(false);
   const [isWaitlistOpen, setIsWaitlistOpen] = useState(false);
   const flyNonceRef = useRef(0);
@@ -202,16 +203,30 @@ export function WebPreviewExplorer({
 
   const handleJumpNeighborhood = useCallback(
     (target: { name: string | null; lat: number; lng: number; zoom: number }) => {
-      flyNonceRef.current += 1;
       setActiveNeighborhood(target.name);
+      if (target.name === null) {
+        setFitBoundsNonce((prev) => prev + 1);
+        return;
+      }
+
+      const matchingCells = cells
+        .filter((cell) => cell.neighborhoodName === target.name)
+        .sort((a, b) => b.householdCount - a.householdCount);
+      const bestCell = matchingCells[0];
+      if (bestCell) {
+        setSelectedHexId(bestCell.h3Index);
+        setActiveSideTab("clusters");
+      }
+
+      flyNonceRef.current += 1;
       setFlyToTarget({
-        lat: target.lat,
-        lng: target.lng,
+        lat: bestCell ? bestCell.center.lat : target.lat,
+        lng: bestCell ? bestCell.center.lng : target.lng,
         zoom: target.zoom,
         nonce: flyNonceRef.current,
       });
     },
-    [],
+    [cells],
   );
 
   const openAppModal = useCallback(() => {
@@ -267,11 +282,21 @@ export function WebPreviewExplorer({
   }, [activeDistrict, loadedOrigin, selectedOrigin]);
 
   const initialSummary = useMemo(() => summarizeVisibleClusters(initialCells), [initialCells]);
-  const topNeighborhoodLabel =
-    initialSummary.topNeighborhoods
-      .slice(0, 2)
-      .map((item) => item.name)
-      .join(" · ") || "Greater San Antonio";
+  const handleToggleCommunityPins = useCallback(() => {
+    setShowCommunityPins((prev) => !prev);
+  }, []);
+
+  const handleSelectSideTab = useCallback(
+    (nextTab: "clusters" | "spots") => {
+      setActiveSideTab(nextTab);
+      if (nextTab === "clusters" && activeSideTab === "spots") {
+        setFitBoundsNonce((prev) => prev + 1);
+      }
+    },
+    [activeSideTab],
+  );
+
+  const topNeighborhoodLabel = initialSummary.topNeighborhoods[0]?.name ?? "Greater San Antonio";
   const topNeighborhoodCount = initialSummary.topNeighborhoods[0]?.count ?? 0;
   const heroDistrictLabel = useMemo(() => {
     const uniqueDistricts = Array.from(
@@ -292,40 +317,39 @@ export function WebPreviewExplorer({
       <SiteHeader onOpenAppModal={openAppModal} onOpenWaitlistModal={openWaitlistModal} />
 
       <main id="top" className="flex-1">
-        {/* Editorial Split Hero */}
+        {/* Compact Editorial Split Hero */}
         <section className="border-b border-light-outline-variant bg-light-surface-container-low">
-          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 py-8 md:px-8 lg:grid-cols-12 lg:py-12">
-            {/* Hero Copy (7 cols) */}
-            <div className="flex flex-col gap-6 lg:col-span-7">
-              <div className="inline-flex items-center gap-2 self-start rounded-full border border-light-outline-variant bg-light-surface-container px-4 py-1">
+          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-5 md:grid-cols-12 md:px-8 lg:py-7">
+            {/* Hero Copy */}
+            <div className="flex flex-col gap-4 md:col-span-7 lg:col-span-8">
+              <div className="inline-flex items-center gap-2 self-start rounded-full border border-light-outline-variant bg-light-surface-container px-3 py-1">
                 <span
-                  className="material-symbols-outlined text-[18px] text-light-primary"
+                  className="material-symbols-outlined text-[16px] text-light-primary"
                   aria-hidden="true"
                 >
                   diversity_3
                 </span>
-                <span className="font-label text-label-md text-light-on-surface">
+                <span className="font-label text-label-sm text-light-on-surface">
                   Gujarat Diaspora · Greater San Antonio
                 </span>
               </div>
 
-              <h1 className="font-headline text-display-lg-mobile text-balance text-light-on-surface lg:text-display-lg">
+              <h1 className="font-headline text-headline-lg-mobile text-balance text-light-on-surface md:text-headline-lg lg:text-[2.5rem] lg:leading-[2.9rem]">
                 Find your people. Feel at home in San Antonio.
               </h1>
 
-              <p className="max-w-prose font-body text-body-lg text-pretty text-light-on-surface-variant">
-                Discover verified Gujarat households living in your neighborhood, connect around
-                shared roots from Ahmedabad to Surat, and explore local Taste of Home grocers,
-                temples, and gathering spots.
+              <p className="max-w-prose font-body text-body-md text-pretty text-light-on-surface-variant lg:text-body-lg">
+                Discover Gujarat families living in your neighborhood, connect over shared hometown
+                roots, and explore trusted local grocers, temples, and gathering spots.
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 pt-1">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={openAppModal}
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-light-primary px-6 py-3 font-label text-label-lg text-light-on-primary transition-colors duration-120 ease-out hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-light-primary px-5 py-2.5 font-label text-label-lg text-light-on-primary transition-colors duration-120 ease-out hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
                 >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     smartphone
                   </span>
                   <span>Join on the Mobile App</span>
@@ -333,10 +357,10 @@ export function WebPreviewExplorer({
 
                 <a
                   href="#map-explorer"
-                  className="inline-flex items-center justify-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-6 py-3 font-label text-label-lg text-light-on-surface transition-colors duration-120 ease-out hover:bg-light-surface-container"
+                  className="inline-flex items-center justify-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-5 py-2.5 font-label text-label-lg text-light-on-surface transition-colors duration-120 ease-out hover:bg-light-surface-container"
                 >
                   <span
-                    className="material-symbols-outlined text-[20px] text-light-primary"
+                    className="material-symbols-outlined text-[18px] text-light-primary"
                     aria-hidden="true"
                   >
                     map
@@ -345,26 +369,26 @@ export function WebPreviewExplorer({
                 </a>
               </div>
 
-              {/* Live Community Summary Strip */}
-              <div className="grid max-w-lg grid-cols-3 gap-4 border-t border-light-outline-variant pt-4">
-                <div className="flex flex-col gap-1">
-                  <span className="font-headline text-headline-md tabular-nums text-light-primary">
+              {/* Community Summary Strip */}
+              <div className="grid max-w-md grid-cols-3 gap-4 border-t border-light-outline-variant pt-3">
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-headline text-title-lg tabular-nums text-light-primary lg:text-headline-md">
                     {initialSummary.totalHouseholds}
                   </span>
                   <span className="font-body text-body-sm text-light-on-surface-variant">
                     Verified homes
                   </span>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <span className="font-headline text-headline-md tabular-nums text-light-secondary">
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-headline text-title-lg tabular-nums text-light-secondary lg:text-headline-md">
                     {initialSummary.clusterCount}
                   </span>
                   <span className="font-body text-body-sm text-light-on-surface-variant">
-                    Active hex clusters
+                    Active neighborhoods
                   </span>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <span className="font-headline text-headline-md tabular-nums text-light-tertiary">
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-headline text-title-lg tabular-nums text-light-tertiary lg:text-headline-md">
                     {initialCommunityPins.length}
                   </span>
                   <span className="font-body text-body-sm text-light-on-surface-variant">
@@ -374,34 +398,34 @@ export function WebPreviewExplorer({
               </div>
             </div>
 
-            {/* Hero Editorial Photo Card (5 cols) */}
-            <div className="flex flex-col gap-4 lg:col-span-5">
+            {/* Hero Editorial Photo Card (hidden on narrow mobile to reach map faster) */}
+            <div className="hidden flex-col md:col-span-5 md:flex lg:col-span-4">
               <div className="overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/images/hero_diaspora_gathering.jpg"
                   alt="Gujarati-American neighbors sharing chai and sweets on a sunlit San Antonio patio"
-                  className="aspect-[4/3] w-full rounded-md object-cover"
+                  className="aspect-[16/10] w-full rounded-md object-cover"
                 />
-                <div className="flex items-center justify-between gap-4 px-2 pb-1 pt-4">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-3 px-2 pb-1 pt-2.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <span
-                      className="material-symbols-outlined text-[20px] text-light-secondary"
+                      className="material-symbols-outlined shrink-0 text-[18px] text-light-secondary"
                       aria-hidden="true"
                     >
                       location_on
                     </span>
-                    <div className="flex flex-col">
-                      <span className="font-label text-label-md text-light-on-surface">
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate font-label text-label-md text-light-on-surface">
                         {topNeighborhoodLabel}
                       </span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                      <span className="truncate font-body text-body-sm text-light-on-surface-variant">
                         {heroDistrictLabel}
                       </span>
                     </div>
                   </div>
                   {topNeighborhoodCount > 0 ? (
-                    <span className="shrink-0 rounded-full bg-light-secondary-container px-4 py-1 font-mono text-mono-md tabular-nums text-light-on-secondary-container">
+                    <span className="shrink-0 rounded-full bg-light-secondary-container px-3 py-0.5 font-mono text-mono-md tabular-nums text-light-on-secondary-container">
                       {topNeighborhoodCount} homes
                     </span>
                   ) : null}
@@ -414,62 +438,21 @@ export function WebPreviewExplorer({
         {/* Interactive Neighborhood Map Explorer */}
         <section
           id="map-explorer"
-          className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-8 md:px-8"
+          className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-6 md:px-8"
         >
-          {/* Section Header + Action Controls */}
+          {/* Section Header + Search & Quick Jump */}
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-              <div className="flex flex-col gap-1">
-                <h2 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
-                  Greater San Antonio Neighborhood Map
-                </h2>
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  Filter by your Gujarat hometown or jump to a San Antonio area to inspect
-                  aggregated household clusters and nearby Taste of Home spots.
-                </p>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap items-center gap-2 md:flex-nowrap">
-                <button
-                  type="button"
-                  aria-pressed={showCommunityPins}
-                  onClick={() => {
-                    const next = !showCommunityPins;
-                    setShowCommunityPins(next);
-                    if (next) {
-                      setActiveSideTab("spots");
-                    } else if (activeSideTab === "spots") {
-                      setActiveSideTab("clusters");
-                    }
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 font-label text-label-md transition-colors duration-120 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-secondary ${
-                    showCommunityPins
-                      ? "border-light-secondary bg-light-secondary-container text-light-on-secondary-container hover:bg-light-secondary hover:text-light-on-secondary"
-                      : "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    restaurant
-                  </span>
-                  <span>
-                    {showCommunityPins ? "Hide Taste of Home Spots" : "Show Taste of Home Spots"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={openAppModal}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-light-primary px-4 py-2 font-label text-label-md text-light-on-primary transition-colors duration-120 ease-out hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary"
-                >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    add_location_alt
-                  </span>
-                  <span>Add My Pin</span>
-                </button>
-              </div>
+            <div className="flex flex-col gap-1">
+              <h2 className="font-headline text-headline-lg-mobile text-light-on-surface md:text-headline-lg">
+                Greater San Antonio Neighborhood Map
+              </h2>
+              <p className="font-body text-body-md text-light-on-surface-variant">
+                Filter by your Gujarat hometown or jump to a San Antonio area to explore nearby
+                families and Taste of Home spots.
+              </p>
             </div>
 
-            {/* Searchable Gujarat Hometown Picker (kept inline per user request) */}
+            {/* Searchable Gujarat Hometown Picker */}
             <GujaratOriginPicker
               selectedOrigin={selectedOrigin}
               onSelectOrigin={handleSelectOrigin}
@@ -484,8 +467,8 @@ export function WebPreviewExplorer({
 
           {/* 2-Column Map + Detail Sidebar */}
           <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-            {/* Left: Interactive San Antonio H3 Map (8 cols) */}
-            <div className="min-h-[540px] min-w-0 lg:col-span-8">
+            {/* Left: Interactive San Antonio Map (8 cols) */}
+            <div className="min-h-[380px] min-w-0 lg:col-span-8 lg:min-h-[520px]">
               <SanAntonioHexMap
                 cells={cells}
                 selectedHexId={selectedHexId}
@@ -495,7 +478,11 @@ export function WebPreviewExplorer({
                   setActiveSideTab("clusters");
                 }}
                 flyToTarget={flyToTarget}
+                fitBoundsNonce={fitBoundsNonce}
                 communityPins={visibleCommunityPins}
+                communityPinsCount={communityPins.length}
+                showCommunityPins={showCommunityPins}
+                onToggleCommunityPins={handleToggleCommunityPins}
                 selectedPinId={selectedPinId}
                 onSelectCommunityPin={(pin) => {
                   setSelectedPinId(pin.id);
@@ -505,7 +492,7 @@ export function WebPreviewExplorer({
             </div>
 
             {/* Right: Sidebar Explorer (4 cols) */}
-            <aside className="flex min-w-0 flex-col gap-4 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-6 lg:col-span-4">
+            <aside className="flex min-w-0 flex-col gap-4 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-5 lg:col-span-4 lg:p-6">
               <div
                 role="tablist"
                 aria-label="Explorer views"
@@ -518,16 +505,15 @@ export function WebPreviewExplorer({
                   aria-selected={activeSideTab === "clusters"}
                   aria-controls="panel-neighbors"
                   tabIndex={activeSideTab === "clusters" ? 0 : -1}
-                  onClick={() => setActiveSideTab("clusters")}
+                  onClick={() => handleSelectSideTab("clusters")}
                   onKeyDown={(event) => {
                     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
                       event.preventDefault();
-                      setShowCommunityPins(true);
-                      setActiveSideTab("spots");
+                      handleSelectSideTab("spots");
                       document.getElementById("tab-spots")?.focus();
                     }
                   }}
-                  className={`rounded-full px-4 py-2 font-label text-label-md transition-colors duration-120 ${
+                  className={`rounded-full px-3 py-2 font-label text-label-md transition-colors duration-120 ${
                     activeSideTab === "clusters"
                       ? "bg-light-surface-container-lowest text-light-on-surface"
                       : "text-light-on-surface-variant hover:text-light-on-surface"
@@ -542,18 +528,15 @@ export function WebPreviewExplorer({
                   aria-selected={activeSideTab === "spots"}
                   aria-controls="panel-spots"
                   tabIndex={activeSideTab === "spots" ? 0 : -1}
-                  onClick={() => {
-                    setShowCommunityPins(true);
-                    setActiveSideTab("spots");
-                  }}
+                  onClick={() => handleSelectSideTab("spots")}
                   onKeyDown={(event) => {
                     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
                       event.preventDefault();
-                      setActiveSideTab("clusters");
+                      handleSelectSideTab("clusters");
                       document.getElementById("tab-neighbors")?.focus();
                     }
                   }}
-                  className={`rounded-full px-4 py-2 font-label text-label-md transition-colors duration-120 ${
+                  className={`rounded-full px-3 py-2 font-label text-label-md transition-colors duration-120 ${
                     activeSideTab === "spots"
                       ? "bg-light-surface-container-lowest text-light-secondary"
                       : "text-light-on-surface-variant hover:text-light-on-surface"
@@ -602,6 +585,7 @@ export function WebPreviewExplorer({
                     onSelectCategory={setPinCategory}
                     onSelectPin={(pin) => {
                       setSelectedPinId(pin.id);
+                      setShowCommunityPins(true);
                       flyNonceRef.current += 1;
                       setFlyToTarget({
                         lat: pin.lat,

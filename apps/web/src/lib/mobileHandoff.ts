@@ -65,7 +65,16 @@ export function parseStoreUrl(raw: string | undefined): string | null {
   }
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" ? parsed.toString() : null;
+    if (parsed.protocol !== "https:") {
+      return null;
+    }
+    if (
+      /(?:^|\.)apps\.apple\.com$/i.test(parsed.hostname) &&
+      /\/id0+(?:[/?#]|$)/i.test(parsed.pathname)
+    ) {
+      return null;
+    }
+    return parsed.toString();
   } catch {
     return null;
   }

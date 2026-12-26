@@ -24,6 +24,12 @@ describe("SiteHeader and SecondHomeLogo", () => {
     expect(html).toContain("Gujarat → Greater San Antonio");
     expect(html).toContain('href="/#map-explorer"');
     expect(html).toContain('href="/waitlist"');
-    expect(html).toContain("Get the Mobile App");
+    expect(html).toContain("Get the App");
+  });
+
+  it("marks Expansion Waitlist as current page when activePath is waitlist", () => {
+    const html = renderToStaticMarkup(createElement(SiteHeader, { activePath: "waitlist" }));
+
+    expect(html).toContain('aria-current="page"');
   });
 });

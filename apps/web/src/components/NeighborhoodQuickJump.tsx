@@ -10,10 +10,12 @@ type NeighborhoodQuickJumpProps = {
 export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: NeighborhoodQuickJumpProps) {
   return (
     <div
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low p-4"
+      className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3 md:flex-wrap md:overflow-visible md:p-4"
       aria-label="San Antonio neighborhoods"
     >
-      <span className="pr-1 font-label text-label-md text-light-on-surface-variant">Jump to:</span>
+      <span className="shrink-0 whitespace-nowrap pr-1 font-label text-label-md text-light-on-surface-variant">
+        Jump to:
+      </span>
       <button
         type="button"
         aria-pressed={activeNeighborhood === null}
@@ -25,7 +27,7 @@ export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: Neighborho
             zoom: 10.5,
           })
         }
-        className={`rounded-full px-3.5 py-1 font-label text-label-md transition-colors duration-120 ${
+        className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 font-label text-label-md transition-colors duration-120 md:min-h-0 md:py-1 ${
           activeNeighborhood === null
             ? "bg-light-primary text-light-on-primary"
             : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"
@@ -48,7 +50,7 @@ export function NeighborhoodQuickJump({ activeNeighborhood, onJump }: Neighborho
                 zoom: 12.2,
               })
             }
-            className={`rounded-full px-3.5 py-1 font-label text-label-md transition-colors duration-120 ${
+            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 font-label text-label-md transition-colors duration-120 md:min-h-0 md:py-1 ${
               isActive
                 ? "bg-light-primary text-light-on-primary"
                 : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"

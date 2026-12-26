@@ -26,20 +26,20 @@ function HomeFallback() {
     <div className="flex flex-1 flex-col">
       <SiteHeader />
       <div className="border-b border-light-outline-variant bg-light-surface-container-low">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 py-8 md:px-8 lg:grid-cols-12 lg:py-12">
-          <div className="space-y-4 lg:col-span-7">
-            <div className="h-8 w-64 animate-pulse rounded-full bg-light-surface-container-high" />
-            <div className="h-24 w-full max-w-xl animate-pulse rounded-lg bg-light-surface-container-high" />
-            <div className="h-14 w-full max-w-lg animate-pulse rounded-lg bg-light-surface-container" />
+        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-5 md:grid-cols-12 md:px-8 lg:py-7">
+          <div className="space-y-3 md:col-span-7 lg:col-span-8">
+            <div className="h-7 w-56 animate-pulse rounded-full bg-light-surface-container-high" />
+            <div className="h-16 w-full max-w-xl animate-pulse rounded-lg bg-light-surface-container-high" />
+            <div className="h-12 w-full max-w-lg animate-pulse rounded-lg bg-light-surface-container" />
           </div>
-          <div className="lg:col-span-5">
-            <div className="aspect-[4/3] w-full animate-pulse rounded-lg bg-light-surface-container-high" />
+          <div className="hidden md:col-span-5 md:block lg:col-span-4">
+            <div className="aspect-[16/10] w-full animate-pulse rounded-lg bg-light-surface-container-high" />
           </div>
         </div>
       </div>
-      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-8 md:px-8 lg:grid-cols-12">
-        <div className="min-h-[540px] animate-pulse rounded-lg bg-light-surface-container-high lg:col-span-8" />
-        <div className="min-h-[360px] animate-pulse rounded-lg bg-light-surface-container lg:col-span-4" />
+      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 md:px-8 lg:grid-cols-12">
+        <div className="min-h-[380px] animate-pulse rounded-lg bg-light-surface-container-high lg:col-span-8 lg:min-h-[520px]" />
+        <div className="min-h-[340px] animate-pulse rounded-lg bg-light-surface-container lg:col-span-4" />
       </div>
     </div>
   );
