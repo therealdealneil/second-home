@@ -1,3 +1,4 @@
+import { withSentry } from "@sentry/react-native/expo";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 function buildGoogleIosUrlScheme(iosClientId: string | undefined): string | null {
@@ -22,17 +23,24 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const appAttestEnvironment =
     process.env.EXPO_PUBLIC_APP_ENV === "production" ? "production" : "development";
 
-  return {
-    ...config,
-    name: config.name ?? "Second Home",
-    slug: config.slug ?? "second-home",
-    ios: {
-      ...config.ios,
-      entitlements: {
-        ...config.ios?.entitlements,
-        "com.apple.developer.devicecheck.appattest-environment": appAttestEnvironment,
+  return withSentry(
+    {
+      ...config,
+      name: config.name ?? "Second Home",
+      slug: config.slug ?? "second-home",
+      ios: {
+        ...config.ios,
+        entitlements: {
+          ...config.ios?.entitlements,
+          "com.apple.developer.devicecheck.appattest-environment": appAttestEnvironment,
+        },
       },
+      plugins: plugins as ExpoConfig["plugins"],
     },
-    plugins: plugins as ExpoConfig["plugins"],
-  };
+    {
+      url: "https://sentry.io/",
+      project: "second-home-mobile",
+      organization: "digital-temple",
+    },
+  );
 };

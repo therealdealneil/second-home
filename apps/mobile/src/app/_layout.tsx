@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/react-native";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
@@ -8,6 +9,16 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { warmUpDeviceAttestation } from "@/lib/attestation";
 import { subscribeToNotificationResponses } from "@/lib/notifications";
 import { AppFlowProvider } from "@/state/AppFlowContext";
+
+Sentry.init({
+  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
+  tracesSampleRate: __DEV__ ? 1.0 : 0.1,
+  profilesSampleRate: __DEV__ ? 1.0 : 0.1,
+  enableLogs: true,
+  integrations: [Sentry.mobileReplayIntegration()],
+  replaysSessionSampleRate: 0.1,
+  replaysOnErrorSampleRate: 1.0,
+});
 
 function NotificationNavigationBridge() {
   const router = useRouter();
@@ -26,7 +37,7 @@ const SHEET_SCREEN_OPTIONS = {
   contentStyle: { backgroundColor: "transparent" },
 };
 
-export default function RootLayout() {
+function RootLayout() {
   useEffect(() => {
     void warmUpDeviceAttestation();
   }, []);
@@ -62,6 +73,8 @@ export default function RootLayout() {
     </ErrorBoundary>
   );
 }
+
+export default Sentry.wrap(RootLayout);
 
 const styles = StyleSheet.create({
   root: {
