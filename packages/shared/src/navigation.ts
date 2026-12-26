@@ -406,6 +406,58 @@ function sanitizeFragment(rawHash: string, depth = 0): string {
   return `#${scrubTelemetryTextWithUrls(safeDecodeComponent(rawHash), depth + 1)}`;
 }
 
+function scrubInlineJsonObjects(input: string): string {
+  let result = "";
+  let i = 0;
+  while (i < input.length) {
+    if (input[i] !== "{") {
+      result += input[i];
+      i++;
+      continue;
+    }
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    const limit = Math.min(input.length, i + 8192);
+    for (let j = i; j < limit; j++) {
+      const ch = input[j]!;
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          end = j;
+          break;
+        }
+      }
+    }
+    if (end !== -1) {
+      const candidate = input.slice(i, end + 1);
+      if (candidate.includes('"') && candidate.includes(":")) {
+        result += scrubSerializedJsonIfApplicable(candidate) ?? "[REDACTED]";
+        i = end + 1;
+        continue;
+      }
+    }
+    result += input[i];
+    i++;
+  }
+  return result;
+}
+
 /**
  * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
  */
@@ -414,25 +466,24 @@ export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
   if (scrubbedJson !== null) {
     return scrubbedJson;
   }
-  const withScrubbedInlineJson =
-    depth < 2
-      ? input.replace(/\{[^{}]*"[^"]+"\s*:[^{}]*\}/g, (jsonMatch) => {
-          return scrubSerializedJsonIfApplicable(jsonMatch) ?? "[REDACTED]";
-        })
-      : input;
+  const withScrubbedInlineJson = depth < 2 ? scrubInlineJsonObjects(input) : input;
   const withScrubbedUrls = withScrubbedInlineJson.replace(EMBEDDED_URL_PATTERN, (match) =>
     depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
   );
   const withScrubbedKeyValues = withScrubbedUrls
-    .replace(/\b([A-Za-z0-9_.-]+)=([^\s"'&,;)}\]]+)/g, (match, k: string, v: string) =>
-      isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
-        ? `${k}=[REDACTED]`
-        : match,
+    .replace(
+      /\b([A-Za-z0-9_.-]+)=((?:(?:Basic|Bearer|Digest|Token|ApiKey)\s+)?[^\s"'&,;)}\]]+)/gi,
+      (match, k: string, v: string) =>
+        isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
+          ? `${k}=[REDACTED]`
+          : match,
     )
-    .replace(/\b([A-Za-z0-9_.-]+):\s+([^\s"'&,;)}\]]+)/g, (match, k: string, v: string) =>
-      isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
-        ? `${k}: [REDACTED]`
-        : match,
+    .replace(
+      /\b([A-Za-z0-9_.-]+):\s+((?:(?:Basic|Bearer|Digest|Token|ApiKey)\s+)?[^\s"'&,;)}\]]+)/gi,
+      (match, k: string, v: string) =>
+        isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
+          ? `${k}: [REDACTED]`
+          : match,
     );
   return scrubSensitiveText(withScrubbedKeyValues);
 }
@@ -696,13 +747,36 @@ export function scrubSentryBreadcrumb<
   T extends { message?: string; data?: Record<string, unknown> },
 >(breadcrumb: T): T {
   const rawMessage = asStringValue(breadcrumb.message);
-  const scrubbedMessage =
+  let scrubbedMessage =
     rawMessage !== undefined ? scrubTelemetryTextWithUrls(rawMessage) : undefined;
   let scrubbedData = breadcrumb.data
     ? (sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown>)
     : undefined;
 
+  const rawArgs = Array.isArray(breadcrumb.data?.arguments) ? breadcrumb.data.arguments : null;
   if (
+    rawArgs &&
+    rawArgs.length > 0 &&
+    typeof rawArgs[0] === "string" &&
+    /%[sdifoO]/.test(rawArgs[0])
+  ) {
+    const resolvedFromArgs = formatLogEntryTemplate(rawArgs[0], rawArgs.slice(1));
+    const scrubbedFromArgs = scrubTelemetryTextWithUrls(resolvedFromArgs);
+    if (scrubbedFromArgs !== resolvedFromArgs) {
+      scrubbedMessage = scrubbedFromArgs;
+      const placeholderCount = (rawArgs[0].match(/%[sdifoO]/g) ?? []).length;
+      if (scrubbedData && Array.isArray(scrubbedData.arguments)) {
+        scrubbedData = {
+          ...scrubbedData,
+          arguments: scrubbedData.arguments.map((arg, idx) =>
+            idx >= 1 && idx <= placeholderCount
+              ? redactCorrelatedValue(arg, resolvedFromArgs, scrubbedFromArgs)
+              : arg,
+          ),
+        };
+      }
+    }
+  } else if (
     rawMessage !== undefined &&
     scrubbedMessage !== undefined &&
     scrubbedMessage !== rawMessage &&
@@ -712,7 +786,7 @@ export function scrubSentryBreadcrumb<
     scrubbedData = {
       ...scrubbedData,
       arguments: scrubbedData.arguments.map((arg) =>
-        redactCorrelatedValue(arg, rawMessage, scrubbedMessage),
+        redactCorrelatedValue(arg, rawMessage, scrubbedMessage!),
       ),
     };
   }
@@ -770,9 +844,9 @@ export const SENTRY_WEB_DATA_COLLECTION = {
 function formatLogEntryTemplate(template: string, params: unknown[]): string {
   let idx = 0;
   return template
-    .replace(/%s/g, () => {
+    .replace(/%[sdifoO]/g, (spec) => {
       const val = idx < params.length ? params[idx++] : undefined;
-      return val !== undefined ? String(val) : "%s";
+      return val !== undefined ? String(val) : spec;
     })
     .replace(/\{(\d+)\}/g, (match, indexStr) => {
       const index = Number(indexStr);
@@ -952,14 +1026,25 @@ export function scrubSentryEvent<
                         ? event.request.query_string.map((entry) =>
                             Array.isArray(entry) && entry.length >= 2
                               ? [
-                                  entry[0],
+                                  scrubSensitiveText(String(entry[0])),
                                   isSensitiveTelemetryKey(String(entry[0]))
                                     ? "[REDACTED]"
                                     : sanitizeTelemetryContext(entry[1]),
                                 ]
                               : sanitizeTelemetryContext(entry),
                           )
-                        : sanitizeTelemetryContext(event.request.query_string),
+                        : typeof event.request.query_string === "object"
+                          ? Object.fromEntries(
+                              Object.entries(
+                                event.request.query_string as Record<string, unknown>,
+                              ).map(([k, v]) => [
+                                scrubSensitiveText(k),
+                                isSensitiveTelemetryKey(k)
+                                  ? "[REDACTED]"
+                                  : sanitizeTelemetryContext(v),
+                              ]),
+                            )
+                          : sanitizeTelemetryContext(event.request.query_string),
                 }
               : {}),
             ...(event.request.headers
