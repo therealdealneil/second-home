@@ -33,12 +33,16 @@ export function CommunityPinsPanel({
   return (
     <div className="flex flex-1 flex-col justify-between gap-4">
       <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="rounded-full bg-light-secondary-container px-3 py-1 font-label text-label-sm text-light-on-secondary-container">
-            {source === "live" ? "Curated Cultural Spots" : "Sample Preview Spots"}
-          </span>
+        <div
+          className={`flex items-center gap-2 ${source === "preview" ? "justify-between" : "justify-end"}`}
+        >
+          {source === "preview" ? (
+            <span className="rounded-full bg-light-secondary-container px-3 py-1 font-label text-label-sm text-light-on-secondary-container">
+              Demo spots
+            </span>
+          ) : null}
           <span className="font-mono text-mono-md tabular-nums text-light-on-surface-variant">
-            {pins.length} local spots
+            {pins.length} local {pins.length === 1 ? "spot" : "spots"}
           </span>
         </div>
 
@@ -96,32 +100,6 @@ export function CommunityPinsPanel({
           </div>
         ) : null}
 
-        {!isLoading && selectedPin ? (
-          <article className="rounded-md border border-light-secondary/40 bg-light-secondary-container/45 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-label text-[11px] text-white"
-                style={{ backgroundColor: COMMUNITY_PIN_CATEGORY_META[selectedPin.category].color }}
-              >
-                {COMMUNITY_PIN_CATEGORY_META[selectedPin.category].label}
-              </span>
-              <span className="font-mono text-mono-md tabular-nums text-light-on-secondary-container">
-                {selectedPin.endorsementCount} trust
-              </span>
-            </div>
-            <h3 className="mt-2 font-headline text-title-lg text-light-on-surface">
-              {selectedPin.name}
-            </h3>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              {selectedPin.neighborhoodName}
-              {selectedPin.addressLine ? ` · ${selectedPin.addressLine}` : ""}
-            </p>
-            <p className="mt-1.5 font-body text-body-sm leading-relaxed text-light-on-surface">
-              {selectedPin.notes}
-            </p>
-          </article>
-        ) : null}
-
         {!isLoading && pins.length === 0 && !error ? (
           <div className="rounded-md border border-light-outline-variant bg-light-surface-container-low p-3 font-body text-body-sm text-light-on-surface-variant">
             No spots in this category yet. Verified San Antonio neighbors can add spots in the
@@ -130,40 +108,73 @@ export function CommunityPinsPanel({
         ) : null}
 
         {!isLoading && pins.length > 0 ? (
-          <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+          <div className="space-y-2 lg:max-h-[420px] lg:overflow-y-auto lg:pr-1">
             {pins.map((pin) => {
               const isSelected = selectedPin?.id === pin.id;
               const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
+              const endorsementLabel =
+                pin.endorsementCount === 1
+                  ? "1 neighbor endorsement"
+                  : `${pin.endorsementCount} neighbor endorsements`;
               return (
-                <button
+                <div
                   key={pin.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => onSelectPin(pin)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md border px-3.5 py-2.5 text-left transition-colors duration-120 ${
+                  className={`rounded-md border transition-colors duration-120 ${
                     isSelected
-                      ? "border-light-secondary bg-light-secondary-container/40"
+                      ? "border-light-secondary bg-light-secondary-container/35"
                       : "border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container"
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: meta.color }}
-                      />
-                      <span className="truncate font-body text-title-md text-light-on-surface">
-                        {pin.name}
-                      </span>
+                  <button
+                    type="button"
+                    aria-expanded={isSelected}
+                    onClick={() => onSelectPin(pin)}
+                    className="flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-light-secondary"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: meta.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="font-body text-title-md leading-snug text-light-on-surface">
+                          {pin.name}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 font-body text-body-sm text-light-on-surface-variant">
+                        {pin.neighborhoodName} · {meta.shortLabel}
+                      </p>
                     </div>
-                    <p className="truncate font-body text-body-sm text-light-on-surface-variant">
-                      {pin.neighborhoodName} · {meta.shortLabel}
-                    </p>
-                  </div>
-                  <span className="shrink-0 font-mono text-mono-md tabular-nums text-light-secondary">
-                    {pin.endorsementCount}
-                  </span>
-                </button>
+                    <span className="shrink-0 rounded-full bg-light-surface-container-lowest px-2.5 py-0.5 font-label text-[11px] tabular-nums text-light-secondary">
+                      {pin.endorsementCount} endorsed
+                    </span>
+                  </button>
+
+                  {isSelected ? (
+                    <div className="space-y-2 border-t border-light-secondary/25 px-3.5 pb-3.5 pt-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className="inline-flex items-center rounded-full px-2.5 py-0.5 font-label text-[11px] text-white"
+                          style={{ backgroundColor: meta.color }}
+                        >
+                          {meta.label}
+                        </span>
+                        <span className="font-body text-body-sm text-light-on-secondary-container">
+                          {endorsementLabel}
+                        </span>
+                      </div>
+                      {pin.addressLine ? (
+                        <p className="font-body text-body-sm text-light-on-surface-variant">
+                          {pin.addressLine}
+                        </p>
+                      ) : null}
+                      <p className="font-body text-body-sm leading-relaxed text-light-on-surface">
+                        {pin.notes}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
               );
             })}
           </div>

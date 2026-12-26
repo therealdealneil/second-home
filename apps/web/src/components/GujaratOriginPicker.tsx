@@ -85,13 +85,19 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
           Where in Gujarat is home?
         </label>
         {selectedOrigin ? (
-          <button
-            type="button"
-            onClick={() => handleSelect(null)}
-            className="font-label text-label-sm text-light-primary transition-colors duration-120 hover:text-light-primary-container hover:underline"
-          >
-            Show All Gujarat
-          </button>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-light-primary px-3 py-1 font-label text-label-sm text-light-on-primary">
+            <span>{selectedOrigin.displayName}</span>
+            <button
+              type="button"
+              onClick={() => handleSelect(null)}
+              aria-label={`Clear ${selectedOrigin.displayName}`}
+              className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-light-on-primary/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-on-primary"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </span>
         ) : null}
       </div>
 
@@ -114,13 +120,27 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
           }}
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder={
-            selectedOrigin
-              ? `Selected: ${selectedOrigin.displayName} (search to switch)`
-              : "Search city, taluka, or neighborhood (e.g. Navrangpura, Alkapuri, Vesu)"
-          }
-          className="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-2.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary/20"
+          placeholder="Search city, taluka, or area (e.g. Vadodara, Vesu)"
+          className={`w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest py-2.5 pl-3.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-light-primary/20 ${
+            query.length > 0 ? "pr-10" : "pr-3.5"
+          }`}
         />
+
+        {query.length > 0 ? (
+          <button
+            type="button"
+            aria-label="Clear search text"
+            onClick={() => {
+              setQuery("");
+              setActiveIndex(0);
+            }}
+            className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-120 hover:bg-light-surface-container hover:text-light-on-surface"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              close
+            </span>
+          </button>
+        ) : null}
 
         {isOpen ? (
           <ul
@@ -166,11 +186,15 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2" aria-label="Popular Gujarat origins">
+      <div
+        className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+        aria-label="Popular Gujarat origins"
+      >
         <button
           type="button"
+          aria-pressed={selectedOrigin === null}
           onClick={() => handleSelect(null)}
-          className={`rounded-full px-3.5 py-1 font-label text-label-sm transition-colors duration-120 ${
+          className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 font-label text-label-sm transition-colors duration-120 sm:min-h-0 sm:py-1 ${
             selectedOrigin === null
               ? "bg-light-primary text-light-on-primary"
               : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"
@@ -179,13 +203,14 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
           All Gujarat
         </button>
         {popularOrigins.map((loc) => {
-          const active = selectedOrigin?.id === loc.id;
+          const active = selectedOrigin?.district === loc.district;
           return (
             <button
               key={loc.id}
               type="button"
+              aria-pressed={active}
               onClick={() => handleSelect(loc)}
-              className={`rounded-full px-3.5 py-1 font-label text-label-sm transition-colors duration-120 ${
+              className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 font-label text-label-sm transition-colors duration-120 sm:min-h-0 sm:py-1 ${
                 active
                   ? "bg-light-primary text-light-on-primary"
                   : "border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"

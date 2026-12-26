@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  COMMUNITY_PIN_CATEGORIES,
   COMMUNITY_PIN_CATEGORY_META,
   communityPinsToGeoJson,
   h3CellsToGeoJson,
@@ -26,7 +27,11 @@ export type SanAntonioHexMapProps = {
   selectedHexId: string | null;
   onSelectHex: (cell: AggregatedH3Cell) => void;
   flyToTarget?: MapFlyToTarget | null;
+  fitBoundsNonce?: number;
   communityPins?: readonly CommunityPin[];
+  communityPinsCount?: number;
+  showCommunityPins?: boolean;
+  onToggleCommunityPins?: () => void;
   selectedPinId?: string | null;
   onSelectCommunityPin?: (pin: CommunityPin) => void;
 };
@@ -66,49 +71,88 @@ function fillColorForCount(count: number): string {
   return "#E5A567";
 }
 
-function QuickClusterBar({
-  cells,
-  selectedHexId,
-  onSelectHex,
-}: {
-  cells: readonly AggregatedH3Cell[];
-  selectedHexId: string | null;
-  onSelectHex: (cell: AggregatedH3Cell) => void;
-}) {
+function computeCellsBounds(cells: readonly AggregatedH3Cell[]): mapboxgl.LngLatBounds | null {
   if (cells.length === 0) {
     return null;
   }
+  const bounds = new mapboxgl.LngLatBounds();
+  let hasPoint = false;
 
+  for (const cell of cells) {
+    if (cell.boundary.length > 0) {
+      for (const [lng, lat] of cell.boundary) {
+        bounds.extend([lng, lat]);
+        hasPoint = true;
+      }
+    } else {
+      bounds.extend([cell.center.lng, cell.center.lat]);
+      hasPoint = true;
+    }
+  }
+
+  return hasPoint ? bounds : null;
+}
+
+function FloatingMapOverlays({
+  showCommunityPins,
+  onToggleCommunityPins,
+  communityPinsCount,
+  showLegend,
+}: {
+  showCommunityPins: boolean;
+  onToggleCommunityPins?: () => void;
+  communityPinsCount?: number;
+  showLegend: boolean;
+}) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-lowest px-4 py-3">
-      <div
-        role="group"
-        aria-label="Select neighborhood cluster"
-        className="flex max-h-24 flex-1 flex-wrap items-center gap-1.5 overflow-y-auto"
-      >
-        {cells.map((cell) => {
-          const isSelected = cell.h3Index === selectedHexId;
-          return (
-            <button
-              key={cell.h3Index}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => onSelectHex(cell)}
-              className={`rounded-full px-3 py-1 font-label text-label-sm tabular-nums transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-light-primary ${
-                isSelected
-                  ? "bg-light-primary text-light-on-primary"
-                  : "border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container"
-              }`}
-            >
-              {cell.neighborhoodName} ({cell.householdCount})
-            </button>
-          );
-        })}
-      </div>
-      <span className="font-body text-body-sm text-light-on-surface-variant">
-        Aggregated H3 preview
-      </span>
-    </div>
+    <>
+      {onToggleCommunityPins ? (
+        <div className="pointer-events-none absolute left-3 top-3 z-10">
+          <button
+            type="button"
+            aria-pressed={showCommunityPins}
+            onClick={onToggleCommunityPins}
+            className={`pointer-events-auto inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 py-1.5 font-label text-label-sm shadow-xs backdrop-blur-xs transition-colors duration-120 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-secondary ${
+              showCommunityPins
+                ? "border-light-secondary bg-light-secondary text-light-on-secondary"
+                : "border-light-outline-variant bg-light-surface-container-lowest/95 text-light-on-surface hover:bg-light-surface-container"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              restaurant
+            </span>
+            <span>
+              Taste of Home Spots
+              {typeof communityPinsCount === "number" ? ` (${communityPinsCount})` : ""}
+            </span>
+          </button>
+        </div>
+      ) : null}
+
+      {showLegend ? (
+        <div
+          aria-label="Community spot categories"
+          className="pointer-events-none absolute bottom-3 left-3 z-10 hidden max-w-[calc(100%-6rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-light-outline-variant bg-light-surface-container-lowest/95 px-3 py-1.5 backdrop-blur-xs sm:flex"
+        >
+          {COMMUNITY_PIN_CATEGORIES.map((category) => {
+            const meta = COMMUNITY_PIN_CATEGORY_META[category];
+            return (
+              <span
+                key={category}
+                className="inline-flex items-center gap-1.5 font-label text-[11px] text-light-on-surface-variant"
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: meta.color }}
+                  aria-hidden="true"
+                />
+                <span>{meta.shortLabel}</span>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -117,11 +161,13 @@ function SvgFallbackHexMap({
   selectedHexId,
   onSelectHex,
   flyToTarget,
-  mapboxConfigured,
   communityPins = [],
+  communityPinsCount,
+  showCommunityPins = false,
+  onToggleCommunityPins,
   selectedPinId = null,
   onSelectCommunityPin,
-}: SanAntonioHexMapProps & { mapboxConfigured: boolean }) {
+}: SanAntonioHexMapProps) {
   const activeCenter = flyToTarget ?? SAN_ANTONIO_DEFAULT_CENTER;
   const isZoomedIn = Boolean(flyToTarget?.zoom && flyToTarget.zoom >= 11.5);
 
@@ -275,12 +321,17 @@ function SvgFallbackHexMap({
           })}
         </svg>
 
-        <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-light-outline-variant bg-light-surface-container-lowest/90 px-3 py-1 font-label text-label-sm text-light-on-surface-variant backdrop-blur-xs">
-          {mapboxConfigured ? "Interactive vector fallback" : "San Antonio H3 Preview Map"}
+        <FloatingMapOverlays
+          showCommunityPins={showCommunityPins}
+          onToggleCommunityPins={onToggleCommunityPins}
+          communityPinsCount={communityPinsCount}
+          showLegend={showCommunityPins && communityPins.length > 0}
+        />
+
+        <div className="pointer-events-none absolute right-3 top-3 rounded-full border border-light-outline-variant bg-light-surface-container-lowest/90 px-3 py-1 font-label text-label-sm text-light-on-surface-variant backdrop-blur-xs">
+          San Antonio Neighborhood Map
         </div>
       </div>
-
-      <QuickClusterBar cells={cells} selectedHexId={selectedHexId} onSelectHex={onSelectHex} />
     </div>
   );
 }
@@ -290,7 +341,11 @@ export function SanAntonioHexMap({
   selectedHexId,
   onSelectHex,
   flyToTarget,
+  fitBoundsNonce = 0,
   communityPins = [],
+  communityPinsCount,
+  showCommunityPins = false,
+  onToggleCommunityPins,
   selectedPinId = null,
   onSelectCommunityPin,
 }: SanAntonioHexMapProps) {
@@ -299,6 +354,10 @@ export function SanAntonioHexMap({
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const hasFittedInitiallyRef = useRef(false);
+  const lastFlyNonceRef = useRef<number | undefined>(flyToTarget?.nonce);
+  const lastCellsKeyRef = useRef<string>("");
+  const lastFitBoundsNonceRef = useRef<number>(fitBoundsNonce);
 
   const cellsRef = useRef(cells);
   const onSelectRef = useRef(onSelectHex);
@@ -502,6 +561,8 @@ export function SanAntonioHexMap({
 
     return () => {
       setMapReady(false);
+      hasFittedInitiallyRef.current = false;
+      lastCellsKeyRef.current = "";
       map.remove();
       mapRef.current = null;
     };
@@ -536,7 +597,38 @@ export function SanAntonioHexMap({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const cellsKey = cells.map((cell) => cell.h3Index).join(",");
+    const isInitial = !hasFittedInitiallyRef.current;
+    const cellsChanged = cellsKey !== lastCellsKeyRef.current;
+    const nonceChanged = fitBoundsNonce !== lastFitBoundsNonceRef.current;
+    if (!isInitial && !cellsChanged && !nonceChanged) return;
+
+    hasFittedInitiallyRef.current = true;
+    lastCellsKeyRef.current = cellsKey;
+    lastFitBoundsNonceRef.current = fitBoundsNonce;
+
+    const bounds = computeCellsBounds(cells);
+    if (bounds) {
+      map.fitBounds(bounds, {
+        padding: 48,
+        maxZoom: 11.5,
+        duration: isInitial ? 0 : 650,
+      });
+    } else {
+      map.flyTo({
+        center: [SAN_ANTONIO_DEFAULT_CENTER.lng, SAN_ANTONIO_DEFAULT_CENTER.lat],
+        zoom: SAN_ANTONIO_DEFAULT_ZOOM,
+        duration: isInitial ? 0 : 650,
+      });
+    }
+  }, [cells, fitBoundsNonce, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady || !flyToTarget) return;
+    if (flyToTarget.nonce === lastFlyNonceRef.current) return;
+    lastFlyNonceRef.current = flyToTarget.nonce;
     map.flyTo({
       center: [flyToTarget.lng, flyToTarget.lat],
       zoom: flyToTarget.zoom ?? 12.2,
@@ -551,8 +643,10 @@ export function SanAntonioHexMap({
         selectedHexId={selectedHexId}
         onSelectHex={onSelectHex}
         flyToTarget={flyToTarget}
-        mapboxConfigured={Boolean(mapboxToken)}
         communityPins={communityPins}
+        communityPinsCount={communityPinsCount}
+        showCommunityPins={showCommunityPins}
+        onToggleCommunityPins={onToggleCommunityPins}
         selectedPinId={selectedPinId}
         onSelectCommunityPin={onSelectCommunityPin}
       />
@@ -560,15 +654,20 @@ export function SanAntonioHexMap({
   }
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-low">
-      <div className="relative min-h-[460px] flex-1">
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-low">
+      <div className="relative min-h-[360px] flex-1 lg:min-h-[480px]">
         <div
           ref={containerRef}
           className="h-full w-full"
-          aria-label="Interactive Mapbox H3 neighborhood map of Greater San Antonio"
+          aria-label="Interactive neighborhood map of Greater San Antonio"
+        />
+        <FloatingMapOverlays
+          showCommunityPins={showCommunityPins}
+          onToggleCommunityPins={onToggleCommunityPins}
+          communityPinsCount={communityPinsCount}
+          showLegend={showCommunityPins && communityPins.length > 0}
         />
       </div>
-      <QuickClusterBar cells={cells} selectedHexId={selectedHexId} onSelectHex={onSelectHex} />
     </div>
   );
 }
