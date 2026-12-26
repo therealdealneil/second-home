@@ -369,7 +369,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{])\?[^\s"'<>]+|(?<=^|[\s"'([{])\/[^\s"'<>]*#[^\s"'<>]+|(?<=^|[\s"'([{])#[^\s"'<>]*=[^\s"'<>]*)/gi;
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{])\/\/[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>]*)\?[^\s"'<>]+|(?<=^|[\s"'([{])\?[^\s"'<>]+|(?<=^|[\s"'([{])(?:\/[^\s"'<>]*|[^\s?&=/"'<>([{][^\s?&="'<>#]*)#[^\s"'<>]+|(?<=^|[\s"'([{])#[^\s"'<>]*=[^\s"'<>]*)/gi;
 
 function safeDecodeComponent(value: string, plusAsSpace = false): string {
   const normalized = plusAsSpace ? value.replace(/\+/g, " ") : value;
@@ -432,7 +432,9 @@ function safeEncodeComponent(value: string): string {
 }
 
 function isUrlLikeString(value: string): boolean {
-  return /^https?:\/\//i.test(value) || value.startsWith("/") || /^[^\s?&=]+\?(?:\S*)/.test(value);
+  return (
+    /^https?:\/\//i.test(value) || value.startsWith("/") || /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value)
+  );
 }
 
 function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
@@ -663,6 +665,9 @@ export function scrubSentryEvent<
       }>;
     };
     breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
+    debug_meta?: {
+      images?: Array<{ code_file?: string }>;
+    };
     extra?: Record<string, unknown>;
     contexts?: Record<string, unknown>;
     request?: {
@@ -716,6 +721,19 @@ export function scrubSentryEvent<
       : {}),
     ...(event.breadcrumbs
       ? { breadcrumbs: event.breadcrumbs.map((b) => scrubSentryBreadcrumb(b)) }
+      : {}),
+    ...(event.debug_meta?.images
+      ? {
+          debug_meta: {
+            ...event.debug_meta,
+            images: event.debug_meta.images.map((img) => ({
+              ...img,
+              ...(typeof img.code_file === "string"
+                ? { code_file: scrubTelemetryTextWithUrls(img.code_file) }
+                : {}),
+            })),
+          },
+        }
       : {}),
     ...(event.extra
       ? { extra: sanitizeTelemetryContext(event.extra) as Record<string, unknown> }

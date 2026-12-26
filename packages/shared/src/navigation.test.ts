@@ -671,5 +671,50 @@ describe("mobile safety & telemetry helpers", () => {
     expect(pass10Event.request?.url).toBe(
       "https://example.com/?payload=token%3D%255BREDACTED%255D&ok=hello",
     );
+
+    // Regression: relative URLs with parameter-style fragments, matching debug_meta.images[*].code_file
+    const pass11Breadcrumb = scrubSentryBreadcrumb({
+      message: "Navigating to api/map#token=secret.token and api/map#details",
+      data: {
+        to: "api/map#token=secret.token",
+        anchor: "api/map#details",
+      },
+    });
+    expect(pass11Breadcrumb.message).toBe(
+      "Navigating to api/map#token=%5BREDACTED%5D and api/map#details",
+    );
+    expect(pass11Breadcrumb.data?.to).toBe("api/map#token=%5BREDACTED%5D");
+    expect(pass11Breadcrumb.data?.anchor).toBe("api/map#details");
+
+    const pass11DebugMetaEvent = scrubSentryEvent({
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [
+                {
+                  abs_path: "https://example.com/app.js?token=secret.token",
+                  lineno: 1,
+                  colno: 42,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      debug_meta: {
+        images: [
+          {
+            code_file: "https://example.com/app.js?token=secret.token",
+          },
+        ],
+      },
+    });
+    expect(pass11DebugMetaEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]?.abs_path).toBe(
+      "https://example.com/app.js?token=%5BREDACTED%5D",
+    );
+    expect(pass11DebugMetaEvent.debug_meta?.images?.[0]?.code_file).toBe(
+      "https://example.com/app.js?token=%5BREDACTED%5D",
+    );
   });
 });
