@@ -849,10 +849,6 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
           )}
         </>
       ) : null}
-
-      <Pressable style={styles.closeBtn} onPress={closeSheet}>
-        <Text style={styles.closeBtnText}>Close</Text>
-      </Pressable>
     </SheetScrollView>
   );
 }
@@ -1295,17 +1291,6 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.65,
-  },
-  closeBtn: {
-    backgroundColor: "#F1F5F9",
-    paddingVertical: 13,
-    borderRadius: 14,
-    alignItems: "center",
-  },
-  closeBtnText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#0F172A",
   },
   agePill: {
     backgroundColor: "#E2E8F0",

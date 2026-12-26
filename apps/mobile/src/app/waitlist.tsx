@@ -9,6 +9,7 @@ import * as Haptics from "expo-haptics";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
 
@@ -71,8 +72,12 @@ function MetroWaitlistSheetBody() {
       contentContainerStyle={styles.scrollContent}
       bottomPadding={20}
     >
-      <Text style={styles.eyebrow}>METRO EXPANSION WAITLIST · F-17</Text>
-      <Text style={styles.title}>We&apos;re currently live in San Antonio!</Text>
+      <SheetHeader
+        eyebrow="METRO EXPANSION WAITLIST"
+        title="We're currently live in San Antonio!"
+        closeDisabled={isSubmitting}
+        onClose={closeSheet}
+      />
       <Text style={styles.body}>
         Your GPS appears to be outside the Greater San Antonio launch corridor. Tell us which metro
         to unlock next and we&apos;ll notify you when your corridor opens.
@@ -151,7 +156,6 @@ function MetroWaitlistSheetBody() {
               onSubmitEditing={() => void handleSubmit()}
             />
           </View>
-
           {errorMessage ? (
             <Text style={styles.errorText} accessibilityLiveRegion="polite">
               {errorMessage}
@@ -172,10 +176,6 @@ function MetroWaitlistSheetBody() {
           </Pressable>
         </View>
       )}
-
-      <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={closeSheet}>
-        <Text style={styles.secondaryButtonText}>Back to San Antonio Map</Text>
-      </Pressable>
     </SheetScrollView>
   );
 }
@@ -186,19 +186,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   scrollContent: {
-    padding: 24,
+    paddingHorizontal: 20,
+    paddingTop: 16,
     gap: 12,
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#0F172A",
   },
   body: {
     fontSize: 14,
@@ -296,16 +286,5 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.65,
-  },
-  secondaryButton: {
-    backgroundColor: "#F1F5F9",
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: "center",
-  },
-  secondaryButtonText: {
-    color: "#0F172A",
-    fontSize: 15,
-    fontWeight: "600",
   },
 });

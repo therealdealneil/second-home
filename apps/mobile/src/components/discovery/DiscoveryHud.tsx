@@ -16,41 +16,27 @@ import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 type DiscoveryTopControlsProps = {
   filters: DiscoveryFilters;
   selectedOrigin: GujaratLocation | null;
-  isGhostMode: boolean;
-  acceptedConnectionsCount?: number;
+  mapRegion: MapRegion;
   circleHouseholdsCount?: number;
-  incomingRequestsCount?: number;
-  readyToVouchCount?: number;
   showCommunityPins?: boolean;
   communityPinsCount?: number;
   onToggleOriginMode: () => void;
   onCycleConnectionView?: () => void;
   onOpenFilters: () => void;
-  onToggleGhostMode: () => void;
   onToggleCommunityPins?: () => void;
-  onAddCommunityPin?: () => void;
-  onOpenConnections?: () => void;
-  onOpenAccount: () => void;
 };
 
 export function DiscoveryTopControls({
   filters,
   selectedOrigin,
-  isGhostMode,
-  acceptedConnectionsCount = 0,
+  mapRegion,
   circleHouseholdsCount = 0,
-  incomingRequestsCount = 0,
-  readyToVouchCount = 0,
   showCommunityPins = true,
   communityPinsCount = 0,
   onToggleOriginMode,
   onCycleConnectionView,
   onOpenFilters,
-  onToggleGhostMode,
   onToggleCommunityPins,
-  onAddCommunityPin,
-  onOpenConnections,
-  onOpenAccount,
 }: DiscoveryTopControlsProps) {
   const activeFilterCount =
     filters.ageBrackets.length +
@@ -69,13 +55,10 @@ export function DiscoveryTopControls({
       : filters.connectionView === "new_neighbors"
         ? "sparkles-outline"
         : "people-outline";
+  const isGujarat = mapRegion === "gujarat";
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.topStrip}
-    >
+    <View pointerEvents="box-none" style={styles.topStrip}>
       <Pressable
         style={[styles.filterPill, filters.originMode === "exact_town" && styles.filterPillActive]}
         onPress={() => {
@@ -93,6 +76,7 @@ export function DiscoveryTopControls({
             styles.filterPillText,
             filters.originMode === "exact_town" && styles.filterPillTextActive,
           ]}
+          numberOfLines={1}
         >
           {filters.originMode === "exact_town"
             ? (selectedOrigin?.name ?? "Exact Town")
@@ -138,24 +122,7 @@ export function DiscoveryTopControls({
         </Text>
       </Pressable>
 
-      <Pressable
-        style={[styles.filterPill, isGhostMode && styles.ghostPillActive]}
-        onPress={() => {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          onToggleGhostMode();
-        }}
-      >
-        <Ionicons
-          name={isGhostMode ? "eye-off" : "eye"}
-          size={14}
-          color={isGhostMode ? "#92400E" : "#0F172A"}
-        />
-        <Text style={[styles.filterPillText, isGhostMode && styles.ghostPillText]}>
-          {isGhostMode ? "Ghost Mode On" : "Visible"}
-        </Text>
-      </Pressable>
-
-      {onToggleCommunityPins ? (
+      {!isGujarat && onToggleCommunityPins ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Toggle Taste of Home community spots"
@@ -175,66 +142,85 @@ export function DiscoveryTopControls({
           </Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
 
-      {showCommunityPins && onAddCommunityPin ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Pin a community spot"
-          style={styles.filterPill}
-          onPress={() => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onAddCommunityPin();
-          }}
-        >
-          <Ionicons name="add-circle-outline" size={14} color="#0F766E" />
-          <Text style={styles.filterPillText}>Pin Spot</Text>
-        </Pressable>
-      ) : null}
+type DiscoveryHeaderActionsProps = {
+  incomingRequestsCount: number;
+  readyToVouchCount?: number;
+  isGhostMode: boolean;
+  onOpenConnections: () => void;
+  onOpenAccount: () => void;
+};
 
-      {onOpenConnections ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Connections${acceptedConnectionsCount > 0 ? `, ${acceptedConnectionsCount} connected` : ""}${incomingRequestsCount > 0 ? `, ${incomingRequestsCount} pending requests` : ""}${readyToVouchCount > 0 ? `, ${readyToVouchCount} ready to vouch` : ""}`}
-          style={[styles.filterPill, incomingRequestsCount > 0 && styles.filterPillActive]}
-          onPress={() => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onOpenConnections();
-          }}
-        >
-          <Ionicons
-            name={incomingRequestsCount > 0 ? "mail-unread-outline" : "people-circle-outline"}
-            size={15}
-            color={incomingRequestsCount > 0 ? "#FFFFFF" : "#0F172A"}
-          />
-          <Text
-            style={[
-              styles.filterPillText,
-              incomingRequestsCount > 0 && styles.filterPillTextActive,
-            ]}
-          >
-            {incomingRequestsCount > 0
-              ? `Connections (${incomingRequestsCount} new)`
-              : acceptedConnectionsCount > 0
-                ? `Connections (${acceptedConnectionsCount})`
-                : "Connections"}
-          </Text>
-          {readyToVouchCount > 0 ? <View style={styles.vouchDot} /> : null}
-        </Pressable>
-      ) : null}
+export function DiscoveryHeaderActions({
+  incomingRequestsCount,
+  readyToVouchCount = 0,
+  isGhostMode,
+  onOpenConnections,
+  onOpenAccount,
+}: DiscoveryHeaderActionsProps) {
+  return (
+    <View style={styles.headerActions}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Connections${incomingRequestsCount > 0 ? `, ${incomingRequestsCount} pending requests` : ""}${readyToVouchCount > 0 ? `, ${readyToVouchCount} ready to vouch` : ""}`}
+        style={styles.headerIconBtn}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onOpenConnections();
+        }}
+      >
+        <Ionicons
+          name={incomingRequestsCount > 0 ? "mail-unread-outline" : "people-outline"}
+          size={19}
+          color="#0F172A"
+        />
+        {incomingRequestsCount > 0 ? (
+          <View style={styles.requestBadge}>
+            <Text style={styles.requestBadgeText}>
+              {incomingRequestsCount > 9 ? "9+" : incomingRequestsCount}
+            </Text>
+          </View>
+        ) : readyToVouchCount > 0 ? (
+          <View style={styles.ghostDot} />
+        ) : null}
+      </Pressable>
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Account settings"
-        style={styles.filterPill}
+        accessibilityLabel={isGhostMode ? "Account settings, Ghost Mode on" : "Account settings"}
+        style={styles.headerIconBtn}
         onPress={() => {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           onOpenAccount();
         }}
       >
-        <Ionicons name="person-circle-outline" size={16} color="#0F172A" />
-        <Text style={styles.filterPillText}>Account</Text>
+        <Ionicons name="person-outline" size={19} color="#0F172A" />
+        {isGhostMode ? <View style={styles.ghostDot} /> : null}
       </Pressable>
-    </ScrollView>
+    </View>
+  );
+}
+
+type PinSpotFabProps = {
+  onPress: () => void;
+};
+
+export function PinSpotFab({ onPress }: PinSpotFabProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Pin a community spot"
+      style={styles.pinSpotFab}
+      onPress={() => {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        onPress();
+      }}
+    >
+      <Ionicons name="add" size={22} color="#0F766E" />
+    </Pressable>
   );
 }
 
@@ -347,7 +333,6 @@ type DiscoveryBottomTrayProps = {
   onShowAllGujarat: () => void;
   onShowAllNeighbors?: () => void;
   onResetFilters: () => void;
-  onOpenShareCard?: () => void;
 };
 
 const TRAY_BADGE_CONFIG: Record<
@@ -371,7 +356,6 @@ export function DiscoveryBottomTray({
   onShowAllGujarat,
   onShowAllNeighbors,
   onResetFilters,
-  onOpenShareCard,
 }: DiscoveryBottomTrayProps) {
   const isGujarat = mapRegion === "gujarat";
   const isMyCircle = connectionView === "my_circle";
@@ -393,23 +377,7 @@ export function DiscoveryBottomTray({
     <View style={styles.trayCard}>
       <View style={styles.trayHeader}>
         <Text style={styles.trayTitle}>{trayTitle}</Text>
-        <View style={styles.trayHeaderRight}>
-          {isGhostMode ? <Text style={styles.ghostHint}>Pin paused</Text> : null}
-          {onOpenShareCard ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Share hometown card"
-              style={styles.shareCardBtn}
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                onOpenShareCard();
-              }}
-            >
-              <Ionicons name="share-social-outline" size={13} color="#0F766E" />
-              <Text style={styles.shareCardBtnText}>Share Card</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        {isGhostMode ? <Text style={styles.ghostHint}>Pin paused</Text> : null}
       </View>
 
       {households.length === 0 ? (
@@ -514,8 +482,76 @@ export function DiscoveryBottomTray({
 
 const styles = StyleSheet.create({
   topStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: 8,
-    paddingVertical: 2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  requestBadge: {
+    position: "absolute",
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#0F766E",
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+  },
+  requestBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  ghostDot: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: "#D97706",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+  },
+  pinSpotFab: {
+    alignSelf: "flex-end",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   filterPill: {
     flexDirection: "row",
@@ -541,16 +577,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#4F46E5",
     borderColor: "#4F46E5",
   },
-  vouchDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: "#D97706",
-  },
-  ghostPillActive: {
-    backgroundColor: "#FEF3C7",
-    borderColor: "#FDE68A",
-  },
   filterPillText: {
     fontSize: 12,
     fontWeight: "700",
@@ -558,9 +584,6 @@ const styles = StyleSheet.create({
   },
   filterPillTextActive: {
     color: "#FFFFFF",
-  },
-  ghostPillText: {
-    color: "#92400E",
   },
   trayCard: {
     backgroundColor: "rgba(255, 255, 255, 0.96)",
@@ -586,27 +609,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#0F172A",
-  },
-  trayHeaderRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  shareCardBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#F0FDFA",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: "#99F6E4",
-  },
-  shareCardBtnText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#0F766E",
   },
   ghostHint: {
     fontSize: 11,

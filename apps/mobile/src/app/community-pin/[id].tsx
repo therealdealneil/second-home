@@ -14,11 +14,14 @@ import {
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { SheetHeader } from "@/components/SheetHeader";
+import { SheetScrollView } from "@/components/SheetScrollView";
+import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 export default function CommunityPinDetailSheet() {
@@ -40,16 +43,21 @@ export default function CommunityPinDetailSheet() {
 
   if (!pin) {
     return (
-      <View style={styles.emptyWrap}>
-        <Ionicons name="location-outline" size={32} color="#64748B" />
-        <Text style={styles.emptyTitle}>Spot unavailable</Text>
-        <Text style={styles.emptyBody}>
-          This community spot may have been removed or is outside your current filter radius.
-        </Text>
-        <Pressable style={styles.closeBtn} onPress={() => router.back()}>
-          <Text style={styles.closeBtnText}>Close</Text>
-        </Pressable>
-      </View>
+      <AppBottomSheet snapPoints={["45%", "70%"]} dimFromIndex={1}>
+        <SheetScrollView contentContainerStyle={styles.emptyWrap} bottomPadding={20}>
+          <SheetHeader
+            title="Spot unavailable"
+            closeLabel="Close spot details"
+            onClose={() => dismissOrReturnHome(router)}
+          />
+          <View style={styles.emptyContent}>
+            <Ionicons name="location-outline" size={32} color="#64748B" />
+            <Text style={styles.emptyBody}>
+              This community spot may have been removed or is outside your current filter radius.
+            </Text>
+          </View>
+        </SheetScrollView>
+      </AppBottomSheet>
     );
   }
 
@@ -103,122 +111,123 @@ export default function CommunityPinDetailSheet() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.headerRow}>
-        <View style={[styles.categoryBadge, { backgroundColor: meta.color }]}>
-          <Ionicons
-            name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
-            size={13}
-            color="#FFFFFF"
-          />
-          <Text style={styles.categoryBadgeText}>{meta.label}</Text>
+    <AppBottomSheet snapPoints={["58%", "88%"]} dimFromIndex={1}>
+      <SheetScrollView contentContainerStyle={styles.container} bottomPadding={20}>
+        <SheetHeader
+          title={pin.name}
+          closeLabel="Close spot details"
+          onClose={() => dismissOrReturnHome(router)}
+          leftBadge={
+            <View style={[styles.categoryBadge, { backgroundColor: meta.color }]}>
+              <Ionicons
+                name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
+                size={13}
+                color="#FFFFFF"
+              />
+              <Text style={styles.categoryBadgeText}>{meta.label}</Text>
+            </View>
+          }
+        />
+
+        <Text style={styles.subtitle}>
+          {pin.neighborhoodName}
+          {distanceMiles ? ` · ${distanceMiles}` : ""}
+        </Text>
+        {pin.addressLine ? <Text style={styles.address}>{pin.addressLine}</Text> : null}
+
+        <View style={styles.noteCard}>
+          <Text style={styles.noteLabel}>NEIGHBOR TIP</Text>
+          <Text style={styles.noteText}>{pin.notes}</Text>
+          {pin.createdByFirstName ? (
+            <View style={styles.contributorRow}>
+              <Text style={styles.contributorText}>Pinned by {pin.createdByFirstName}</Text>
+              {pin.createdByVerifiedLocal ? (
+                <View style={styles.verifiedBadge}>
+                  <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                  <Text style={styles.verifiedBadgeText}>Verified Local</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close spot details"
-          onPress={() => router.back()}
-          style={styles.iconCloseBtn}
-        >
-          <Ionicons name="close" size={20} color="#475569" />
-        </Pressable>
-      </View>
 
-      <Text style={styles.title}>{pin.name}</Text>
-      <Text style={styles.subtitle}>
-        {pin.neighborhoodName}
-        {distanceMiles ? ` · ${distanceMiles}` : ""}
-      </Text>
-      {pin.addressLine ? <Text style={styles.address}>{pin.addressLine}</Text> : null}
+        {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
 
-      <View style={styles.noteCard}>
-        <Text style={styles.noteLabel}>NEIGHBOR TIP</Text>
-        <Text style={styles.noteText}>{pin.notes}</Text>
-        {pin.createdByFirstName ? (
-          <View style={styles.contributorRow}>
-            <Text style={styles.contributorText}>Pinned by {pin.createdByFirstName}</Text>
-            {pin.createdByVerifiedLocal ? (
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
-                <Text style={styles.verifiedBadgeText}>Verified Local</Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-
-      {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
-
-      <View style={styles.actionsRow}>
-        <Pressable
-          style={[styles.endorseBtn, pin.viewerHasEndorsed && styles.endorseBtnActive]}
-          onPress={() => void handleToggleEndorse()}
-          disabled={isEndorsing}
-        >
-          {isEndorsing ? (
-            <ActivityIndicator size="small" color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"} />
-          ) : (
-            <Ionicons
-              name={pin.viewerHasEndorsed ? "thumbs-up" : "thumbs-up-outline"}
-              size={16}
-              color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"}
-            />
-          )}
-          <Text
-            style={[styles.endorseBtnText, pin.viewerHasEndorsed && styles.endorseBtnTextActive]}
+        <View style={styles.actionsRow}>
+          <Pressable
+            style={[styles.endorseBtn, pin.viewerHasEndorsed && styles.endorseBtnActive]}
+            onPress={() => void handleToggleEndorse()}
+            disabled={isEndorsing}
           >
-            Trusted by {pin.endorsementCount}{" "}
-            {pin.endorsementCount === 1 ? "neighbor" : "neighbors"}
-          </Text>
-        </Pressable>
-
-        <Pressable style={styles.mapsBtn} onPress={() => void handleOpenMaps()}>
-          <Ionicons name="navigate-outline" size={16} color="#0F172A" />
-          <Text style={styles.mapsBtnText}>Open in Maps</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.reportSection}>
-        {reportedDone ? (
-          <Text style={styles.reportedConfirmation}>
-            Thanks — your report has been recorded for community review.
-          </Text>
-        ) : (
-          <>
-            <Pressable
-              style={styles.reportTrigger}
-              onPress={() => setShowReportPicker((prev) => !prev)}
+            {isEndorsing ? (
+              <ActivityIndicator
+                size="small"
+                color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"}
+              />
+            ) : (
+              <Ionicons
+                name={pin.viewerHasEndorsed ? "thumbs-up" : "thumbs-up-outline"}
+                size={16}
+                color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"}
+              />
+            )}
+            <Text
+              style={[styles.endorseBtnText, pin.viewerHasEndorsed && styles.endorseBtnTextActive]}
             >
-              <Ionicons name="flag-outline" size={14} color="#64748B" />
-              <Text style={styles.reportTriggerText}>
-                {showReportPicker ? "Cancel report" : "Report outdated or wrong spot"}
-              </Text>
-            </Pressable>
+              Trusted by {pin.endorsementCount}{" "}
+              {pin.endorsementCount === 1 ? "neighbor" : "neighbors"}
+            </Text>
+          </Pressable>
 
-            {showReportPicker ? (
-              <View style={styles.reportList}>
-                {isReporting ? (
-                  <View style={styles.reportingBanner}>
-                    <ActivityIndicator size="small" color="#0F766E" />
-                    <Text style={styles.reportingText}>Submitting report...</Text>
-                  </View>
-                ) : null}
-                {COMMUNITY_PIN_REPORT_REASON_OPTIONS.map((opt) => (
-                  <Pressable
-                    key={opt.code}
-                    style={[styles.reportOption, isReporting && styles.reportOptionDisabled]}
-                    onPress={() => void handleReport(opt.code)}
-                    disabled={isReporting}
-                  >
-                    <Text style={styles.reportOptionText}>{opt.label}</Text>
-                    <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-          </>
-        )}
-      </View>
-    </ScrollView>
+          <Pressable style={styles.mapsBtn} onPress={() => void handleOpenMaps()}>
+            <Ionicons name="navigate-outline" size={16} color="#0F172A" />
+            <Text style={styles.mapsBtnText}>Open in Maps</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.reportSection}>
+          {reportedDone ? (
+            <Text style={styles.reportedConfirmation}>
+              Thanks — your report has been recorded for community review.
+            </Text>
+          ) : (
+            <>
+              <Pressable
+                style={styles.reportTrigger}
+                onPress={() => setShowReportPicker((prev) => !prev)}
+              >
+                <Ionicons name="flag-outline" size={14} color="#64748B" />
+                <Text style={styles.reportTriggerText}>
+                  {showReportPicker ? "Cancel report" : "Report outdated or wrong spot"}
+                </Text>
+              </Pressable>
+
+              {showReportPicker ? (
+                <View style={styles.reportList}>
+                  {isReporting ? (
+                    <View style={styles.reportingBanner}>
+                      <ActivityIndicator size="small" color="#0F766E" />
+                      <Text style={styles.reportingText}>Submitting report...</Text>
+                    </View>
+                  ) : null}
+                  {COMMUNITY_PIN_REPORT_REASON_OPTIONS.map((opt) => (
+                    <Pressable
+                      key={opt.code}
+                      style={[styles.reportOption, isReporting && styles.reportOptionDisabled]}
+                      onPress={() => void handleReport(opt.code)}
+                      disabled={isReporting}
+                    >
+                      <Text style={styles.reportOptionText}>{opt.label}</Text>
+                      <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
@@ -228,37 +237,20 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   emptyWrap: {
-    flex: 1,
-    padding: 24,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 16,
+  },
+  emptyContent: {
     alignItems: "center",
     justifyContent: "center",
+    paddingVertical: 20,
     gap: 10,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
   },
   emptyBody: {
     fontSize: 14,
     color: "#64748B",
     textAlign: "center",
-  },
-  closeBtn: {
-    marginTop: 8,
-    borderRadius: 12,
-    backgroundColor: "#0F172A",
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-  },
-  closeBtnText: {
-    color: "#FFFFFF",
-    fontWeight: "600",
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
   },
   categoryBadge: {
     flexDirection: "row",
@@ -272,19 +264,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "700",
-  },
-  iconCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#0F172A",
   },
   subtitle: {
     fontSize: 14,

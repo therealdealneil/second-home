@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { sendLiveSmsOtp } from "@/lib/api";
 import {
@@ -154,10 +155,12 @@ function SoftAuthSheetBody() {
       contentContainerStyle={styles.scrollContent}
       bottomPadding={20}
     >
-      <Text style={styles.eyebrow}>VERIFIED COMMUNITY ACCESS</Text>
-      <Text style={styles.title}>
-        {step === "phone_otp" ? "Verify your WhatsApp number" : "Unlock nearby neighbors"}
-      </Text>
+      <SheetHeader
+        eyebrow="VERIFIED COMMUNITY ACCESS"
+        title={step === "phone_otp" ? "Verify your WhatsApp number" : "Unlock nearby neighbors"}
+        closeDisabled={isBusy}
+        onClose={closeSheet}
+      />
       <Text style={styles.body}>
         {step === "phone_otp"
           ? "SMS OTP lets neighbors connect with you via 1-tap WhatsApp handoff. Your number stays private until you mutually accept."
@@ -338,6 +341,7 @@ function SoftAuthSheetBody() {
 
           {hasUnverifiedSession ? (
             <Pressable
+              accessibilityRole="button"
               style={styles.secondaryButton}
               disabled={isBusy}
               onPress={() => router.push("/account")}
@@ -357,19 +361,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   scrollContent: {
-    padding: 24,
+    paddingHorizontal: 20,
+    paddingTop: 16,
     gap: 12,
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#0F172A",
   },
   body: {
     fontSize: 14,
@@ -478,6 +472,18 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: "#0F172A",
     fontSize: 15,
+    fontWeight: "600",
+  },
+  backStepLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+  },
+  backStepLinkText: {
+    color: "#0F766E",
+    fontSize: 13,
     fontWeight: "600",
   },
   buttonDisabled: {

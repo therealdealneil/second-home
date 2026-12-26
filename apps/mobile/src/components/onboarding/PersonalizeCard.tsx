@@ -94,7 +94,7 @@ export function PersonalizeCard({
 
   return (
     <View style={[styles.card, { maxHeight: Math.max(320, Math.round(windowHeight * 0.62)) }]}>
-      <Text style={styles.eyebrow}>3-SECOND PERSONALIZATION · SKIPPABLE</Text>
+      <Text style={styles.eyebrow}>OPTIONAL · ALMOST DONE</Text>
       <Text style={styles.title}>Help neighbors know your household</Text>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
@@ -191,11 +191,6 @@ export function PersonalizeCard({
             <Ionicons name="logo-whatsapp" size={16} color="#15803D" />
             <Text style={styles.whatsappInviteText}>Add Spouse / Family in Your Home</Text>
           </Pressable>
-        ) : !pendingInviteCode ? (
-          <Text style={styles.inviteStatus}>
-            Right after saving, you&apos;ll get a 1-tap WhatsApp link to invite your spouse or
-            family in your home.
-          </Text>
         ) : null}
 
         {inviteStatus ? <Text style={styles.inviteStatus}>{inviteStatus}</Text> : null}

@@ -49,28 +49,18 @@ export function VouchPromptBanner({
 
       {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
 
-      <View style={styles.actionsRow}>
-        <Pressable
-          accessibilityRole="button"
-          style={[styles.vouchBtn, isSubmitting && styles.btnDisabled]}
-          disabled={isSubmitting}
-          onPress={() => onVouch(candidate.counterpartUserId)}
-        >
-          {isSubmitting ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Text style={styles.vouchBtnText}>Vouch for {candidate.counterpartFirstName}</Text>
-          )}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          style={styles.laterBtn}
-          disabled={isSubmitting}
-          onPress={() => onDismiss(candidate.counterpartUserId)}
-        >
-          <Text style={styles.laterBtnText}>Later</Text>
-        </Pressable>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        style={[styles.vouchBtn, isSubmitting && styles.btnDisabled]}
+        disabled={isSubmitting}
+        onPress={() => onVouch(candidate.counterpartUserId)}
+      >
+        {isSubmitting ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <Text style={styles.vouchBtnText}>Vouch for {candidate.counterpartFirstName}</Text>
+        )}
+      </Pressable>
     </View>
   );
 }
@@ -80,7 +70,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFBEB",
     borderRadius: 16,
     padding: 12,
-    gap: 10,
+    gap: 8,
     borderWidth: 1,
     borderColor: "#FDE68A",
     shadowColor: "#0F172A",
@@ -125,13 +115,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#B91C1C",
   },
-  actionsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
   vouchBtn: {
-    flex: 1,
     backgroundColor: "#D97706",
     borderRadius: 10,
     paddingVertical: 8,
@@ -146,18 +130,5 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "700",
-  },
-  laterBtn: {
-    backgroundColor: "#FEF3C7",
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: "#FDE68A",
-  },
-  laterBtnText: {
-    color: "#92400E",
-    fontSize: 12,
-    fontWeight: "600",
   },
 });

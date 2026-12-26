@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import {
   COMMUNITY_PIN_CATEGORIES,
   COMMUNITY_PIN_CATEGORY_META,
@@ -14,15 +15,12 @@ import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { useMemo, useRef, useState, type ComponentProps } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
+import { AppBottomSheet } from "@/components/AppBottomSheet";
+import { SheetHeader } from "@/components/SheetHeader";
+import { SheetScrollView } from "@/components/SheetScrollView";
+import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
 
 type SpotLocationState = {
@@ -43,7 +41,6 @@ export default function AddCommunityPinSheet() {
   const [addressLine, setAddressLine] = useState("");
   const [spotLocation, setSpotLocation] = useState<SpotLocationState | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [locationFeedback, setLocationFeedback] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -61,7 +58,6 @@ export default function AddCommunityPinSheet() {
     const reqId = ++locationReqIdRef.current;
     setSpotLocation(null);
     setErrorMessage(null);
-    setLocationFeedback(null);
     setIsLocating(true);
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
@@ -87,9 +83,8 @@ export default function AddCommunityPinSheet() {
       setSpotLocation({
         coords: nextCoords,
         source: "gps",
-        label: `Current GPS (${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)})`,
+        label: "Location verified via GPS",
       });
-      setLocationFeedback("Spot coordinates captured from your current GPS.");
     } catch {
       if (reqId === locationReqIdRef.current) {
         setErrorMessage("Unable to read your current GPS location.");
@@ -111,7 +106,6 @@ export default function AddCommunityPinSheet() {
     const reqId = ++locationReqIdRef.current;
     setSpotLocation(null);
     setErrorMessage(null);
-    setLocationFeedback(null);
     setIsLocating(true);
     try {
       const results = await Location.geocodeAsync(`${trimmedAddress}, San Antonio, TX`);
@@ -129,9 +123,8 @@ export default function AddCommunityPinSheet() {
       setSpotLocation({
         coords: nextCoords,
         source: "address",
-        label: `${trimmedAddress} (${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)})`,
+        label: "Address matched on map",
       });
-      setLocationFeedback("Spot coordinates matched from San Antonio address.");
     } catch {
       if (reqId === locationReqIdRef.current) {
         setErrorMessage("Unable to look up that address right now. Try Current GPS at the venue.");
@@ -186,220 +179,195 @@ export default function AddCommunityPinSheet() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <View style={styles.headerRow}>
-        <View>
-          <Text style={styles.eyebrow}>TASTE OF HOME</Text>
-          <Text style={styles.title}>Pin a Trusted Local Spot</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close add spot form"
-          onPress={() => router.back()}
-          style={styles.iconCloseBtn}
-        >
-          <Ionicons name="close" size={20} color="#475569" />
-        </Pressable>
-      </View>
-
-      {!isActiveAccount ? (
-        <View style={styles.warningCard}>
-          <Ionicons name="shield-outline" size={20} color="#92400E" />
-          <Text style={styles.warningText}>
-            An active, phone-verified San Antonio account is required to pin community spots.
-          </Text>
-        </View>
-      ) : null}
-
-      <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Category</Text>
-        <View style={styles.pillWrap}>
-          {COMMUNITY_PIN_CATEGORIES.map((cat) => {
-            const meta = COMMUNITY_PIN_CATEGORY_META[cat];
-            const isSelected = category === cat;
-            return (
-              <Pressable
-                key={cat}
-                style={[
-                  styles.categoryPill,
-                  isSelected && { backgroundColor: meta.color, borderColor: meta.color },
-                ]}
-                onPress={() => setCategory(cat)}
-              >
-                <Ionicons
-                  name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
-                  size={14}
-                  color={isSelected ? "#FFFFFF" : meta.color}
-                />
-                <Text
-                  style={[styles.categoryPillText, isSelected && styles.categoryPillTextActive]}
-                >
-                  {meta.shortLabel}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Spot Name</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. Wurzbach Indian Grocery & Farsan"
-          placeholderTextColor="#94A3B8"
-          maxLength={80}
-          value={name}
-          onChangeText={setName}
+    <AppBottomSheet snapPoints={["78%", "95%"]}>
+      <SheetScrollView
+        contentContainerStyle={styles.container}
+        bottomPadding={20}
+        keyboardShouldPersistTaps="handled"
+      >
+        <SheetHeader
+          eyebrow="TASTE OF HOME"
+          title="Pin a Trusted Local Spot"
+          closeLabel="Close add spot form"
+          closeDisabled={isSubmitting}
+          onClose={() => dismissOrReturnHome(router)}
         />
-      </View>
 
-      <View style={styles.fieldGroup}>
-        <Text style={styles.label}>San Antonio Neighborhood</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.areaRow}
-        >
-          {SAN_ANTONIO_NEIGHBORHOODS.map((area) => {
-            const isSelected = selectedNeighborhood === area.name;
-            return (
-              <Pressable
-                key={area.name}
-                style={[styles.areaPill, isSelected && styles.areaPillActive]}
-                onPress={() => setSelectedNeighborhood(area.name)}
-              >
-                <Text style={[styles.areaPillText, isSelected && styles.areaPillTextActive]}>
-                  {area.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Public Venue Street Address (No home addresses)</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="e.g. 8420 Wurzbach Rd, San Antonio"
-          placeholderTextColor="#94A3B8"
-          maxLength={120}
-          value={addressLine}
-          onChangeText={(next) => {
-            locationReqIdRef.current += 1;
-            setIsLocating(false);
-            setAddressLine(next);
-            setSpotLocation(null);
-            setLocationFeedback(null);
-          }}
-        />
-        <View style={styles.locationActionsRow}>
-          <Pressable
-            style={styles.locationActionBtn}
-            onPress={() => void handleLookupAddress()}
-            disabled={isLocating}
-          >
-            <Ionicons name="search-outline" size={14} color="#0F766E" />
-            <Text style={styles.locationActionText}>Find Address</Text>
-          </Pressable>
-          <Pressable
-            style={styles.locationActionBtn}
-            onPress={() => void handleCaptureSpotGps()}
-            disabled={isLocating}
-          >
-            <Ionicons name="locate-outline" size={14} color="#0F766E" />
-            <Text style={styles.locationActionText}>Use Current GPS</Text>
-          </Pressable>
-        </View>
-        {isLocating ? (
-          <View style={styles.locatingRow}>
-            <ActivityIndicator size="small" color="#0F766E" />
-            <Text style={styles.locatingText}>Resolving San Antonio spot location...</Text>
+        {!isActiveAccount ? (
+          <View style={styles.warningCard}>
+            <Ionicons name="shield-outline" size={20} color="#92400E" />
+            <Text style={styles.warningText}>
+              An active, phone-verified San Antonio account is required to pin community spots.
+            </Text>
           </View>
         ) : null}
-        {spotLocation ? (
-          <Text style={styles.locationSuccessText}>
-            Pin set: {spotLocation.label} ({locationFeedback})
-          </Text>
-        ) : (
-          <Text style={styles.locationHintText}>
-            Tap Find Address or Use Current GPS at the venue to set the exact map pin.
-          </Text>
-        )}
-      </View>
 
-      <View style={styles.fieldGroup}>
-        <View style={styles.labelRow}>
-          <Text style={styles.label}>Neighbor Tip</Text>
-          <Text style={styles.charCount}>
-            {notes.trim().length}/{COMMUNITY_PIN_NOTES_MAX}
-          </Text>
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>Category</Text>
+          <View style={styles.pillWrap}>
+            {COMMUNITY_PIN_CATEGORIES.map((cat) => {
+              const meta = COMMUNITY_PIN_CATEGORY_META[cat];
+              const isSelected = category === cat;
+              return (
+                <Pressable
+                  key={cat}
+                  style={[
+                    styles.categoryPill,
+                    isSelected && { backgroundColor: meta.color, borderColor: meta.color },
+                  ]}
+                  onPress={() => setCategory(cat)}
+                >
+                  <Ionicons
+                    name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
+                    size={14}
+                    color={isSelected ? "#FFFFFF" : meta.color}
+                  />
+                  <Text
+                    style={[styles.categoryPillText, isSelected && styles.categoryPillTextActive]}
+                  >
+                    {meta.shortLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          placeholder="What makes this spot helpful for Gujarati families? (no links or phone numbers)"
-          placeholderTextColor="#94A3B8"
-          multiline
-          maxLength={COMMUNITY_PIN_NOTES_MAX}
-          value={notes}
-          onChangeText={setNotes}
-        />
-        {notesValidation && !notesValidation.ok ? (
-          <Text style={styles.validationWarn}>{notesValidation.error}</Text>
-        ) : null}
-      </View>
 
-      {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>Spot Name</Text>
+          <BottomSheetTextInput
+            style={styles.input}
+            placeholder="e.g. Wurzbach Indian Grocery & Farsan"
+            placeholderTextColor="#94A3B8"
+            maxLength={80}
+            value={name}
+            onChangeText={setName}
+          />
+        </View>
 
-      <Pressable
-        style={[
-          styles.submitBtn,
-          (!isActiveAccount || isSubmitting || isLocating || !spotLocation) &&
-            styles.submitBtnDisabled,
-        ]}
-        onPress={() => void handleSubmit()}
-        disabled={!isActiveAccount || isSubmitting || isLocating || !spotLocation}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
-        ) : (
-          <Text style={styles.submitBtnText}>Publish Community Spot</Text>
-        )}
-      </Pressable>
-    </ScrollView>
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>San Antonio Neighborhood</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.areaRow}
+          >
+            {SAN_ANTONIO_NEIGHBORHOODS.map((area) => {
+              const isSelected = selectedNeighborhood === area.name;
+              return (
+                <Pressable
+                  key={area.name}
+                  style={[styles.areaPill, isSelected && styles.areaPillActive]}
+                  onPress={() => setSelectedNeighborhood(area.name)}
+                >
+                  <Text style={[styles.areaPillText, isSelected && styles.areaPillTextActive]}>
+                    {area.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>Public Venue Street Address (No home addresses)</Text>
+          <BottomSheetTextInput
+            style={styles.input}
+            placeholder="e.g. 8420 Wurzbach Rd, San Antonio"
+            placeholderTextColor="#94A3B8"
+            maxLength={120}
+            value={addressLine}
+            onChangeText={(next) => {
+              locationReqIdRef.current += 1;
+              setIsLocating(false);
+              setAddressLine(next);
+              setSpotLocation(null);
+            }}
+          />
+          <View style={styles.locationActionsRow}>
+            <Pressable
+              style={styles.locationActionBtn}
+              onPress={() => void handleLookupAddress()}
+              disabled={isLocating}
+            >
+              <Ionicons name="search-outline" size={14} color="#0F766E" />
+              <Text style={styles.locationActionText}>Find Address</Text>
+            </Pressable>
+            <Pressable
+              style={styles.locationActionBtn}
+              onPress={() => void handleCaptureSpotGps()}
+              disabled={isLocating}
+            >
+              <Ionicons name="locate-outline" size={14} color="#0F766E" />
+              <Text style={styles.locationActionText}>Use Current GPS</Text>
+            </Pressable>
+          </View>
+          {isLocating ? (
+            <View style={styles.locatingRow}>
+              <ActivityIndicator size="small" color="#0F766E" />
+              <Text style={styles.locatingText}>Resolving San Antonio spot location...</Text>
+            </View>
+          ) : null}
+          {spotLocation ? (
+            <View style={styles.locationSuccessRow}>
+              <Ionicons name="checkmark-circle" size={14} color="#0F766E" />
+              <Text style={styles.locationSuccessText}>{spotLocation.label}</Text>
+            </View>
+          ) : (
+            <Text style={styles.locationHintText}>
+              Tap Find Address or Use Current GPS at the venue to set the exact map pin.
+            </Text>
+          )}
+        </View>
+
+        <View style={styles.fieldGroup}>
+          <View style={styles.labelRow}>
+            <Text style={styles.label}>Neighbor Tip</Text>
+            <Text style={styles.charCount}>
+              {notes.trim().length}/{COMMUNITY_PIN_NOTES_MAX}
+            </Text>
+          </View>
+          <BottomSheetTextInput
+            style={[styles.input, styles.textArea]}
+            placeholder="What makes this spot helpful for Gujarati families? (no links or phone numbers)"
+            placeholderTextColor="#94A3B8"
+            multiline
+            maxLength={COMMUNITY_PIN_NOTES_MAX}
+            value={notes}
+            onChangeText={setNotes}
+          />
+          {notesValidation && !notesValidation.ok ? (
+            <Text style={styles.validationWarn}>{notesValidation.error}</Text>
+          ) : null}
+        </View>
+
+        {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
+
+        <Pressable
+          style={[
+            styles.submitBtn,
+            (!isActiveAccount || isSubmitting || isLocating || !spotLocation) &&
+              styles.submitBtnDisabled,
+          ]}
+          onPress={() => void handleSubmit()}
+          disabled={!isActiveAccount || isSubmitting || isLocating || !spotLocation}
+        >
+          {isSubmitting ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.submitBtnText}>Publish Community Spot</Text>
+          )}
+        </Pressable>
+      </SheetScrollView>
+    </AppBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 16,
     gap: 14,
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
-  },
-  title: {
-    fontSize: 21,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginTop: 2,
-  },
-  iconCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-    justifyContent: "center",
   },
   warningCard: {
     flexDirection: "row",
@@ -527,6 +495,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#0F766E",
     fontWeight: "600",
+  },
+  locationSuccessRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
   },
   locationSuccessText: {
     fontSize: 12,

@@ -16,6 +16,7 @@ import {
 import * as Haptics from "expo-haptics";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { useAppFlow } from "@/state/AppFlowContext";
 
@@ -62,14 +63,40 @@ function FiltersSheetBody() {
     updateFilters({ lifeStages: next });
   }
 
+  const hasCustomFilters =
+    state.filters.connectionView !== DEFAULT_DISCOVERY_FILTERS.connectionView ||
+    state.filters.originMode !== DEFAULT_DISCOVERY_FILTERS.originMode ||
+    state.filters.radiusMiles !== DEFAULT_DISCOVERY_FILTERS.radiusMiles ||
+    state.filters.ageBrackets.length > 0 ||
+    state.filters.lifeStages.length > 0;
+
   return (
     <SheetScrollView
       style={styles.container}
       contentContainerStyle={styles.scrollContent}
-      bottomPadding={16}
+      bottomPadding={20}
     >
-      <Text style={styles.eyebrow}>DISCOVERY FILTERS</Text>
-      <Text style={styles.title}>Filter San Antonio Matches</Text>
+      <SheetHeader
+        eyebrow="DISCOVERY FILTERS"
+        title="Filter Matches"
+        onClose={closeSheet}
+        rightActions={
+          hasCustomFilters ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reset filters"
+              hitSlop={8}
+              style={styles.resetButton}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                updateFilters(DEFAULT_DISCOVERY_FILTERS);
+              }}
+            >
+              <Text style={styles.resetButtonText}>Reset</Text>
+            </Pressable>
+          ) : null
+        }
+      />
       <Text style={styles.sectionLabel}>Who to Show</Text>
       <View style={styles.pillsRow}>
         {CONNECTION_MAP_VIEWS.map((view) => {
@@ -175,17 +202,6 @@ function FiltersSheetBody() {
           );
         })}
       </View>
-      <View style={styles.footerRow}>
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={() => updateFilters(DEFAULT_DISCOVERY_FILTERS)}
-        >
-          <Text style={styles.secondaryButtonText}>Reset</Text>
-        </Pressable>
-        <Pressable style={styles.primaryButton} onPress={closeSheet}>
-          <Text style={styles.primaryButtonText}>Apply Filters</Text>
-        </Pressable>
-      </View>
     </SheetScrollView>
   );
 }
@@ -200,16 +216,16 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     gap: 10,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
+  resetButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: "#F1F5F9",
   },
-  title: {
-    fontSize: 22,
+  resetButtonText: {
+    fontSize: 12,
     fontWeight: "700",
-    color: "#0F172A",
+    color: "#0F766E",
   },
   sectionLabel: {
     marginTop: 4,
@@ -238,34 +254,5 @@ const styles = StyleSheet.create({
   },
   pillTextSelected: {
     color: "#FFFFFF",
-  },
-  footerRow: {
-    flexDirection: "row",
-    gap: 10,
-    paddingTop: 12,
-  },
-  secondaryButton: {
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: "center",
-  },
-  secondaryButtonText: {
-    color: "#0F172A",
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  primaryButton: {
-    flex: 1,
-    backgroundColor: "#0F766E",
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: "center",
-  },
-  primaryButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "600",
   },
 });

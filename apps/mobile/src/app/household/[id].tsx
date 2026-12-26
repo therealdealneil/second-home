@@ -33,6 +33,7 @@ import {
 } from "react-native";
 import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSheet";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView, useSheetBottomPadding } from "@/components/SheetScrollView";
 import { fetchLiveMatchingHouseholds } from "@/lib/api";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -202,8 +203,7 @@ function HouseholdDrawerBody() {
   if (closingAfterBlock) {
     return (
       <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <Text style={styles.title}>Household blocked</Text>
+        <SheetHeader eyebrow="HOUSEHOLD" title="Household blocked" onClose={closeSheet} />
         <Text style={styles.body}>
           You blocked this household. It is hidden from your map and all WhatsApp handoffs are
           revoked.
@@ -218,9 +218,8 @@ function HouseholdDrawerBody() {
   ) {
     return (
       <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
+        <SheetHeader eyebrow="HOUSEHOLD" title="Loading household…" onClose={closeSheet} />
         <ActivityIndicator size="large" color="#0F766E" />
-        <Text style={styles.body}>Loading household…</Text>
       </View>
     );
   }
@@ -228,8 +227,7 @@ function HouseholdDrawerBody() {
   if (!household && hasFallbackError && fallbackError && !isBlocked) {
     return (
       <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <Text style={styles.title}>Unable to load household</Text>
+        <SheetHeader eyebrow="HOUSEHOLD" title="Unable to load household" onClose={closeSheet} />
         <Text style={styles.body}>{fallbackError.message}</Text>
         <Pressable
           style={styles.sayHelloBtn}
@@ -239,9 +237,6 @@ function HouseholdDrawerBody() {
         >
           <Text style={styles.sayHelloText}>Retry</Text>
         </Pressable>
-        <Pressable style={styles.secondaryButton} onPress={closeSheet}>
-          <Text style={styles.secondaryButtonText}>Back to Map</Text>
-        </Pressable>
       </View>
     );
   }
@@ -249,18 +244,16 @@ function HouseholdDrawerBody() {
   if (!household || isBlocked) {
     return (
       <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
-        <Text style={styles.eyebrow}>HOUSEHOLD DRAWER</Text>
-        <Text style={styles.title}>
-          {isBlocked ? "Household blocked" : "Household unavailable"}
-        </Text>
+        <SheetHeader
+          eyebrow="HOUSEHOLD"
+          title={isBlocked ? "Household blocked" : "Household unavailable"}
+          onClose={closeSheet}
+        />
         <Text style={styles.body}>
           {isBlocked
             ? "You blocked this household. It is hidden from your map and all WhatsApp handoffs are revoked."
             : "This household could not be found."}
         </Text>
-        <Pressable style={styles.secondaryButton} onPress={closeSheet}>
-          <Text style={styles.secondaryButtonText}>Back to Map</Text>
-        </Pressable>
       </View>
     );
   }
@@ -528,19 +521,26 @@ function HouseholdDrawerBody() {
       contentContainerStyle={styles.scrollContent}
     >
       <View style={styles.header}>
-        <View style={styles.headerBadges}>
-          <View style={styles.lifeStageBadge}>
-            <Text style={styles.lifeStageBadgeText}>{LIFE_STAGE_LABELS[household.lifeStage]}</Text>
-          </View>
-          {household.isVerifiedLocal ? (
-            <View style={styles.verifiedBadge}>
-              <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
-              <Text style={styles.verifiedBadgeText}>Verified Local</Text>
+        <SheetHeader
+          title={household.displayLabel}
+          onClose={closeSheet}
+          leftBadge={
+            <View style={styles.headerBadges}>
+              <View style={styles.lifeStageBadge}>
+                <Text style={styles.lifeStageBadgeText}>
+                  {LIFE_STAGE_LABELS[household.lifeStage]}
+                </Text>
+              </View>
+              {household.isVerifiedLocal ? (
+                <View style={styles.verifiedBadge}>
+                  <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                  <Text style={styles.verifiedBadgeText}>Verified Local</Text>
+                </View>
+              ) : null}
             </View>
-          ) : null}
-        </View>
+          }
+        />
 
-        <Text style={styles.title}>{household.displayLabel}</Text>
         <Text style={styles.areaText}>
           Near {household.neighborhoodName}
           {!household.hasActivePin
@@ -1039,12 +1039,14 @@ function HouseholdDrawerBody() {
       })}
 
       <View style={styles.safetyFooter}>
-        <Pressable style={styles.blockButton} onPress={confirmBlockHousehold}>
-          <Ionicons name="ban" size={15} color="#B91C1C" />
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          style={styles.blockButton}
+          onPress={confirmBlockHousehold}
+        >
+          <Ionicons name="ban" size={14} color="#B91C1C" />
           <Text style={styles.blockButtonText}>Block {household.displayLabel}</Text>
-        </Pressable>
-        <Pressable style={styles.secondaryButton} onPress={closeSheet}>
-          <Text style={styles.secondaryButtonText}>Close Drawer</Text>
         </Pressable>
       </View>
     </SheetScrollView>
@@ -1101,17 +1103,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     color: "#0F766E",
-  },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#0F172A",
   },
   areaText: {
     fontSize: 13,
@@ -1179,9 +1170,9 @@ const styles = StyleSheet.create({
   },
   memberCard: {
     backgroundColor: "#F8FAFC",
-    borderRadius: 18,
-    padding: 14,
-    gap: 10,
+    borderRadius: 16,
+    padding: 12,
+    gap: 8,
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
@@ -1628,7 +1619,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   safetyFooter: {
-    gap: 10,
+    alignItems: "center",
     marginTop: 4,
   },
   blockButton: {
@@ -1636,26 +1627,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: "#FEF2F2",
-    borderRadius: 14,
-    paddingVertical: 13,
-    borderWidth: 1,
-    borderColor: "#FECACA",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
   blockButtonText: {
     color: "#B91C1C",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  secondaryButton: {
-    backgroundColor: "#F1F5F9",
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: "center",
-  },
-  secondaryButtonText: {
-    color: "#0F172A",
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: "600",
   },
   profileMetaRow: {

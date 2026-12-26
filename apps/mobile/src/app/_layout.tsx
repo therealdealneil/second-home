@@ -53,29 +53,8 @@ export default function RootLayout() {
               <Stack.Screen name="connections" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen name="requests" options={SHEET_SCREEN_OPTIONS} />
               <Stack.Screen name="hometown-card" options={SHEET_SCREEN_OPTIONS} />
-              <Stack.Screen
-                name="community-pin/[id]"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.55, 0.85],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetLargestUndimmedDetentIndex: 0,
-                  sheetCornerRadius: 24,
-                }}
-              />
-              <Stack.Screen
-                name="add-community-pin"
-                options={{
-                  presentation: "formSheet",
-                  headerShown: false,
-                  sheetAllowedDetents: [0.75, 0.95],
-                  sheetInitialDetentIndex: 0,
-                  sheetGrabberVisible: true,
-                  sheetCornerRadius: 24,
-                }}
-              />
+              <Stack.Screen name="community-pin/[id]" options={SHEET_SCREEN_OPTIONS} />
+              <Stack.Screen name="add-community-pin" options={SHEET_SCREEN_OPTIONS} />
             </Stack>
           </AppFlowProvider>
         </SafeAreaProvider>
