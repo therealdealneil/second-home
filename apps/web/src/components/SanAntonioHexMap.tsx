@@ -161,7 +161,7 @@ function FloatingMapOverlays({
 
       <div
         aria-label="Household density scale"
-        className="pointer-events-none absolute bottom-8 right-3 z-10 hidden items-center gap-2 rounded-full border border-light-outline-variant bg-light-surface-container-lowest/95 px-3 py-1.5 shadow-xs backdrop-blur-xs sm:flex"
+        className="pointer-events-none absolute bottom-8 right-3 z-10 hidden items-center gap-2 whitespace-nowrap rounded-full border border-light-outline-variant bg-light-surface-container-lowest/95 px-3 py-1.5 shadow-xs backdrop-blur-xs sm:flex"
       >
         <span className="font-mono text-[11px] tabular-nums text-light-on-surface-variant">2</span>
         <span
@@ -575,6 +575,7 @@ export function SanAntonioHexMap({
           "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
           "text-size": 13,
           "text-allow-overlap": true,
+          "text-ignore-placement": true,
         },
         paint: {
           "text-color": "#973311",
@@ -591,6 +592,7 @@ export function SanAntonioHexMap({
           "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
           "text-size": 13.5,
           "text-allow-overlap": true,
+          "text-ignore-placement": true,
         },
         paint: {
           "text-color": "#FFFFFF",
@@ -614,18 +616,25 @@ export function SanAntonioHexMap({
         }
       });
 
+      let lastHoveredHex = "";
       map.on("mousemove", FILL_LAYER_ID, (event) => {
         map.getCanvas().style.cursor = "pointer";
         const feature = event.features?.[0] as
           { properties?: Record<string, unknown> | null } | undefined;
         const hoveredHex =
           typeof feature?.properties?.h3Index === "string" ? feature.properties.h3Index : "";
-        map.setFilter(HOVER_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], hoveredHex]);
+        if (hoveredHex !== lastHoveredHex) {
+          lastHoveredHex = hoveredHex;
+          map.setFilter(HOVER_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], hoveredHex]);
+        }
       });
 
       map.on("mouseleave", FILL_LAYER_ID, () => {
         map.getCanvas().style.cursor = "";
-        map.setFilter(HOVER_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], ""]);
+        if (lastHoveredHex !== "") {
+          lastHoveredHex = "";
+          map.setFilter(HOVER_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], ""]);
+        }
       });
 
       map.addSource(PINS_SOURCE_ID, {
