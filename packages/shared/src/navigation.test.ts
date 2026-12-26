@@ -939,5 +939,27 @@ describe("mobile safety & telemetry helpers", () => {
     expect(pass17Event.exception?.values?.[1]?.value).toBe("Over limit: [REDACTED]");
     expect(pass17Event.logentry?.message).toBe("Value %o and {0}");
     expect(pass17Event.extra?.proseWithBraces).toBe("Template {userId} failed");
+
+    // Regression: quoted values (with escaped quotes), prefixed Authorization label, raw-message correlation alongside placeholders
+    const pass18Event = scrubSentryEvent({
+      message:
+        'Login failed token="sec\\"ret.token" and Authorization: "Basic dXNlcjpwYXNz" and Request failed: Authorization: Basic dXNlcjpwYXNz',
+    });
+    expect(pass18Event.message).toBe(
+      "Login failed token=[REDACTED] and Authorization: [REDACTED] and Request failed: Authorization: [REDACTED]",
+    );
+
+    const pass18ConsoleBreadcrumb = scrubSentryBreadcrumb({
+      message: "HTTP %s failed timeout Bearer secret.token",
+      data: {
+        arguments: ["HTTP %s failed", "timeout", "Bearer", "secret.token"],
+      },
+    });
+    expect(pass18ConsoleBreadcrumb.data?.arguments).toEqual([
+      "HTTP %s failed",
+      "timeout",
+      "Bearer",
+      "[REDACTED]",
+    ]);
   });
 });
