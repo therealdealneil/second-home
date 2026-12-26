@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function WaitlistPage() {
   return (
     <div className="flex flex-1 flex-col">
-      <SiteHeader />
+      <SiteHeader activePath="waitlist" />
       <main className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-lg space-y-5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-6 md:p-8">
           <div className="space-y-1.5">

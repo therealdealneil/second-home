@@ -29,7 +29,8 @@ describe("web legal and SEO metadata", () => {
     const html = renderToStaticMarkup(createElement(SiteFooter));
 
     expect(html).toContain("<footer");
-    expect(html).toContain('aria-label="Legal"');
+    expect(html).toContain('aria-label="Footer links"');
+    expect(html).toContain('href="/waitlist"');
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/terms"');
   });

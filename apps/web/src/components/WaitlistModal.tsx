@@ -108,19 +108,6 @@ export function WaitlistModal({ isOpen, onClose }: WaitlistModalProps) {
         </p>
 
         <MetroWaitlistForm />
-
-        <div className="border-t border-light-outline-variant pt-3 text-center">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center justify-center gap-1 font-label text-label-md text-light-primary hover:underline"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              arrow_back
-            </span>
-            <span>Back to San Antonio neighborhood map</span>
-          </button>
-        </div>
       </div>
     </div>
   );

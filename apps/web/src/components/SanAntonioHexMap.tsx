@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  COMMUNITY_PIN_CATEGORIES,
   COMMUNITY_PIN_CATEGORY_META,
   communityPinsToGeoJson,
   h3CellsToGeoJson,
@@ -26,7 +27,11 @@ export type SanAntonioHexMapProps = {
   selectedHexId: string | null;
   onSelectHex: (cell: AggregatedH3Cell) => void;
   flyToTarget?: MapFlyToTarget | null;
+  fitBoundsNonce?: number;
   communityPins?: readonly CommunityPin[];
+  communityPinsCount?: number;
+  showCommunityPins?: boolean;
+  onToggleCommunityPins?: () => void;
   selectedPinId?: string | null;
   onSelectCommunityPin?: (pin: CommunityPin) => void;
 };
@@ -34,9 +39,15 @@ export type SanAntonioHexMapProps = {
 const HEX_SOURCE_ID = "h3-density-polygons";
 const LABEL_SOURCE_ID = "h3-density-labels";
 const FILL_LAYER_ID = "h3-density-fill";
+const SELECTED_FILL_LAYER_ID = "h3-density-selected-fill";
 const OUTLINE_LAYER_ID = "h3-density-outline";
+const HOVER_OUTLINE_LAYER_ID = "h3-density-hover-outline";
+const SELECTED_HALO_LAYER_ID = "h3-density-selected-halo";
 const SELECTED_OUTLINE_LAYER_ID = "h3-density-selected-outline";
+const LABEL_BADGE_LAYER_ID = "h3-density-count-badges";
+const SELECTED_LABEL_BADGE_LAYER_ID = "h3-density-selected-count-badges";
 const LABEL_LAYER_ID = "h3-density-count-labels";
+const SELECTED_LABEL_LAYER_ID = "h3-density-selected-count-labels";
 const PINS_SOURCE_ID = "community-pins-source";
 const PINS_CIRCLE_LAYER_ID = "community-pins-circles";
 const PINS_SELECTED_LAYER_ID = "community-pins-selected";
@@ -66,49 +77,106 @@ function fillColorForCount(count: number): string {
   return "#E5A567";
 }
 
-function QuickClusterBar({
-  cells,
-  selectedHexId,
-  onSelectHex,
-}: {
-  cells: readonly AggregatedH3Cell[];
-  selectedHexId: string | null;
-  onSelectHex: (cell: AggregatedH3Cell) => void;
-}) {
+function computeCellsBounds(cells: readonly AggregatedH3Cell[]): mapboxgl.LngLatBounds | null {
   if (cells.length === 0) {
     return null;
   }
+  const bounds = new mapboxgl.LngLatBounds();
+  let hasPoint = false;
 
+  for (const cell of cells) {
+    if (cell.boundary.length > 0) {
+      for (const [lng, lat] of cell.boundary) {
+        bounds.extend([lng, lat]);
+        hasPoint = true;
+      }
+    } else {
+      bounds.extend([cell.center.lng, cell.center.lat]);
+      hasPoint = true;
+    }
+  }
+
+  return hasPoint ? bounds : null;
+}
+
+function FloatingMapOverlays({
+  showCommunityPins,
+  onToggleCommunityPins,
+  communityPinsCount,
+  showLegend,
+}: {
+  showCommunityPins: boolean;
+  onToggleCommunityPins?: () => void;
+  communityPinsCount?: number;
+  showLegend: boolean;
+}) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-lowest px-4 py-3">
+    <>
+      {onToggleCommunityPins ? (
+        <div className="pointer-events-none absolute left-3 top-3 z-10">
+          <button
+            type="button"
+            aria-pressed={showCommunityPins}
+            onClick={onToggleCommunityPins}
+            className={`pointer-events-auto inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 py-1.5 font-label text-label-sm shadow-xs backdrop-blur-xs transition-colors duration-120 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-secondary ${
+              showCommunityPins
+                ? "border-light-secondary bg-light-secondary text-light-on-secondary"
+                : "border-light-outline-variant bg-light-surface-container-lowest/95 text-light-on-surface hover:bg-light-surface-container"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              restaurant
+            </span>
+            <span>
+              Taste of Home Spots
+              {typeof communityPinsCount === "number" ? ` (${communityPinsCount})` : ""}
+            </span>
+          </button>
+        </div>
+      ) : null}
+
+      {showLegend ? (
+        <div
+          aria-label="Community spot categories"
+          className="pointer-events-none absolute bottom-3 left-3 z-10 hidden max-w-[calc(100%-13rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-light-outline-variant bg-light-surface-container-lowest/95 px-3 py-1.5 shadow-xs backdrop-blur-xs sm:flex"
+        >
+          {COMMUNITY_PIN_CATEGORIES.map((category) => {
+            const meta = COMMUNITY_PIN_CATEGORY_META[category];
+            return (
+              <span
+                key={category}
+                className="inline-flex items-center gap-1.5 font-label text-[11px] text-light-on-surface-variant"
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: meta.color }}
+                  aria-hidden="true"
+                />
+                <span>{meta.shortLabel}</span>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+
       <div
-        role="group"
-        aria-label="Select neighborhood cluster"
-        className="flex max-h-24 flex-1 flex-wrap items-center gap-1.5 overflow-y-auto"
+        aria-label="Household density scale"
+        className="pointer-events-none absolute bottom-8 right-3 z-10 hidden items-center gap-2 whitespace-nowrap rounded-full border border-light-outline-variant bg-light-surface-container-lowest/95 px-3 py-1.5 shadow-xs backdrop-blur-xs sm:flex"
       >
-        {cells.map((cell) => {
-          const isSelected = cell.h3Index === selectedHexId;
-          return (
-            <button
-              key={cell.h3Index}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => onSelectHex(cell)}
-              className={`rounded-full px-3 py-1 font-label text-label-sm tabular-nums transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-light-primary ${
-                isSelected
-                  ? "bg-light-primary text-light-on-primary"
-                  : "border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container"
-              }`}
-            >
-              {cell.neighborhoodName} ({cell.householdCount})
-            </button>
-          );
-        })}
+        <span className="font-mono text-[11px] tabular-nums text-light-on-surface-variant">2</span>
+        <span
+          className="h-2 w-16 rounded-full"
+          style={{
+            background:
+              "linear-gradient(90deg, #E5A567 0%, #D9822B 35%, #B84A27 70%, #973311 100%)",
+          }}
+          aria-hidden="true"
+        />
+        <span className="font-mono text-[11px] tabular-nums text-light-on-surface-variant">
+          18+ homes
+        </span>
       </div>
-      <span className="font-body text-body-sm text-light-on-surface-variant">
-        Aggregated H3 preview
-      </span>
-    </div>
+    </>
   );
 }
 
@@ -117,11 +185,13 @@ function SvgFallbackHexMap({
   selectedHexId,
   onSelectHex,
   flyToTarget,
-  mapboxConfigured,
   communityPins = [],
+  communityPinsCount,
+  showCommunityPins = false,
+  onToggleCommunityPins,
   selectedPinId = null,
   onSelectCommunityPin,
-}: SanAntonioHexMapProps & { mapboxConfigured: boolean }) {
+}: SanAntonioHexMapProps) {
   const activeCenter = flyToTarget ?? SAN_ANTONIO_DEFAULT_CENTER;
   const isZoomedIn = Boolean(flyToTarget?.zoom && flyToTarget.zoom >= 11.5);
 
@@ -225,16 +295,24 @@ function SvgFallbackHexMap({
                 <polygon
                   points={points}
                   fill={fillColorForCount(cell.householdCount)}
-                  fillOpacity={isSelected ? 0.42 : 0.28}
+                  fillOpacity={isSelected ? 0.58 : 0.4}
                   stroke={isSelected ? "#973311" : "#B84A27"}
-                  strokeWidth={isSelected ? 3 : 1.8}
+                  strokeWidth={isSelected ? 3.2 : 1.8}
+                />
+                <circle
+                  cx={centerPt.x}
+                  cy={centerPt.y}
+                  r={isSelected ? 15 : 13.5}
+                  fill={isSelected ? "#973311" : "#FFFFFF"}
+                  stroke={isSelected ? "#FFF8F6" : "#973311"}
+                  strokeWidth={2.2}
                 />
                 <text
                   x={centerPt.x}
-                  y={centerPt.y + 5}
+                  y={centerPt.y + 4.5}
                   textAnchor="middle"
-                  fill={isSelected ? "#973311" : "#241916"}
-                  fontSize="14"
+                  fill={isSelected ? "#FFFFFF" : "#973311"}
+                  fontSize="13"
                   fontWeight="700"
                   fontFamily="var(--font-jetbrains-mono), monospace"
                   className="pointer-events-none"
@@ -275,12 +353,17 @@ function SvgFallbackHexMap({
           })}
         </svg>
 
-        <div className="pointer-events-none absolute left-3 top-3 rounded-full border border-light-outline-variant bg-light-surface-container-lowest/90 px-3 py-1 font-label text-label-sm text-light-on-surface-variant backdrop-blur-xs">
-          {mapboxConfigured ? "Interactive vector fallback" : "San Antonio H3 Preview Map"}
+        <FloatingMapOverlays
+          showCommunityPins={showCommunityPins}
+          onToggleCommunityPins={onToggleCommunityPins}
+          communityPinsCount={communityPinsCount}
+          showLegend={showCommunityPins && communityPins.length > 0}
+        />
+
+        <div className="pointer-events-none absolute right-3 top-3 rounded-full border border-light-outline-variant bg-light-surface-container-lowest/90 px-3 py-1 font-label text-label-sm text-light-on-surface-variant backdrop-blur-xs">
+          San Antonio Neighborhood Map
         </div>
       </div>
-
-      <QuickClusterBar cells={cells} selectedHexId={selectedHexId} onSelectHex={onSelectHex} />
     </div>
   );
 }
@@ -290,7 +373,11 @@ export function SanAntonioHexMap({
   selectedHexId,
   onSelectHex,
   flyToTarget,
+  fitBoundsNonce = 0,
   communityPins = [],
+  communityPinsCount,
+  showCommunityPins = false,
+  onToggleCommunityPins,
   selectedPinId = null,
   onSelectCommunityPin,
 }: SanAntonioHexMapProps) {
@@ -299,6 +386,10 @@ export function SanAntonioHexMap({
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const hasFittedInitiallyRef = useRef(false);
+  const lastFlyNonceRef = useRef<number | undefined>(flyToTarget?.nonce);
+  const lastCellsKeyRef = useRef<string>("");
+  const lastFitBoundsNonceRef = useRef<number>(fitBoundsNonce);
 
   const cellsRef = useRef(cells);
   const onSelectRef = useRef(onSelectHex);
@@ -327,7 +418,7 @@ export function SanAntonioHexMap({
       mapboxgl.accessToken = mapboxToken;
       map = new mapboxgl.Map({
         container: containerRef.current,
-        style: "mapbox://styles/mapbox/light-v11",
+        style: "mapbox://styles/mapbox/streets-v12",
         center: [SAN_ANTONIO_DEFAULT_CENTER.lng, SAN_ANTONIO_DEFAULT_CENTER.lat],
         zoom: SAN_ANTONIO_DEFAULT_ZOOM,
         attributionControl: true,
@@ -379,7 +470,28 @@ export function SanAntonioHexMap({
             18,
             "#973311",
           ],
-          "fill-opacity": 0.45,
+          "fill-opacity": 0.52,
+        },
+      });
+
+      map.addLayer({
+        id: SELECTED_FILL_LAYER_ID,
+        type: "fill",
+        source: HEX_SOURCE_ID,
+        filter: ["==", ["get", "h3Index"], ""],
+        paint: {
+          "fill-color": [
+            "interpolate",
+            ["linear"],
+            ["get", "householdCount"],
+            2,
+            "#D9822B",
+            8,
+            "#B84A27",
+            16,
+            "#973311",
+          ],
+          "fill-opacity": 0.68,
         },
       });
 
@@ -388,9 +500,33 @@ export function SanAntonioHexMap({
         type: "line",
         source: HEX_SOURCE_ID,
         paint: {
-          "line-color": "#B84A27",
+          "line-color": "#973311",
           "line-width": 1.6,
+          "line-opacity": 0.78,
+        },
+      });
+
+      map.addLayer({
+        id: HOVER_OUTLINE_LAYER_ID,
+        type: "line",
+        source: HEX_SOURCE_ID,
+        filter: ["==", ["get", "h3Index"], ""],
+        paint: {
+          "line-color": "#FFF8F6",
+          "line-width": 3.5,
           "line-opacity": 0.9,
+        },
+      });
+
+      map.addLayer({
+        id: SELECTED_HALO_LAYER_ID,
+        type: "line",
+        source: HEX_SOURCE_ID,
+        filter: ["==", ["get", "h3Index"], ""],
+        paint: {
+          "line-color": "#FFF8F6",
+          "line-width": 6.5,
+          "line-opacity": 0.95,
         },
       });
 
@@ -406,6 +542,31 @@ export function SanAntonioHexMap({
       });
 
       map.addLayer({
+        id: LABEL_BADGE_LAYER_ID,
+        type: "circle",
+        source: LABEL_SOURCE_ID,
+        paint: {
+          "circle-radius": 13.5,
+          "circle-color": "#FFFFFF",
+          "circle-stroke-color": "#973311",
+          "circle-stroke-width": 2.2,
+        },
+      });
+
+      map.addLayer({
+        id: SELECTED_LABEL_BADGE_LAYER_ID,
+        type: "circle",
+        source: LABEL_SOURCE_ID,
+        filter: ["==", ["get", "h3Index"], ""],
+        paint: {
+          "circle-radius": 15,
+          "circle-color": "#973311",
+          "circle-stroke-color": "#FFF8F6",
+          "circle-stroke-width": 2.5,
+        },
+      });
+
+      map.addLayer({
         id: LABEL_LAYER_ID,
         type: "symbol",
         source: LABEL_SOURCE_ID,
@@ -414,11 +575,27 @@ export function SanAntonioHexMap({
           "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
           "text-size": 13,
           "text-allow-overlap": true,
+          "text-ignore-placement": true,
         },
         paint: {
-          "text-color": "#241916",
-          "text-halo-color": "#FFF8F6",
-          "text-halo-width": 1.8,
+          "text-color": "#973311",
+        },
+      });
+
+      map.addLayer({
+        id: SELECTED_LABEL_LAYER_ID,
+        type: "symbol",
+        source: LABEL_SOURCE_ID,
+        filter: ["==", ["get", "h3Index"], ""],
+        layout: {
+          "text-field": ["to-string", ["get", "householdCount"]],
+          "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+          "text-size": 13.5,
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+        },
+        paint: {
+          "text-color": "#FFFFFF",
         },
       });
 
@@ -439,12 +616,25 @@ export function SanAntonioHexMap({
         }
       });
 
-      map.on("mouseenter", FILL_LAYER_ID, () => {
+      let lastHoveredHex = "";
+      map.on("mousemove", FILL_LAYER_ID, (event) => {
         map.getCanvas().style.cursor = "pointer";
+        const feature = event.features?.[0] as
+          { properties?: Record<string, unknown> | null } | undefined;
+        const hoveredHex =
+          typeof feature?.properties?.h3Index === "string" ? feature.properties.h3Index : "";
+        if (hoveredHex !== lastHoveredHex) {
+          lastHoveredHex = hoveredHex;
+          map.setFilter(HOVER_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], hoveredHex]);
+        }
       });
 
       map.on("mouseleave", FILL_LAYER_ID, () => {
         map.getCanvas().style.cursor = "";
+        if (lastHoveredHex !== "") {
+          lastHoveredHex = "";
+          map.setFilter(HOVER_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], ""]);
+        }
       });
 
       map.addSource(PINS_SOURCE_ID, {
@@ -502,6 +692,8 @@ export function SanAntonioHexMap({
 
     return () => {
       setMapReady(false);
+      hasFittedInitiallyRef.current = false;
+      lastCellsKeyRef.current = "";
       map.remove();
       mapRef.current = null;
     };
@@ -530,13 +722,53 @@ export function SanAntonioHexMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    map.setFilter(SELECTED_OUTLINE_LAYER_ID, ["==", ["get", "h3Index"], selectedHexId ?? ""]);
+    const selectedFilter: mapboxgl.FilterSpecification = [
+      "==",
+      ["get", "h3Index"],
+      selectedHexId ?? "",
+    ];
+    map.setFilter(SELECTED_FILL_LAYER_ID, selectedFilter);
+    map.setFilter(SELECTED_HALO_LAYER_ID, selectedFilter);
+    map.setFilter(SELECTED_OUTLINE_LAYER_ID, selectedFilter);
+    map.setFilter(SELECTED_LABEL_BADGE_LAYER_ID, selectedFilter);
+    map.setFilter(SELECTED_LABEL_LAYER_ID, selectedFilter);
     map.setFilter(PINS_SELECTED_LAYER_ID, ["==", ["get", "id"], selectedPinId ?? ""]);
   }, [mapReady, selectedHexId, selectedPinId]);
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const cellsKey = cells.map((cell) => cell.h3Index).join(",");
+    const isInitial = !hasFittedInitiallyRef.current;
+    const cellsChanged = cellsKey !== lastCellsKeyRef.current;
+    const nonceChanged = fitBoundsNonce !== lastFitBoundsNonceRef.current;
+    if (!isInitial && !cellsChanged && !nonceChanged) return;
+
+    hasFittedInitiallyRef.current = true;
+    lastCellsKeyRef.current = cellsKey;
+    lastFitBoundsNonceRef.current = fitBoundsNonce;
+
+    const bounds = computeCellsBounds(cells);
+    if (bounds) {
+      map.fitBounds(bounds, {
+        padding: 48,
+        maxZoom: 11.5,
+        duration: isInitial ? 0 : 650,
+      });
+    } else {
+      map.flyTo({
+        center: [SAN_ANTONIO_DEFAULT_CENTER.lng, SAN_ANTONIO_DEFAULT_CENTER.lat],
+        zoom: SAN_ANTONIO_DEFAULT_ZOOM,
+        duration: isInitial ? 0 : 650,
+      });
+    }
+  }, [cells, fitBoundsNonce, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady || !flyToTarget) return;
+    if (flyToTarget.nonce === lastFlyNonceRef.current) return;
+    lastFlyNonceRef.current = flyToTarget.nonce;
     map.flyTo({
       center: [flyToTarget.lng, flyToTarget.lat],
       zoom: flyToTarget.zoom ?? 12.2,
@@ -551,8 +783,10 @@ export function SanAntonioHexMap({
         selectedHexId={selectedHexId}
         onSelectHex={onSelectHex}
         flyToTarget={flyToTarget}
-        mapboxConfigured={Boolean(mapboxToken)}
         communityPins={communityPins}
+        communityPinsCount={communityPinsCount}
+        showCommunityPins={showCommunityPins}
+        onToggleCommunityPins={onToggleCommunityPins}
         selectedPinId={selectedPinId}
         onSelectCommunityPin={onSelectCommunityPin}
       />
@@ -560,15 +794,20 @@ export function SanAntonioHexMap({
   }
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-low">
-      <div className="relative min-h-[460px] flex-1">
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-low shadow-xs ring-1 ring-inset ring-light-outline-variant/40">
+      <div className="relative min-h-[360px] flex-1 lg:min-h-[480px]">
         <div
           ref={containerRef}
           className="h-full w-full"
-          aria-label="Interactive Mapbox H3 neighborhood map of Greater San Antonio"
+          aria-label="Interactive neighborhood map of Greater San Antonio"
+        />
+        <FloatingMapOverlays
+          showCommunityPins={showCommunityPins}
+          onToggleCommunityPins={onToggleCommunityPins}
+          communityPinsCount={communityPinsCount}
+          showLegend={showCommunityPins && communityPins.length > 0}
         />
       </div>
-      <QuickClusterBar cells={cells} selectedHexId={selectedHexId} onSelectHex={onSelectHex} />
     </div>
   );
 }

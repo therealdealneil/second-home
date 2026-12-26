@@ -42,6 +42,7 @@ describe("mobileHandoff helpers", () => {
     expect(parseStoreUrl("https://apps.apple.com/app/id123456")).toBe(
       "https://apps.apple.com/app/id123456",
     );
+    expect(parseStoreUrl("https://apps.apple.com/app/second-home/id0000000000")).toBeNull();
     expect(parseStoreUrl("http://apps.apple.com/app/id123456")).toBeNull();
     expect(parseStoreUrl("javascript:alert(1)")).toBeNull();
     expect(parseStoreUrl("")).toBeNull();

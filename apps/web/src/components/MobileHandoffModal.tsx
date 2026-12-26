@@ -190,15 +190,10 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
               />
             </div>
             <p className="max-w-sm font-body text-body-sm text-light-on-surface-variant">
-              Scan with your iPhone or Android camera to launch the app with your hometown
-              pre-selected.
+              {selectedOrigin
+                ? `Scan with your phone camera to open the app with ${selectedOrigin.displayName} pre-selected.`
+                : "Scan with your phone camera to download or open Second Home."}
             </p>
-            <a
-              href={appLaunchUrl}
-              className="block w-full rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2 text-center font-label text-label-md text-light-primary transition-colors duration-120 hover:bg-light-surface-container"
-            >
-              Open in Second Home App
-            </a>
           </div>
         )}
 
@@ -268,8 +263,8 @@ export function MobileHandoffModal({ isOpen, onClose, selectedOrigin }: MobileHa
             verified_user
           </span>
           <p className="font-body text-body-sm leading-relaxed text-light-on-surface-variant">
-            Why mobile-only? Registration requires hardware GPS + device attestation (App Attest /
-            Play Integrity) so desktop bots cannot spoof San Antonio neighborhoods.
+            Why the mobile app? We verify your neighborhood with your phone&apos;s GPS to keep the
+            community real, local, and spam-free.
           </p>
         </div>
       </div>
