@@ -16,6 +16,7 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const popularOrigins = useMemo(() => getPopularGujaratOrigins(), []);
   const results = useMemo(() => searchGujaratLocations(query, 12), [query]);
@@ -89,7 +90,10 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
             <span>{selectedOrigin.displayName}</span>
             <button
               type="button"
-              onClick={() => handleSelect(null)}
+              onClick={() => {
+                handleSelect(null);
+                inputRef.current?.focus();
+              }}
               aria-label={`Clear ${selectedOrigin.displayName}`}
               className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-light-on-primary/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-on-primary"
             >
@@ -103,6 +107,7 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
 
       <div className="relative">
         <input
+          ref={inputRef}
           id={inputId}
           type="text"
           role="combobox"
@@ -133,6 +138,7 @@ export function GujaratOriginPicker({ selectedOrigin, onSelectOrigin }: GujaratO
             onClick={() => {
               setQuery("");
               setActiveIndex(0);
+              inputRef.current?.focus();
             }}
             className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-120 hover:bg-light-surface-container hover:text-light-on-surface"
           >

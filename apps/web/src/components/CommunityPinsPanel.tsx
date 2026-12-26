@@ -6,6 +6,7 @@ import {
   type CommunityPin,
   type CommunityPinCategory,
 } from "@second-home/shared";
+import { useEffect, useRef } from "react";
 
 type CommunityPinsPanelProps = {
   pins: readonly CommunityPin[];
@@ -30,6 +31,16 @@ export function CommunityPinsPanel({
   onSelectPin,
   onOpenHandoff,
 }: CommunityPinsPanelProps) {
+  const selectedRowRef = useRef<HTMLDivElement | null>(null);
+  const selectedPinId = selectedPin?.id ?? null;
+
+  useEffect(() => {
+    if (!selectedPinId || isLoading) {
+      return;
+    }
+    selectedRowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [isLoading, selectedPinId]);
+
   return (
     <div className="flex flex-1 flex-col justify-between gap-4">
       <div className="flex flex-col gap-3">
@@ -119,6 +130,7 @@ export function CommunityPinsPanel({
               return (
                 <div
                   key={pin.id}
+                  ref={isSelected ? selectedRowRef : null}
                   className={`rounded-md border transition-colors duration-120 ${
                     isSelected
                       ? "border-light-secondary bg-light-secondary-container/35"

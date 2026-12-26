@@ -205,6 +205,7 @@ export function WebPreviewExplorer({
     (target: { name: string | null; lat: number; lng: number; zoom: number }) => {
       setActiveNeighborhood(target.name);
       if (target.name === null) {
+        setFlyToTarget(null);
         setFitBoundsNonce((prev) => prev + 1);
         return;
       }
@@ -290,6 +291,7 @@ export function WebPreviewExplorer({
     (nextTab: "clusters" | "spots") => {
       setActiveSideTab(nextTab);
       if (nextTab === "clusters" && activeSideTab === "spots") {
+        setFlyToTarget(null);
         setFitBoundsNonce((prev) => prev + 1);
       }
     },
