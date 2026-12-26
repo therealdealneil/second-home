@@ -472,5 +472,35 @@ describe("mobile safety & telemetry helpers", () => {
     expect(streamedSpan.attributes?.["url.full"]).toBe(
       "https://getsecondhome.com/map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D",
     );
+
+    // Regression: path-relative URLs, nested URLs in query values, unpaired surrogates, POST bodies, console args
+    const complexEvent = scrubSentryEvent({
+      message: "/map?note=\uD800",
+      breadcrumbs: [
+        scrubSentryBreadcrumb({
+          data: {
+            url: "map?lat=29.521&lng=-98.564",
+            arguments: ["Failed calling /map?lat=29%2E5215&lng=-98%2E5647"],
+          },
+        }),
+      ],
+      request: {
+        url: "https://getsecondhome.com/login?next=%2Fmap%3Flat%3D29.521%26lng%3D-98.564",
+        data: JSON.stringify({ phone_e164: "+12105550199", lat: 29.5, lng: -98.5 }),
+      },
+    });
+    expect(complexEvent.message).toBe("/map?note=%EF%BF%BD");
+    expect(complexEvent.breadcrumbs?.[0]?.data?.url).toBe(
+      "map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D",
+    );
+    expect(complexEvent.breadcrumbs?.[0]?.data?.arguments).toEqual([
+      "Failed calling /map?lat=%5BREDACTED%5D&lng=%5BREDACTED%5D",
+    ]);
+    expect(complexEvent.request?.url).toBe(
+      "https://getsecondhome.com/login?next=%2Fmap%3Flat%3D%255BREDACTED%255D%26lng%3D%255BREDACTED%255D",
+    );
+    expect(complexEvent.request?.data).toBe(
+      JSON.stringify({ phone_e164: "[REDACTED]", lat: "[REDACTED]", lng: "[REDACTED]" }),
+    );
   });
 });

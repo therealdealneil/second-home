@@ -411,7 +411,23 @@ export function scrubTelemetryTextWithUrls(input: string): string {
   return scrubSensitiveText(withScrubbedUrls);
 }
 
-function sanitizeQuerySegment(rawQuery: string): string {
+function safeEncodeComponent(value: string): string {
+  const safeUnicode = value.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    "\uFFFD",
+  );
+  try {
+    return encodeURIComponent(safeUnicode);
+  } catch {
+    return "[REDACTED]";
+  }
+}
+
+function isUrlLikeString(value: string): boolean {
+  return /^https?:\/\//i.test(value) || value.startsWith("/") || /^[^\s?&=]+\?(?:\S*)/.test(value);
+}
+
+function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
   if (!rawQuery) {
     return "";
   }
@@ -423,16 +439,21 @@ function sanitizeQuerySegment(rawQuery: string): string {
       }
       const eqIdx = part.indexOf("=");
       if (eqIdx === -1) {
-        return encodeURIComponent(scrubSensitiveText(safeDecodeComponent(part)));
+        return safeEncodeComponent(scrubTelemetryTextWithUrls(safeDecodeComponent(part)));
       }
       const rawKey = part.slice(0, eqIdx);
       const rawVal = part.slice(eqIdx + 1);
       const decodedKey = safeDecodeComponent(rawKey);
       const decodedVal = safeDecodeComponent(rawVal);
-      const safeVal = isSensitiveTelemetryKey(decodedKey)
-        ? "[REDACTED]"
-        : scrubSensitiveText(decodedVal);
-      return `${encodeURIComponent(decodedKey)}=${encodeURIComponent(safeVal)}`;
+      let safeVal: string;
+      if (isSensitiveTelemetryKey(decodedKey)) {
+        safeVal = "[REDACTED]";
+      } else if (depth < 2 && isUrlLikeString(decodedVal)) {
+        safeVal = scrubUrlOrQueryString(decodedVal, depth + 1);
+      } else {
+        safeVal = scrubTelemetryTextWithUrls(decodedVal);
+      }
+      return `${safeEncodeComponent(decodedKey)}=${safeEncodeComponent(safeVal)}`;
     })
     .join("&");
 }
@@ -440,7 +461,7 @@ function sanitizeQuerySegment(rawQuery: string): string {
 /**
  * Scrubs sensitive query parameters and encoded coordinates/phones/tokens from URLs or query strings.
  */
-export function scrubUrlOrQueryString(input: string): string {
+export function scrubUrlOrQueryString(input: string, depth = 0): string {
   const trimmed = input.trim();
   if (!trimmed) {
     return input;
@@ -449,10 +470,10 @@ export function scrubUrlOrQueryString(input: string): string {
   const httpMethodMatch = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)$/i.exec(trimmed);
   if (httpMethodMatch) {
     const [, method, target] = httpMethodMatch;
-    return `${method} ${scrubUrlOrQueryString(target!)}`;
+    return `${method} ${scrubUrlOrQueryString(target!, depth)}`;
   }
 
-  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/")) {
+  if (isUrlLikeString(trimmed)) {
     const hashIdx = trimmed.indexOf("#");
     const withoutHash = hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx);
     const rawHash = hashIdx === -1 ? "" : trimmed.slice(hashIdx + 1);
@@ -473,18 +494,34 @@ export function scrubUrlOrQueryString(input: string): string {
       safeBase = scrubSensitiveText(safeDecodeComponent(basePart));
     }
 
-    const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery)}` : "";
+    const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth)}` : "";
     const safeHash = sanitizeFragment(rawHash);
     return `${safeBase}${safeQuery}${safeHash}`;
   }
 
   if (trimmed.includes("=") && !/\s/.test(trimmed.split("=")[0] ?? "")) {
     const rawQuery = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
-    const serialized = sanitizeQuerySegment(rawQuery);
+    const serialized = sanitizeQuerySegment(rawQuery, depth);
     return trimmed.startsWith("?") ? `?${serialized}` : serialized;
   }
 
   return scrubSensitiveText(input);
+}
+
+function scrubSerializedJsonIfApplicable(value: string): string | null {
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      return JSON.stringify(sanitizeTelemetryContext(parsed));
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 /**
@@ -506,11 +543,16 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     if (
       (key && URL_BEARING_KEY_PATTERN.test(key)) ||
       /^https?:\/\//i.test(value) ||
-      (value.startsWith("/") && (value.includes("?") || value.includes("#")))
+      ((value.startsWith("/") || /^[^\s?&=]+\?/.test(value)) &&
+        (value.includes("?") || value.includes("#")))
     ) {
       return scrubUrlOrQueryString(value);
     }
-    return scrubSensitiveText(value);
+    const scrubbedJson = scrubSerializedJsonIfApplicable(value);
+    if (scrubbedJson !== null) {
+      return scrubbedJson;
+    }
+    return scrubTelemetryTextWithUrls(value);
   }
   if (value === null || typeof value !== "object") {
     return value;
@@ -556,7 +598,12 @@ export function scrubSentryEvent<
     breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
     extra?: Record<string, unknown>;
     contexts?: Record<string, unknown>;
-    request?: { url?: string; query_string?: unknown; headers?: Record<string, unknown> };
+    request?: {
+      url?: string;
+      query_string?: unknown;
+      headers?: Record<string, unknown>;
+      data?: unknown;
+    };
   },
 >(event: T): T {
   return {
@@ -603,6 +650,9 @@ export function scrubSentryEvent<
                     unknown
                   >,
                 }
+              : {}),
+            ...(event.request.data !== undefined
+              ? { data: sanitizeTelemetryContext(event.request.data) }
               : {}),
           },
         }
