@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { LiveConnectionRecord } from "@second-home/shared";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { COLORS, RADII } from "@/theme/tokens";
 
 type VouchPromptBannerProps = {
   candidate: LiveConnectionRecord;
@@ -23,7 +24,7 @@ export function VouchPromptBanner({
     <View style={styles.card}>
       <View style={styles.headerRow}>
         <View style={styles.iconWrap}>
-          <Ionicons name="ribbon" size={16} color="#B45309" />
+          <Ionicons name="ribbon" size={16} color={COLORS.amber} />
         </View>
         <Pressable
           style={styles.copyCol}
@@ -43,7 +44,7 @@ export function VouchPromptBanner({
           onPress={() => onDismiss(candidate.counterpartUserId)}
           style={styles.closeBtn}
         >
-          <Ionicons name="close" size={16} color="#92400E" />
+          <Ionicons name="close" size={16} color={COLORS.amberDark} />
         </Pressable>
       </View>
 
@@ -56,7 +57,7 @@ export function VouchPromptBanner({
         onPress={() => onVouch(candidate.counterpartUserId)}
       >
         {isSubmitting ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={COLORS.white} />
         ) : (
           <Text style={styles.vouchBtnText}>Vouch for {candidate.counterpartFirstName}</Text>
         )}
@@ -67,13 +68,13 @@ export function VouchPromptBanner({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#FFFBEB",
-    borderRadius: 16,
+    backgroundColor: COLORS.amberBg,
+    borderRadius: RADII.xl,
     padding: 12,
     gap: 8,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.amberBorder,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.08,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
@@ -88,7 +89,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 2,
@@ -100,12 +101,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#78350F",
+    color: COLORS.amberDeep,
   },
   subtitle: {
     fontSize: 12,
     lineHeight: 16,
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   closeBtn: {
     padding: 2,
@@ -113,13 +114,13 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   vouchBtn: {
-    backgroundColor: "#D97706",
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    backgroundColor: COLORS.saffron,
+    borderRadius: RADII.pill,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -127,7 +128,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   vouchBtnText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 12,
     fontWeight: "700",
   },

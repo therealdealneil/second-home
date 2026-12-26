@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { captureException } from "@/lib/telemetry";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 type Props = {
   children: ReactNode;
@@ -50,29 +51,28 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     gap: 12,
   },
   title: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.sheetTitle,
+    color: COLORS.ink,
   },
   body: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#475569",
+    color: COLORS.muted,
     textAlign: "center",
   },
   button: {
     marginTop: 8,
-    backgroundColor: "#0F766E",
-    paddingHorizontal: 20,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 22,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: RADII.pill,
   },
   buttonText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 14,
     fontWeight: "700",
   },

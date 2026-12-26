@@ -12,6 +12,7 @@ import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSh
 import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { submitLiveWaitlistSignup } from "@/lib/api";
+import { COLORS } from "@/theme/tokens";
 
 export default function MetroWaitlistSheet() {
   return (
@@ -85,7 +86,7 @@ function MetroWaitlistSheetBody() {
 
       {submittedCity ? (
         <View style={styles.successCard}>
-          <Ionicons name="checkmark-circle" size={20} color="#0F766E" />
+          <Ionicons name="checkmark-circle" size={20} color={COLORS.primary} />
           <View style={styles.successTextCol}>
             <Text style={styles.successTitle}>You&apos;re on the list for {submittedCity}</Text>
             <Text style={styles.successBody}>
@@ -131,7 +132,7 @@ function MetroWaitlistSheetBody() {
                   setErrorMessage(null);
                 }}
                 placeholder="e.g., Sugar Land, TX"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={COLORS.placeholder}
                 autoCapitalize="words"
               />
             </View>
@@ -148,7 +149,7 @@ function MetroWaitlistSheetBody() {
                 setErrorMessage(null);
               }}
               placeholder="you@example.com or +1 (512) 555-0199"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={COLORS.placeholder}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
@@ -183,7 +184,7 @@ function MetroWaitlistSheetBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -193,7 +194,7 @@ const styles = StyleSheet.create({
   body: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#475569",
+    color: COLORS.muted,
   },
   form: {
     gap: 10,
@@ -205,7 +206,7 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   pillsRow: {
     flexDirection: "row",
@@ -213,49 +214,49 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pill: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   pillSelected: {
-    backgroundColor: "#0F766E",
-    borderColor: "#0F766E",
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   pillText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   pillTextSelected: {
     color: "#FFFFFF",
   },
   input: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     fontSize: 15,
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   errorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B45309",
+    color: COLORS.amber,
   },
   successCard: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 10,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.primaryTint,
     marginTop: 4,
   },
   successTextCol: {
@@ -265,16 +266,16 @@ const styles = StyleSheet.create({
   successTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
   },
   successBody: {
     fontSize: 13,
     lineHeight: 18,
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   primaryButton: {
     marginTop: 4,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: "center",

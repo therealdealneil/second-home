@@ -25,6 +25,7 @@ import {
 } from "react-native";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 type PersonalizeCardProps = {
   initialDraft: PersonalizationDraft;
@@ -100,7 +101,7 @@ export function PersonalizeCard({
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {pendingInviteCode ? (
           <View style={styles.linkedBanner}>
-            <Ionicons name="people" size={14} color="#0F766E" />
+            <Ionicons name="people" size={14} color={COLORS.secondary} />
             <Text style={styles.linkedBannerText}>
               Linked to household invite {pendingInviteCode}
             </Text>
@@ -188,7 +189,7 @@ export function PersonalizeCard({
 
         {!pendingInviteCode && inviteCode ? (
           <Pressable style={styles.whatsappInviteButton} onPress={() => void handleInviteFamily()}>
-            <Ionicons name="logo-whatsapp" size={16} color="#15803D" />
+            <Ionicons name="logo-whatsapp" size={16} color={COLORS.whatsappDark} />
             <Text style={styles.whatsappInviteText}>Add Spouse / Family in Your Home</Text>
           </Pressable>
         ) : null}
@@ -207,7 +208,7 @@ export function PersonalizeCard({
             disabled={isSubmitting}
             value={whatsappAlertsOptIn}
             onValueChange={setWhatsappAlertsOptIn}
-            trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+            trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
           />
         </View>
 
@@ -217,7 +218,7 @@ export function PersonalizeCard({
               firstName={firstName}
               avatarUrl={selectedAvatarUrl}
               size={40}
-              backgroundColor="#0F766E"
+              backgroundColor={COLORS.primary}
               textStyle={styles.oauthPhotoInitial}
             />
             <View style={styles.alertOptInTextCol}>
@@ -231,7 +232,7 @@ export function PersonalizeCard({
               disabled={isSubmitting}
               value={useOAuthPhoto}
               onValueChange={setUseOAuthPhoto}
-              trackColor={{ false: "#CBD5E1", true: "#0F766E" }}
+              trackColor={{ false: COLORS.borderStrong, true: COLORS.primary }}
             />
           </View>
         ) : null}
@@ -276,28 +277,25 @@ export function PersonalizeCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "rgba(255, 255, 255, 0.97)",
+    backgroundColor: COLORS.hudCardStrong,
     borderRadius: 22,
     padding: 18,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.12,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
     elevation: 5,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
+    ...TYPOGRAPHY.eyebrow,
+    color: COLORS.primary,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   scrollContent: {
     gap: 8,
@@ -307,23 +305,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.secondaryBg,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   linkedBannerText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.secondaryTextDark,
   },
   sectionLabel: {
     marginTop: 4,
     fontSize: 12,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   pillsRow: {
     flexDirection: "row",
@@ -333,19 +331,19 @@ const styles = StyleSheet.create({
   pill: {
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: "#F1F5F9",
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceAlt,
   },
   pillActive: {
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
   },
   pillText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   pillTextActive: {
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
   whatsappInviteButton: {
     marginTop: 6,
@@ -353,37 +351,37 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#DCFCE7",
-    borderRadius: 12,
+    backgroundColor: COLORS.whatsappTint,
+    borderRadius: RADII.pill,
     paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: "#BBF7D0",
+    borderColor: COLORS.whatsappBorder,
   },
   whatsappInviteText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#15803D",
+    color: COLORS.whatsappDark,
   },
   inviteStatus: {
     fontSize: 11,
-    color: "#475569",
+    color: COLORS.muted,
   },
   errorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   alertOptInRow: {
     marginTop: 6,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   alertOptInTextCol: {
     flex: 1,
@@ -392,12 +390,12 @@ const styles = StyleSheet.create({
   alertOptInTitle: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   alertOptInSub: {
     fontSize: 11,
     lineHeight: 15,
-    color: "#475569",
+    color: COLORS.muted,
   },
   buttonDisabled: {
     opacity: 0.65,
@@ -409,25 +407,27 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     flex: 1,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: RADII.pill,
     alignItems: "center",
   },
   primaryButtonText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 14,
     fontWeight: "700",
   },
   secondaryButton: {
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 18,
+    backgroundColor: COLORS.surfaceAlt,
+    paddingHorizontal: 20,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
   },
   secondaryButtonText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 14,
     fontWeight: "600",
   },
@@ -435,15 +435,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 14,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.lg,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   oauthPhotoInitial: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
 });

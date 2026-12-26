@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { BlurredPreviewResult, GujaratLocation } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 type BlurredPreviewCardProps = {
   preview: BlurredPreviewResult;
@@ -40,7 +41,7 @@ export function BlurredPreviewCard({
           <Ionicons
             name={preview.fallbackTriggered ? "expand" : "sparkles"}
             size={12}
-            color={preview.fallbackTriggered ? "#92400E" : "#0F766E"}
+            color={preview.fallbackTriggered ? COLORS.amberDark : COLORS.primary}
           />
           <Text
             style={[
@@ -73,17 +74,17 @@ export function BlurredPreviewCard({
 
       <View style={styles.chipsRow}>
         <Pressable style={styles.metaChip} onPress={onEditNeighborhood}>
-          <Ionicons name="location" size={12} color="#334155" />
+          <Ionicons name="location" size={12} color={COLORS.inkTertiary} />
           <Text style={styles.metaChipText}>{neighborhoodLabel}</Text>
         </Pressable>
         <Pressable style={styles.metaChip} onPress={onChangeOrigin}>
-          <Ionicons name="swap-horizontal" size={12} color="#334155" />
+          <Ionicons name="swap-horizontal" size={12} color={COLORS.inkTertiary} />
           <Text style={styles.metaChipText}>{selectedOrigin.name} · Change</Text>
         </Pressable>
       </View>
 
       <Pressable style={styles.primaryButton} onPress={handleUnlockPress}>
-        <Ionicons name="lock-open" size={16} color="#FFFFFF" />
+        <Ionicons name="lock-open" size={16} color={COLORS.white} />
         <Text style={styles.primaryButtonText}>Unlock Neighbors</Text>
       </Pressable>
     </View>
@@ -92,13 +93,13 @@ export function BlurredPreviewCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "rgba(255, 255, 255, 0.97)",
+    backgroundColor: COLORS.hudCardStrong,
     borderRadius: 22,
     padding: 18,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.12,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
@@ -112,39 +113,37 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderWidth: 1,
   },
   exactBadge: {
-    backgroundColor: "#F0FDFA",
-    borderColor: "#99F6E4",
+    backgroundColor: COLORS.primaryBg,
+    borderColor: COLORS.primaryBorder,
   },
   fallbackBadge: {
-    backgroundColor: "#FEF3C7",
-    borderColor: "#FDE68A",
+    backgroundColor: COLORS.amberBg,
+    borderColor: COLORS.amberBorder,
   },
   scopeBadgeText: {
     fontSize: 11,
     fontWeight: "700",
   },
   exactBadgeText: {
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   fallbackBadgeText: {
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
-    lineHeight: 24,
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   body: {
     fontSize: 13,
     lineHeight: 19,
-    color: "#475569",
+    color: COLORS.muted,
   },
   chipsRow: {
     flexDirection: "row",
@@ -155,15 +154,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#F1F5F9",
-    borderRadius: 999,
+    backgroundColor: COLORS.surfaceAlt,
+    borderRadius: RADII.pill,
     paddingHorizontal: 11,
     paddingVertical: 6,
   },
   metaChipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   primaryButton: {
     marginTop: 2,
@@ -171,12 +170,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingVertical: 14,
-    borderRadius: 14,
+    borderRadius: RADII.pill,
   },
   primaryButtonText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 15,
     fontWeight: "700",
   },

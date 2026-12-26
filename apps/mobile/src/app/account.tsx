@@ -439,9 +439,11 @@ function AccountSheetBody() {
           </View>
 
           {myHousehold?.isVerifiedLocal ? (
-            <View style={styles.badgePill}>
-              <Ionicons name="shield-checkmark" size={12} color={COLORS.primary} />
-              <Text style={styles.badgePillText}>Verified Local</Text>
+            <View style={[styles.badgePill, styles.badgePillSecondary]}>
+              <Ionicons name="shield-checkmark" size={12} color={COLORS.secondary} />
+              <Text style={[styles.badgePillText, styles.badgePillTextSecondary]}>
+                Verified Local
+              </Text>
             </View>
           ) : null}
 
@@ -744,7 +746,7 @@ function AccountSheetBody() {
                       }
                     >
                       {isRowBusy ? (
-                        <ActivityIndicator size="small" color="#0F766E" />
+                        <ActivityIndicator size="small" color={COLORS.primary} />
                       ) : (
                         <Text style={styles.unblockBtnText}>Unblock</Text>
                       )}
@@ -828,7 +830,7 @@ function AccountSheetBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     paddingHorizontal: SPACING.xl,
@@ -980,6 +982,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.amberBg,
     borderColor: COLORS.amberBorder,
   },
+  badgePillSecondary: {
+    backgroundColor: COLORS.secondaryBg,
+    borderColor: COLORS.secondaryBorder,
+  },
   badgePillSky: {
     backgroundColor: COLORS.skyBg,
     borderColor: COLORS.skyBg,
@@ -991,6 +997,9 @@ const styles = StyleSheet.create({
   },
   badgePillTextAmber: {
     color: COLORS.amberDark,
+  },
+  badgePillTextSecondary: {
+    color: COLORS.secondaryTextDark,
   },
   badgePillTextSky: {
     color: COLORS.sky,
