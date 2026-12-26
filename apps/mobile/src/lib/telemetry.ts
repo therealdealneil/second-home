@@ -1,4 +1,5 @@
 import { sanitizeTelemetryContext, scrubSensitiveText } from "@second-home/shared";
+import * as Sentry from "@sentry/react-native";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 
@@ -74,6 +75,10 @@ export function captureException(error: unknown, context?: Record<string, unknow
     return;
   }
 
+  Sentry.captureException(error instanceof Error ? error : new Error(message), {
+    extra: safeContext,
+  });
+
   sendProductionTelemetry({
     level: "error",
     message,
@@ -88,6 +93,8 @@ export function captureMessage(message: string, level: "info" | "warn" = "info")
     console[level === "warn" ? "warn" : "info"]("[telemetry]", safe);
     return;
   }
+
+  Sentry.captureMessage(safe, level === "warn" ? "warning" : "info");
 
   sendProductionTelemetry({
     level,

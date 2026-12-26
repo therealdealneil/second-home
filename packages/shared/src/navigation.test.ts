@@ -19,6 +19,8 @@ import {
   parseInviteCodeParam,
   parseOriginDeepLinkParam,
   sanitizeTelemetryContext,
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
   scrubSensitiveText,
 } from "./navigation";
 
@@ -338,5 +340,35 @@ describe("mobile safety & telemetry helpers", () => {
         userId,
       ),
     ).toBeNull();
+  });
+
+  it("scrubs sensitive tokens, phone numbers, and coordinates from Sentry events and breadcrumbs", () => {
+    const breadcrumb = scrubSentryBreadcrumb({
+      message: "POST Bearer eyJhbGciOiJIUzI1NiJ9.abc.xyz at 29.5215, -98.5647",
+      data: { phone_e164: "+12105550199", status: 500 },
+    });
+    expect(breadcrumb.message).toBe("POST Bearer [REDACTED] at [COORD_REDACTED], [COORD_REDACTED]");
+    expect(breadcrumb.data).toEqual({ phone_e164: "[REDACTED]", status: 500 });
+
+    const event = scrubSentryEvent({
+      message: "Call +1 (210) 555-0199 failed",
+      exception: {
+        values: [{ value: "Error at 29.5215, -98.5647 with Bearer secret.token" }],
+      },
+      breadcrumbs: [breadcrumb],
+      extra: { exact_current_geog: "POINT(-98.5 29.5)", route: "/api/test" },
+      contexts: { location: { lat: 29.5, lng: -98.5 } },
+      request: {
+        url: "https://getsecondhome.com/?phone=+12105550199",
+        query_string: "lat=29.5215&lng=-98.5647",
+      },
+    });
+    expect(event.message).toBe("Call [PHONE_REDACTED] failed");
+    expect(event.exception?.values?.[0]?.value).toBe(
+      "Error at [COORD_REDACTED], [COORD_REDACTED] with Bearer [REDACTED]",
+    );
+    expect(event.extra).toEqual({ exact_current_geog: "[REDACTED]", route: "/api/test" });
+    expect(event.contexts).toEqual({ location: { lat: "[REDACTED]", lng: "[REDACTED]" } });
+    expect(event.request?.url).toBe("https://getsecondhome.com/?phone=[PHONE_REDACTED]");
   });
 });
