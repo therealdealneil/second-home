@@ -748,5 +748,44 @@ describe("mobile safety & telemetry helpers", () => {
     expect(boxedLog.message).toBe("Bearer [REDACTED] for user alice");
     expect(boxedLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
     expect(boxedLog.attributes?.["sentry.message.parameter.1"]).toBe("alice");
+
+    // Regression: numeric log params, sentry.trace.parent_span_id, console arguments & logentry.params
+    const numericLog = scrubSentryLog({
+      message: new String("latitude 29.5215 phone 12105550199 count 42"),
+      attributes: {
+        "sentry.trace.parent_span_id": "1234567890123456",
+        "sentry.message.parameter.0": 29.5215,
+        "sentry.message.parameter.1": 12105550199,
+        "sentry.message.parameter.2": 42,
+      },
+    });
+    expect(numericLog.attributes?.["sentry.trace.parent_span_id"]).toBe("1234567890123456");
+    expect(numericLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(numericLog.attributes?.["sentry.message.parameter.1"]).toBe("[REDACTED]");
+    expect(numericLog.attributes?.["sentry.message.parameter.2"]).toBe(42);
+
+    const consoleArgsBreadcrumb = scrubSentryBreadcrumb({
+      message: "Bearer secret.token user alice",
+      data: {
+        arguments: ["Bearer", "secret.token", "user", "alice"],
+      },
+    });
+    expect(consoleArgsBreadcrumb.message).toBe("Bearer [REDACTED] user alice");
+    expect(consoleArgsBreadcrumb.data?.arguments).toEqual([
+      "Bearer",
+      "[REDACTED]",
+      "user",
+      "alice",
+    ]);
+
+    const logentryTokenEvent = scrubSentryEvent({
+      logentry: {
+        message: "Bearer %s for %s",
+        formatted: "Bearer secret.token for alice",
+        params: ["secret.token", "alice"],
+      },
+    });
+    expect(logentryTokenEvent.logentry?.formatted).toBe("Bearer [REDACTED] for alice");
+    expect(logentryTokenEvent.logentry?.params).toEqual(["[REDACTED]", "alice"]);
   });
 });

@@ -363,7 +363,7 @@ export function scrubSensitiveText(input: string): string {
     .replace(TELEMETRY_COORD_PATTERN, "[COORD_REDACTED]");
 }
 
-const CORRELATION_ID_KEY_PATTERN = /^(trace_?id|span_?id|parent_?span_?id|profile_?id)$/i;
+const CORRELATION_ID_KEY_PATTERN = /(?:^|\.)(trace_?id|span_?id|parent_?span_?id|profile_?id)$/i;
 const VALID_CORRELATION_ID_PATTERN =
   /^[0-9a-f]{16,32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const URL_BEARING_KEY_PATTERN =
@@ -647,20 +647,55 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
   );
 }
 
+function redactCorrelatedValue(
+  item: unknown,
+  rawMessage: string,
+  scrubbedMessage: string,
+): unknown {
+  const text =
+    typeof item === "string"
+      ? item
+      : typeof item === "number" && Number.isFinite(item)
+        ? String(item)
+        : null;
+  if (text !== null && rawMessage.includes(text) && !scrubbedMessage.includes(text)) {
+    return "[REDACTED]";
+  }
+  return item;
+}
+
 /**
  * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like breadcrumb.
  */
 export function scrubSentryBreadcrumb<
   T extends { message?: string; data?: Record<string, unknown> },
 >(breadcrumb: T): T {
+  const rawMessage = asStringValue(breadcrumb.message);
+  const scrubbedMessage =
+    rawMessage !== undefined ? scrubTelemetryTextWithUrls(rawMessage) : undefined;
+  let scrubbedData = breadcrumb.data
+    ? (sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown>)
+    : undefined;
+
+  if (
+    rawMessage !== undefined &&
+    scrubbedMessage !== undefined &&
+    scrubbedMessage !== rawMessage &&
+    scrubbedData &&
+    Array.isArray(scrubbedData.arguments)
+  ) {
+    scrubbedData = {
+      ...scrubbedData,
+      arguments: scrubbedData.arguments.map((arg) =>
+        redactCorrelatedValue(arg, rawMessage, scrubbedMessage),
+      ),
+    };
+  }
+
   return {
     ...breadcrumb,
-    ...(typeof breadcrumb.message === "string"
-      ? { message: scrubTelemetryTextWithUrls(breadcrumb.message) }
-      : {}),
-    ...(breadcrumb.data
-      ? { data: sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown> }
-      : {}),
+    ...(scrubbedMessage !== undefined ? { message: scrubbedMessage } : {}),
+    ...(scrubbedData ? { data: scrubbedData } : {}),
   };
 }
 
@@ -712,20 +747,38 @@ export function scrubSentryEvent<
       ? { message: scrubTelemetryTextWithUrls(rawEventMessage) }
       : {}),
     ...(event.logentry
-      ? {
-          logentry: {
-            ...event.logentry,
-            ...(typeof event.logentry.message === "string"
-              ? { message: scrubTelemetryTextWithUrls(event.logentry.message) }
-              : {}),
-            ...(typeof event.logentry.formatted === "string"
-              ? { formatted: scrubTelemetryTextWithUrls(event.logentry.formatted) }
-              : {}),
-            ...(Array.isArray(event.logentry.params)
-              ? { params: sanitizeTelemetryContext(event.logentry.params) as unknown[] }
-              : {}),
-          },
-        }
+      ? (() => {
+          const rawLogEntryMsg = event.logentry.formatted ?? event.logentry.message;
+          const scrubbedLogEntryMsg =
+            typeof rawLogEntryMsg === "string"
+              ? scrubTelemetryTextWithUrls(rawLogEntryMsg)
+              : undefined;
+          let scrubbedParams = Array.isArray(event.logentry.params)
+            ? (sanitizeTelemetryContext(event.logentry.params) as unknown[])
+            : undefined;
+          if (
+            scrubbedParams &&
+            typeof rawLogEntryMsg === "string" &&
+            typeof scrubbedLogEntryMsg === "string" &&
+            scrubbedLogEntryMsg !== rawLogEntryMsg
+          ) {
+            scrubbedParams = scrubbedParams.map((param) =>
+              redactCorrelatedValue(param, rawLogEntryMsg, scrubbedLogEntryMsg),
+            );
+          }
+          return {
+            logentry: {
+              ...event.logentry,
+              ...(typeof event.logentry.message === "string"
+                ? { message: scrubTelemetryTextWithUrls(event.logentry.message) }
+                : {}),
+              ...(typeof event.logentry.formatted === "string"
+                ? { formatted: scrubTelemetryTextWithUrls(event.logentry.formatted) }
+                : {}),
+              ...(scrubbedParams ? { params: scrubbedParams } : {}),
+            },
+          };
+        })()
       : {}),
     ...(event.exception?.values
       ? {
@@ -881,13 +934,8 @@ export function scrubSentryLog<
   ) {
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
-        if (
-          attrKey.startsWith("sentry.message.parameter.") &&
-          typeof attrValue === "string" &&
-          rawMessage.includes(attrValue) &&
-          !scrubbedMessage.includes(attrValue)
-        ) {
-          return [attrKey, "[REDACTED]"];
+        if (attrKey.startsWith("sentry.message.parameter.")) {
+          return [attrKey, redactCorrelatedValue(attrValue, rawMessage, scrubbedMessage)];
         }
         return [attrKey, attrValue];
       }),
