@@ -272,20 +272,19 @@ export function HomeCorridorTile({
   const content = (
     <View style={styles.corridorTileInner}>
       <View style={styles.corridorTileTextCol}>
-        <View style={styles.corridorTitleRow}>
-          {isGujaratView ? (
-            <>
-              <View style={styles.firstEmphasisPill}>
-                <Text style={styles.firstEmphasisText}>First</Text>
-              </View>
-              <Text style={[styles.corridorTitle, styles.corridorTitleGujarat]}>
-                Home · Gujarat
-              </Text>
-            </>
-          ) : (
-            <Text style={styles.corridorTitle}>Second Home · San Antonio</Text>
-          )}
-        </View>
+        <Text style={styles.corridorTitle}>
+          <Text
+            style={[
+              styles.corridorBrandText,
+              isGujaratView ? styles.corridorBrandGujarat : styles.corridorBrandSanAntonio,
+            ]}
+          >
+            {isGujaratView ? "First Home" : "Second Home"}
+          </Text>
+          <Text style={styles.corridorLocationText}>
+            {isGujaratView ? " · Gujarat" : " · San Antonio"}
+          </Text>
+        </Text>
         <Text style={styles.corridorSub} numberOfLines={1}>
           {subtitle}
         </Text>
@@ -693,30 +692,22 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: 1,
   },
-  corridorTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  firstEmphasisPill: {
-    backgroundColor: "#B45309",
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
-  },
-  firstEmphasisText: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    letterSpacing: 0.2,
-  },
   corridorTitle: {
     fontSize: 14,
-    fontWeight: "700",
-    color: "#0F172A",
+    lineHeight: 19,
   },
-  corridorTitleGujarat: {
-    color: "#92400E",
+  corridorBrandText: {
+    fontWeight: "800",
+  },
+  corridorBrandSanAntonio: {
+    color: "#0F766E",
+  },
+  corridorBrandGujarat: {
+    color: "#B45309",
+  },
+  corridorLocationText: {
+    fontWeight: "600",
+    color: "#0F172A",
   },
   corridorSub: {
     fontSize: 12,
