@@ -989,5 +989,31 @@ describe("mobile safety & telemetry helpers", () => {
       "token[]": "[REDACTED]",
       page: "1",
     });
+
+    // Regression: bracketed keys in prose, URL-removed secrets in console args, 50k '{' scan budget
+    const bracketProseEvent = scrubSentryEvent({
+      message: "Request rejected: token[]=secret.token and token[refresh]=secret.refresh",
+    });
+    expect(bracketProseEvent.message).toBe(
+      "Request rejected: token[]=[REDACTED] and token[refresh]=[REDACTED]",
+    );
+
+    const urlConsoleBreadcrumb = scrubSentryBreadcrumb({
+      message: "GET /map?token=%s",
+      data: {
+        arguments: ["GET /map?token=%s", "secret.token", "ok"],
+      },
+    });
+    expect(urlConsoleBreadcrumb.message).toBe("GET /map?token=%5BREDACTED%5D");
+    expect(urlConsoleBreadcrumb.data?.arguments).toEqual([
+      "GET /map?token=%5BREDACTED%5D",
+      "[REDACTED]",
+      "ok",
+    ]);
+
+    const manyBracesBreadcrumb = scrubSentryBreadcrumb({
+      message: `{"${"{".repeat(50000)}`,
+    });
+    expect(manyBracesBreadcrumb.message).toBe("[REDACTED]");
   });
 });

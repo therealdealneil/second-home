@@ -387,31 +387,38 @@ function safeDecodeComponent(value: string, plusAsSpace = false): string {
   }
 }
 
-function sanitizeFragment(rawHash: string, depth = 0): string {
+function sanitizeFragment(rawHash: string, depth = 0, removed?: Set<string>): string {
   if (!rawHash) {
     return "";
   }
   const queryIdx = rawHash.indexOf("?");
   const eqIdx = rawHash.indexOf("=");
   if (queryIdx !== -1 && (eqIdx === -1 || queryIdx < eqIdx)) {
-    const hashPath = scrubTelemetryTextWithUrls(
+    const hashPath = scrubTelemetryTextWithRemoved(
       safeDecodeComponent(rawHash.slice(0, queryIdx)),
       depth + 1,
-    );
-    const hashQuery = sanitizeQuerySegment(rawHash.slice(queryIdx + 1), depth + 1);
+      removed,
+    ).text;
+    const hashQuery = sanitizeQuerySegment(rawHash.slice(queryIdx + 1), depth + 1, removed);
     return `#${hashPath}${hashQuery ? `?${hashQuery}` : ""}`;
   }
   if (eqIdx !== -1 && !/\s/.test(rawHash.slice(0, eqIdx))) {
-    return `#${sanitizeQuerySegment(rawHash, depth + 1)}`;
+    return `#${sanitizeQuerySegment(rawHash, depth + 1, removed)}`;
   }
-  return `#${scrubTelemetryTextWithUrls(safeDecodeComponent(rawHash), depth + 1)}`;
+  return `#${scrubTelemetryTextWithRemoved(safeDecodeComponent(rawHash), depth + 1, removed).text}`;
 }
 
-function scrubInlineJsonObjects(input: string, depth = 0): string {
+function scrubInlineJsonObjects(input: string, depth = 0, removed?: Set<string>): string {
   let result = "";
   let i = 0;
+  let totalScanned = 0;
+  const maxTotalScan = 32768;
   while (i < input.length) {
-    if (input[i] !== "{") {
+    if (
+      input[i] !== "{" ||
+      totalScanned >= maxTotalScan ||
+      !isJsonShapedString(input.slice(i, Math.min(input.length, i + 64)))
+    ) {
       result += input[i];
       i++;
       continue;
@@ -421,7 +428,8 @@ function scrubInlineJsonObjects(input: string, depth = 0): string {
     let escaped = false;
     let end = -1;
     const limit = Math.min(input.length, i + 8192);
-    for (let j = i; j < limit; j++) {
+    for (let j = i; j < limit && totalScanned < maxTotalScan; j++) {
+      totalScanned++;
       const ch = input[j]!;
       if (inString) {
         if (escaped) {
@@ -449,7 +457,9 @@ function scrubInlineJsonObjects(input: string, depth = 0): string {
       const candidate = input.slice(i, end + 1);
       if (candidate.includes('"') && candidate.includes(":")) {
         result +=
-          depth >= 2 ? "[REDACTED]" : (scrubSerializedJsonIfApplicable(candidate) ?? "[REDACTED]");
+          depth >= 2
+            ? "[REDACTED]"
+            : (scrubSerializedJsonIfApplicable(candidate, removed) ?? "[REDACTED]");
         i = end + 1;
         continue;
       }
@@ -480,28 +490,29 @@ function recordRemovedSecret(removed: Set<string>, raw: string): void {
 function scrubTelemetryTextWithRemoved(
   input: string,
   depth = 0,
+  removed: Set<string> = new Set<string>(),
 ): { text: string; removed: Set<string> } {
-  const removed = new Set<string>();
   const scrubbedJson =
     depth >= 2
       ? isJsonShapedString(input.trim())
         ? "[REDACTED]"
         : null
-      : scrubSerializedJsonIfApplicable(input);
+      : scrubSerializedJsonIfApplicable(input, removed);
   if (scrubbedJson !== null) {
     return { text: scrubbedJson, removed };
   }
-  const withScrubbedInlineJson = scrubInlineJsonObjects(input, depth);
+  const withScrubbedInlineJson = scrubInlineJsonObjects(input, depth, removed);
   const withScrubbedUrls = withScrubbedInlineJson.replace(EMBEDDED_URL_PATTERN, (match) =>
-    depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
+    depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1, removed),
   );
   const valuePattern =
     `(?:\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|` +
     `(?:Basic|Bearer|Digest|Token|ApiKey)\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
     `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
-  const keyEqualsRegex = new RegExp(`\\b([A-Za-z0-9_.-]+)=(${valuePattern})`, "gi");
+  const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]]*\\])*`;
+  const keyEqualsRegex = new RegExp(`\\b(${keyPattern})=(${valuePattern})`, "gi");
   const keyColonRegex = new RegExp(
-    `\\b([A-Za-z0-9_.-]+):\\s*(?![A-Za-z0-9_.-]+:(?:\\s|$))(${valuePattern})`,
+    `\\b(${keyPattern}):\\s*(?!${keyPattern}:(?:\\s|$))(${valuePattern})`,
     "gi",
   );
   const withScrubbedKeyValues = withScrubbedUrls
@@ -578,7 +589,7 @@ function isUrlLikeString(value: string): boolean {
   );
 }
 
-function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
+function sanitizeQuerySegment(rawQuery: string, depth = 0, removed?: Set<string>): string {
   if (!rawQuery) {
     return "";
   }
@@ -591,7 +602,7 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       const eqIdx = part.indexOf("=");
       if (eqIdx === -1) {
         return safeEncodeComponent(
-          scrubTelemetryTextWithUrls(safeDecodeComponent(part, true), depth + 1),
+          scrubTelemetryTextWithRemoved(safeDecodeComponent(part, true), depth + 1, removed).text,
         );
       }
       const rawKey = part.slice(0, eqIdx);
@@ -602,16 +613,40 @@ function sanitizeQuerySegment(rawQuery: string, depth = 0): string {
       const trimmedVal = decodedVal.trim();
       const looksLikeJson = isJsonShapedString(trimmedVal);
       if (isSensitiveTelemetryKey(decodedKey)) {
+        if (removed) {
+          recordRemovedSecret(removed, decodedVal);
+          recordRemovedSecret(removed, rawVal);
+        }
         safeVal = "[REDACTED]";
       } else if (looksLikeJson) {
-        safeVal =
-          depth >= 2 ? "[REDACTED]" : (scrubSerializedJsonIfApplicable(decodedVal) ?? "[REDACTED]");
+        if (depth >= 2) {
+          if (removed) {
+            recordRemovedSecret(removed, decodedVal);
+          }
+          safeVal = "[REDACTED]";
+        } else {
+          safeVal = scrubSerializedJsonIfApplicable(decodedVal, removed) ?? "[REDACTED]";
+        }
       } else if (isUrlLikeString(decodedVal)) {
-        safeVal = depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(decodedVal, depth + 1);
+        if (depth >= 2) {
+          if (removed) {
+            recordRemovedSecret(removed, decodedVal);
+          }
+          safeVal = "[REDACTED]";
+        } else {
+          safeVal = scrubUrlOrQueryString(decodedVal, depth + 1, removed);
+        }
       } else if (isFormEncodedBody(decodedVal)) {
-        safeVal = depth >= 2 ? "[REDACTED]" : sanitizeQuerySegment(decodedVal, depth + 1);
+        if (depth >= 2) {
+          if (removed) {
+            recordRemovedSecret(removed, decodedVal);
+          }
+          safeVal = "[REDACTED]";
+        } else {
+          safeVal = sanitizeQuerySegment(decodedVal, depth + 1, removed);
+        }
       } else {
-        safeVal = scrubTelemetryTextWithUrls(decodedVal, depth + 1);
+        safeVal = scrubTelemetryTextWithRemoved(decodedVal, depth + 1, removed).text;
       }
       return `${safeEncodeComponent(scrubSensitiveText(decodedKey))}=${safeEncodeComponent(safeVal)}`;
     })
@@ -635,7 +670,7 @@ function sanitizePathSegments(rawPath: string): string {
 /**
  * Scrubs sensitive query parameters and encoded coordinates/phones/tokens from URLs or query strings.
  */
-export function scrubUrlOrQueryString(input: string, depth = 0): string {
+export function scrubUrlOrQueryString(input: string, depth = 0, removed?: Set<string>): string {
   const trimmed = input.trim();
   if (!trimmed) {
     return input;
@@ -644,11 +679,11 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
   const httpMethodMatch = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)$/i.exec(trimmed);
   if (httpMethodMatch) {
     const [, method, target] = httpMethodMatch;
-    return `${method} ${scrubUrlOrQueryString(target!, depth)}`;
+    return `${method} ${scrubUrlOrQueryString(target!, depth, removed)}`;
   }
 
   if (trimmed.startsWith("#")) {
-    return sanitizeFragment(trimmed.slice(1), depth);
+    return sanitizeFragment(trimmed.slice(1), depth, removed);
   }
 
   if (isUrlLikeString(trimmed)) {
@@ -667,6 +702,9 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
       const rawAuthority =
         pathStart === -1 ? basePart.slice(schemeEnd) : basePart.slice(schemeEnd, pathStart);
       const atIdx = rawAuthority.lastIndexOf("@");
+      if (atIdx !== -1 && removed) {
+        recordRemovedSecret(removed, rawAuthority.slice(0, atIdx));
+      }
       const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
       const safePath = pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart));
       safeBase = `${scheme}${safeAuthority}${safePath}`;
@@ -674,18 +712,18 @@ export function scrubUrlOrQueryString(input: string, depth = 0): string {
       safeBase = sanitizePathSegments(basePart);
     }
 
-    const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth)}` : "";
-    const safeHash = sanitizeFragment(rawHash, depth);
+    const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth, removed)}` : "";
+    const safeHash = sanitizeFragment(rawHash, depth, removed);
     return `${safeBase}${safeQuery}${safeHash}`;
   }
 
   if (trimmed.includes("=") && !/\s/.test(trimmed.split("=")[0] ?? "")) {
     const rawQuery = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
-    const serialized = sanitizeQuerySegment(rawQuery, depth);
+    const serialized = sanitizeQuerySegment(rawQuery, depth, removed);
     return trimmed.startsWith("?") ? `?${serialized}` : serialized;
   }
 
-  return scrubTelemetryTextWithUrls(input, depth);
+  return scrubTelemetryTextWithRemoved(input, depth, removed).text;
 }
 
 function asStringValue(value: unknown): string | undefined {
@@ -713,12 +751,12 @@ function isJsonShapedString(trimmed: string): boolean {
   return false;
 }
 
-function scrubSerializedJsonIfApplicable(value: string): string | null {
+function scrubSerializedJsonIfApplicable(value: string, removed?: Set<string>): string | null {
   const trimmed = value.trim();
   if (isJsonShapedString(trimmed)) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      return JSON.stringify(sanitizeTelemetryContext(parsed));
+      return JSON.stringify(sanitizeTelemetryContext(parsed, undefined, 0, removed));
     } catch {
       return "[REDACTED]";
     }
@@ -747,7 +785,12 @@ function isFormEncodedBody(value: string): boolean {
 /**
  * Recursively redacts sensitive keys and text values from telemetry context objects.
  */
-export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0): unknown {
+export function sanitizeTelemetryContext(
+  value: unknown,
+  key?: string,
+  depth = 0,
+  removed?: Set<string>,
+): unknown {
   if (
     key &&
     CORRELATION_ID_KEY_PATTERN.test(key) &&
@@ -757,11 +800,19 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     return value;
   }
   if (key && isSensitiveTelemetryKey(key)) {
+    if (removed) {
+      const strVal = asStringValue(value);
+      if (strVal !== undefined) {
+        recordRemovedSecret(removed, strVal);
+      } else if (typeof value === "number" && Number.isFinite(value)) {
+        recordRemovedSecret(removed, String(value));
+      }
+    }
     return "[REDACTED]";
   }
   const stringValue = asStringValue(value);
   if (stringValue !== undefined) {
-    const scrubbedJson = scrubSerializedJsonIfApplicable(stringValue);
+    const scrubbedJson = scrubSerializedJsonIfApplicable(stringValue, removed);
     if (scrubbedJson !== null) {
       return scrubbedJson;
     }
@@ -774,9 +825,9 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
           (stringValue.includes("?") || stringValue.includes("#"))) ||
         isFormEncodedBody(stringValue))
     ) {
-      return scrubUrlOrQueryString(stringValue);
+      return scrubUrlOrQueryString(stringValue, 0, removed);
     }
-    return scrubTelemetryTextWithUrls(stringValue);
+    return scrubTelemetryTextWithRemoved(stringValue, 0, removed).text;
   }
   if (value === null || typeof value !== "object") {
     return value;
@@ -785,12 +836,12 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
     return "[TRUNCATED]";
   }
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeTelemetryContext(item, undefined, depth + 1));
+    return value.map((item) => sanitizeTelemetryContext(item, undefined, depth + 1, removed));
   }
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
       childKey,
-      sanitizeTelemetryContext(childValue, childKey, depth + 1),
+      sanitizeTelemetryContext(childValue, childKey, depth + 1, removed),
     ]),
   );
 }
@@ -934,7 +985,7 @@ function formatLogEntryTemplate(template: string, params: unknown[]): string {
  */
 export function scrubSentryEvent<
   T extends {
-    message?: string | String;
+    message?: string | { valueOf(): string };
     transaction?: string;
     user?: Record<string, unknown>;
     tags?: Record<string, unknown>;
@@ -945,7 +996,7 @@ export function scrubSentryEvent<
     };
     exception?: {
       values?: Array<{
-        value?: string | String;
+        value?: string | { valueOf(): string };
         stacktrace?: { frames?: SentryStackFrameLike[] };
       }>;
     };
@@ -1166,7 +1217,7 @@ export function scrubSentrySpan<
  */
 export function scrubSentryLog<
   T extends {
-    message?: string | String;
+    message?: string | { valueOf(): string };
     attributes?: Record<string, unknown>;
   },
 >(log: T): T {
