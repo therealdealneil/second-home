@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { HometownCardFormat, HometownCardModel } from "@second-home/shared";
 import { forwardRef, type ComponentRef } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
+import { COLORS, FONTS, RADII } from "@/theme/tokens";
 
 export type HometownShareCardRef = ComponentRef<typeof View>;
 
@@ -32,7 +33,12 @@ export const HometownShareCard = forwardRef<HometownShareCardRef, HometownShareC
 
         <View style={styles.topRow}>
           <View style={styles.corridorPill}>
-            <Ionicons name="compass" size={13} color="#FDE68A" />
+            <Image
+              source={require("@/assets/images/splash-icon.png")}
+              style={styles.corridorLogo}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
             <Text style={styles.corridorPillText}>SECOND HOME · GUJARAT ⇄ SAN ANTONIO</Text>
           </View>
         </View>
@@ -49,7 +55,7 @@ export const HometownShareCard = forwardRef<HometownShareCardRef, HometownShareC
             </View>
           ) : (
             <View style={styles.iconBadge}>
-              <Ionicons name="people" size={28} color="#FDE68A" />
+              <Ionicons name="people" size={28} color="#FFECE0" />
             </View>
           )}
 
@@ -58,14 +64,14 @@ export const HometownShareCard = forwardRef<HometownShareCardRef, HometownShareC
           <Text style={styles.corridorSub}>{model.corridorLabel}</Text>
 
           <View style={styles.areaPill}>
-            <Ionicons name="location" size={13} color="#5EEAD4" />
+            <Ionicons name="location" size={13} color={COLORS.secondaryTint} />
             <Text style={styles.areaPillText}>{model.areaBadge}</Text>
           </View>
         </View>
 
         <View style={styles.footer}>
           <View style={styles.privacyPill}>
-            <Ionicons name="shield-checkmark" size={13} color="#99F6E4" />
+            <Ionicons name="shield-checkmark" size={13} color={COLORS.secondaryTint} />
             <Text style={styles.privacyText}>Fuzzed ~1 mi pins · Exact address private</Text>
           </View>
           <View style={styles.ctaRow}>
@@ -81,14 +87,14 @@ export const HometownShareCard = forwardRef<HometownShareCardRef, HometownShareC
 const styles = StyleSheet.create({
   card: {
     width: "100%",
-    backgroundColor: "#0F172A",
+    backgroundColor: COLORS.ink,
     borderRadius: 28,
     padding: 22,
     justifyContent: "space-between",
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "#1E293B",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.inkSecondary,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.25,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 8 },
@@ -110,9 +116,9 @@ const styles = StyleSheet.create({
     right: -70,
     width: 240,
     height: 240,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     borderWidth: 1.5,
-    borderColor: "rgba(245, 158, 11, 0.22)",
+    borderColor: "rgba(217, 130, 43, 0.24)",
   },
   ringInner: {
     position: "absolute",
@@ -120,9 +126,9 @@ const styles = StyleSheet.create({
     right: -35,
     width: 170,
     height: 170,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: "rgba(20, 184, 166, 0.26)",
+    borderColor: "rgba(184, 74, 39, 0.28)",
   },
   accentOrb: {
     position: "absolute",
@@ -130,8 +136,8 @@ const styles = StyleSheet.create({
     left: -80,
     width: 220,
     height: 220,
-    borderRadius: 999,
-    backgroundColor: "rgba(15, 118, 110, 0.18)",
+    borderRadius: RADII.pill,
+    backgroundColor: "rgba(50, 104, 90, 0.24)",
   },
   topRow: {
     alignItems: "flex-start",
@@ -139,19 +145,24 @@ const styles = StyleSheet.create({
   corridorPill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(30, 41, 59, 0.9)",
-    borderRadius: 999,
+    gap: 7,
+    backgroundColor: "rgba(58, 45, 42, 0.9)",
+    borderRadius: RADII.pill,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "rgba(253, 230, 138, 0.25)",
+    borderColor: "rgba(255, 236, 224, 0.2)",
+  },
+  corridorLogo: {
+    width: 20,
+    height: 20,
+    flexShrink: 0,
   },
   corridorPillText: {
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 0.7,
-    color: "#FDE68A",
+    color: "#FFECE0",
   },
   centerBlock: {
     gap: 12,
@@ -165,69 +176,69 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "baseline",
     gap: 8,
-    backgroundColor: "rgba(245, 158, 11, 0.16)",
-    borderRadius: 16,
+    backgroundColor: "rgba(217, 130, 43, 0.2)",
+    borderRadius: RADII.xl,
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.4)",
+    borderColor: "rgba(217, 130, 43, 0.45)",
   },
   countValue: {
+    fontFamily: FONTS.serifBold,
     fontSize: 34,
-    fontWeight: "800",
-    color: "#FBBF24",
-    lineHeight: 38,
+    color: "#F0C999",
+    lineHeight: 40,
   },
   countValueStatus: {
     fontSize: 40,
-    lineHeight: 44,
+    lineHeight: 46,
   },
   countCaption: {
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1,
-    color: "#FDE68A",
+    color: "#FFECE0",
   },
   iconBadge: {
     width: 52,
     height: 52,
-    borderRadius: 16,
-    backgroundColor: "rgba(245, 158, 11, 0.16)",
+    borderRadius: RADII.xl,
+    backgroundColor: "rgba(217, 130, 43, 0.2)",
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.35)",
+    borderColor: "rgba(217, 130, 43, 0.4)",
     alignItems: "center",
     justifyContent: "center",
   },
   headline: {
+    fontFamily: FONTS.serifBold,
     fontSize: 22,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    lineHeight: 28,
+    color: COLORS.white,
+    lineHeight: 29,
   },
   headlineStatus: {
     fontSize: 23,
-    lineHeight: 30,
+    lineHeight: 31,
   },
   corridorSub: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#CBD5E1",
+    color: "#EBD5D0",
   },
   areaPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(15, 118, 110, 0.28)",
-    borderRadius: 999,
+    backgroundColor: "rgba(50, 104, 90, 0.30)",
+    borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "rgba(94, 234, 212, 0.35)",
+    borderColor: "rgba(181, 238, 221, 0.35)",
   },
   areaPillText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#CCFBF1",
+    color: COLORS.secondaryTint,
   },
   footer: {
     gap: 10,
@@ -237,17 +248,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     alignSelf: "flex-start",
-    backgroundColor: "rgba(15, 23, 42, 0.75)",
-    borderRadius: 999,
+    backgroundColor: "rgba(36, 25, 22, 0.78)",
+    borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.28)",
+    borderColor: "rgba(222, 192, 184, 0.28)",
   },
   privacyText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#CBD5E1",
+    color: "#EBD5D0",
   },
   ctaRow: {
     flexDirection: "row",
@@ -255,18 +266,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
     borderTopWidth: 1,
-    borderTopColor: "rgba(148, 163, 184, 0.22)",
+    borderTopColor: "rgba(222, 192, 184, 0.22)",
     paddingTop: 10,
   },
   ctaText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#94A3B8",
+    color: "#DEC0B8",
     flexShrink: 1,
   },
   ctaDomain: {
     fontSize: 12,
     fontWeight: "800",
-    color: "#5EEAD4",
+    color: "#FFB59F",
   },
 });

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { StyleSheet, View } from "react-native";
 import { dismissOrReturnHome } from "@/lib/navigation";
+import { COLORS, RADII } from "@/theme/tokens";
 
 const AppBottomSheetContext = createContext<(() => void) | null>(null);
 
@@ -157,12 +158,12 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   background: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
   },
   handleIndicator: {
-    backgroundColor: "#CBD5E1",
+    backgroundColor: COLORS.borderStrong,
     width: 38,
     height: 4,
   },

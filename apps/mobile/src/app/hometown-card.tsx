@@ -18,6 +18,7 @@ import { SheetScrollView } from "@/components/SheetScrollView";
 import { HometownShareCard, type HometownShareCardRef } from "@/components/share/HometownShareCard";
 import { shareHometownCardImage, shareHometownCardText } from "@/lib/hometownCardShare";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 export default function HometownCardSheet() {
   const { isHydrated, authSession } = useAppFlow();
@@ -174,7 +175,7 @@ function HometownCardSheetBody() {
           <Ionicons
             name="chatbubbles-outline"
             size={15}
-            color={format === "group" ? "#FFFFFF" : "#0F172A"}
+            color={format === "group" ? "#FFFFFF" : COLORS.ink}
           />
           <Text style={[styles.formatText, format === "group" && styles.formatTextActive]}>
             WhatsApp Group (4:5)
@@ -194,7 +195,7 @@ function HometownCardSheetBody() {
           <Ionicons
             name="phone-portrait-outline"
             size={15}
-            color={format === "status" ? "#FFFFFF" : "#0F172A"}
+            color={format === "status" ? "#FFFFFF" : COLORS.ink}
           />
           <Text style={[styles.formatText, format === "status" && styles.formatTextActive]}>
             WhatsApp Status (9:16)
@@ -225,7 +226,7 @@ function HometownCardSheetBody() {
 
       {isLoadingDiscovery ? (
         <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color="#0F766E" />
+          <ActivityIndicator size="small" color={COLORS.primary} />
           <Text style={styles.noticeText}>
             Updating household count for your current filters...
           </Text>
@@ -234,7 +235,7 @@ function HometownCardSheetBody() {
 
       {discoveryError ? (
         <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
-          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Ionicons name="warning" size={16} color={COLORS.danger} />
           <Text style={styles.errorText}>{discoveryError}</Text>
           <Pressable
             accessibilityRole="button"
@@ -248,14 +249,14 @@ function HometownCardSheetBody() {
 
       {statusNotice ? (
         <View style={styles.noticeBanner} accessibilityLiveRegion="polite">
-          <Ionicons name="checkmark-circle" size={16} color="#0F766E" />
+          <Ionicons name="checkmark-circle" size={16} color={COLORS.primary} />
           <Text style={styles.noticeText}>{statusNotice}</Text>
         </View>
       ) : null}
 
       {errorMessage ? (
         <View style={styles.errorBanner} accessibilityLiveRegion="assertive">
-          <Ionicons name="warning" size={16} color="#B91C1C" />
+          <Ionicons name="warning" size={16} color={COLORS.danger} />
           <Text style={styles.errorText}>{errorMessage}</Text>
         </View>
       ) : null}
@@ -310,7 +311,7 @@ function HometownCardSheetBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -320,7 +321,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 12,
     lineHeight: 17,
-    color: "#475569",
+    color: COLORS.muted,
   },
   formatRow: {
     flexDirection: "row",
@@ -332,21 +333,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   formatPillActive: {
-    backgroundColor: "#0F766E",
-    borderColor: "#0F766E",
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   formatText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   formatTextActive: {
     color: "#FFFFFF",
@@ -354,48 +355,48 @@ const styles = StyleSheet.create({
   previewStage: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 20,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   noticeBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
   },
   noticeText: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
   },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#FEF2F2",
+    backgroundColor: COLORS.dangerBg,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
   },
   errorText: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   retryLink: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#991B1B",
+    color: COLORS.dangerDark,
     textDecorationLine: "underline",
   },
   actionsRow: {
@@ -408,7 +409,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingVertical: 13,
     paddingHorizontal: 10,
     borderRadius: 14,

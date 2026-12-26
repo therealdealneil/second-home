@@ -31,6 +31,7 @@ import {
   loadMapboxModule,
   type MapboxModule,
 } from "@/lib/mapbox";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 type CameraRef = ComponentRef<MapboxModule["Camera"]>;
 type MapIdleState = Parameters<
@@ -38,7 +39,7 @@ type MapIdleState = Parameters<
 >[0];
 
 const DEFAULT_STYLE_URL = "mapbox://styles/mapbox/streets-v12";
-const PIN_PALETTE = ["#0F766E", "#0369A1", "#B45309", "#7C3AED", "#BE123C"] as const;
+const PIN_PALETTE = ["#973311", "#32685A", "#D9822B", "#6D3B8E", "#B84A27"] as const;
 
 const CONNECTION_BADGE_VISUALS: Record<
   Exclude<HouseholdConnectionBadge, null>,
@@ -52,7 +53,12 @@ const CONNECTION_BADGE_VISUALS: Record<
   known_friend: { ringColor: "#4F46E5", dotBg: "#4F46E5", icon: "people", label: "Friend" },
   connected: { ringColor: "#16A34A", dotBg: "#16A34A", icon: "checkmark", label: "Connected" },
   incoming_pending: { ringColor: "#0284C7", dotBg: "#0284C7", icon: "mail", label: "Request" },
-  outgoing_pending: { ringColor: "#64748B", dotBg: "#64748B", icon: "time", label: "Sent" },
+  outgoing_pending: {
+    ringColor: COLORS.subtle,
+    dotBg: COLORS.subtle,
+    icon: "time",
+    label: "Sent",
+  },
 };
 
 export type MapCameraTarget = {
@@ -325,7 +331,7 @@ export function MapCanvas({
 
           {privacyRing ? (
             <View style={styles.fallbackRingBadge}>
-              <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+              <Ionicons name="shield-checkmark" size={14} color={COLORS.secondary} />
               <Text style={styles.fallbackRingText}>
                 ~{privacyRing.radiusMiles.toFixed(1)} mi privacy ring active (
                 {privacyRing.center.lat.toFixed(4)}, {privacyRing.center.lng.toFixed(4)})
@@ -484,14 +490,14 @@ export function MapCanvas({
           <FillLayer
             id="privacy-ring-fill"
             style={{
-              fillColor: "#0F766E",
+              fillColor: COLORS.secondary,
               fillOpacity: 0.14,
             }}
           />
           <LineLayer
             id="privacy-ring-outline"
             style={{
-              lineColor: "#0F766E",
+              lineColor: COLORS.secondary,
               lineWidth: 2.5,
               lineOpacity: 0.85,
             }}
@@ -548,7 +554,7 @@ export function MapCanvas({
                 </View>
               ) : null}
               <View style={styles.pinLockDot}>
-                <Ionicons name="lock-closed" size={9} color="#0F172A" />
+                <Ionicons name="lock-closed" size={9} color={COLORS.ink} />
               </View>
             </Pressable>
           </MarkerView>
@@ -759,7 +765,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(15, 118, 110, 0.22)",
+    backgroundColor: "rgba(50, 104, 90, 0.22)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -767,12 +773,12 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.secondary,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.2,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
@@ -782,7 +788,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(180, 83, 9, 0.22)",
+    backgroundColor: "rgba(217, 130, 43, 0.24)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -790,12 +796,12 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: "#B45309",
+    backgroundColor: COLORS.amber,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.2,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
@@ -812,11 +818,11 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.18,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
@@ -828,7 +834,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "rgba(255, 255, 255, 0.42)",
+    backgroundColor: "rgba(255, 248, 246, 0.44)",
   },
   stackedCountBadge: {
     position: "absolute",
@@ -837,15 +843,15 @@ const styles = StyleSheet.create({
     minWidth: 17,
     height: 17,
     borderRadius: 9,
-    backgroundColor: "#0F172A",
+    backgroundColor: COLORS.ink,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 3,
   },
   stackedCountText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 9,
     fontWeight: "700",
   },
@@ -856,9 +862,9 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -875,10 +881,10 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.2,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
@@ -888,10 +894,10 @@ const styles = StyleSheet.create({
     marginLeft: -10,
   },
   discoveryAvatarSelected: {
-    borderColor: "#0F172A",
+    borderColor: COLORS.primary,
   },
   discoveryAvatarText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -900,15 +906,15 @@ const styles = StyleSheet.create({
     minWidth: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: "#0F172A",
+    backgroundColor: COLORS.ink,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
   },
   discoveryExtraText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 9,
     fontWeight: "700",
   },
@@ -920,7 +926,7 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 8,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -931,9 +937,9 @@ const styles = StyleSheet.create({
     width: 15,
     height: 15,
     borderRadius: 8,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.secondary,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -944,38 +950,38 @@ const styles = StyleSheet.create({
     width: 15,
     height: 15,
     borderRadius: 8,
-    backgroundColor: "#B45309",
+    backgroundColor: COLORS.amber,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
   },
   pinLabelPill: {
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderRadius: 999,
+    backgroundColor: COLORS.hudCard,
+    borderRadius: RADII.pill,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   gujaratPinLabelPill: {
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   pinLabelPillSelected: {
-    backgroundColor: "#0F172A",
-    borderColor: "#0F172A",
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   pinLabelText: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   pinLabelTextSelected: {
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
   fallbackContainer: {
     flex: 1,
-    backgroundColor: "#EBF2F7",
+    backgroundColor: COLORS.surfaceAlt,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
@@ -986,17 +992,17 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "#E4EEF5",
+    backgroundColor: COLORS.surfaceHigh,
   },
   fallbackCard: {
     maxWidth: 340,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderRadius: 18,
     padding: 20,
     gap: 8,
     borderWidth: 1,
-    borderColor: "#D6E3EE",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.08,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
@@ -1006,40 +1012,39 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   fallbackTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   fallbackBody: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#475569",
+    color: COLORS.muted,
   },
   fallbackCoords: {
     marginTop: 4,
     fontSize: 12,
     fontWeight: "600",
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   fallbackRingBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.secondaryBg,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   fallbackRingText: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#115E59",
+    color: COLORS.secondaryTextDark,
   },
   fallbackPinsRow: {
     gap: 8,
@@ -1049,12 +1054,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 999,
+    backgroundColor: COLORS.surfaceLow,
+    borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   fallbackPinDot: {
     width: 10,
@@ -1070,7 +1075,7 @@ const styles = StyleSheet.create({
   fallbackPinText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   communityPinContainer: {
     alignItems: "center",
@@ -1081,17 +1086,17 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.22,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
     elevation: 4,
   },
   communityPinBadgeSelected: {
-    borderColor: "#0F172A",
+    borderColor: COLORS.ink,
     borderWidth: 2.5,
     transform: [{ scale: 1.1 }],
   },

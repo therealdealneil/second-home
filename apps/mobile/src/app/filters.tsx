@@ -19,6 +19,7 @@ import { AppBottomSheet, useAppBottomSheetClose } from "@/components/AppBottomSh
 import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS, RADII } from "@/theme/tokens";
 
 export default function FiltersSheet() {
   return (
@@ -209,7 +210,7 @@ function FiltersSheetBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -217,21 +218,21 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   resetButton: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: "#F1F5F9",
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceAlt,
   },
   resetButtonText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   sectionLabel: {
     marginTop: 4,
     fontSize: 13,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   pillsRow: {
     flexDirection: "row",
@@ -241,18 +242,18 @@ const styles = StyleSheet.create({
   pill: {
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 999,
-    backgroundColor: "#F1F5F9",
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceAlt,
   },
   pillSelected: {
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
   },
   pillText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   pillTextSelected: {
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
 });

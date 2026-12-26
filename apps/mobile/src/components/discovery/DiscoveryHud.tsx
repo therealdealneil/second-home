@@ -11,7 +11,8 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { COLORS, FONTS, RADII } from "@/theme/tokens";
 
 type DiscoveryTopControlsProps = {
   filters: DiscoveryFilters;
@@ -69,7 +70,7 @@ export function DiscoveryTopControls({
         <Ionicons
           name="compass"
           size={14}
-          color={filters.originMode === "exact_town" ? "#FFFFFF" : "#0F172A"}
+          color={filters.originMode === "exact_town" ? COLORS.white : COLORS.ink}
         />
         <Text
           style={[
@@ -101,7 +102,7 @@ export function DiscoveryTopControls({
           <Ionicons
             name={connectionViewIcon}
             size={14}
-            color={connectionViewActive ? "#FFFFFF" : "#0F172A"}
+            color={connectionViewActive ? COLORS.white : COLORS.ink}
           />
           <Text
             style={[styles.filterPillText, connectionViewActive && styles.filterPillTextActive]}
@@ -115,7 +116,11 @@ export function DiscoveryTopControls({
         style={[styles.filterPill, activeFilterCount > 0 && styles.filterPillActive]}
         onPress={onOpenFilters}
       >
-        <Ionicons name="options" size={14} color={activeFilterCount > 0 ? "#FFFFFF" : "#0F172A"} />
+        <Ionicons
+          name="options"
+          size={14}
+          color={activeFilterCount > 0 ? COLORS.white : COLORS.ink}
+        />
         <Text style={[styles.filterPillText, activeFilterCount > 0 && styles.filterPillTextActive]}>
           {filters.radiusMiles} mi · Filters
           {activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
@@ -126,7 +131,7 @@ export function DiscoveryTopControls({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Toggle Taste of Home community spots"
-          style={[styles.filterPill, showCommunityPins && styles.filterPillActive]}
+          style={[styles.filterPill, showCommunityPins && styles.spotsPillActive]}
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             onToggleCommunityPins();
@@ -135,7 +140,7 @@ export function DiscoveryTopControls({
           <Ionicons
             name="storefront-outline"
             size={14}
-            color={showCommunityPins ? "#FFFFFF" : "#0F172A"}
+            color={showCommunityPins ? COLORS.white : COLORS.ink}
           />
           <Text style={[styles.filterPillText, showCommunityPins && styles.filterPillTextActive]}>
             Spots{communityPinsCount > 0 ? ` (${communityPinsCount})` : ""}
@@ -175,7 +180,7 @@ export function DiscoveryHeaderActions({
         <Ionicons
           name={incomingRequestsCount > 0 ? "mail-unread-outline" : "people-outline"}
           size={19}
-          color="#0F172A"
+          color={COLORS.ink}
         />
         {incomingRequestsCount > 0 ? (
           <View style={styles.requestBadge}>
@@ -197,7 +202,7 @@ export function DiscoveryHeaderActions({
           onOpenAccount();
         }}
       >
-        <Ionicons name="person-outline" size={19} color="#0F172A" />
+        <Ionicons name="person-outline" size={19} color={COLORS.ink} />
         {isGhostMode ? <View style={styles.ghostDot} /> : null}
       </Pressable>
     </View>
@@ -219,7 +224,7 @@ export function PinSpotFab({ onPress }: PinSpotFabProps) {
         onPress();
       }}
     >
-      <Ionicons name="add" size={22} color="#0F766E" />
+      <Ionicons name="add" size={22} color={COLORS.secondary} />
     </Pressable>
   );
 }
@@ -257,15 +262,22 @@ export function HomeCorridorTile({
 
   const content = (
     <View style={styles.corridorTileInner}>
+      <Image
+        source={require("@/assets/images/splash-icon.png")}
+        style={styles.corridorLogo}
+        resizeMode="contain"
+        accessibilityIgnoresInvertColors
+      />
       <View style={styles.corridorTileTextCol}>
         <Text style={styles.corridorTitle}>
+          <Text style={styles.corridorBrandLead}>{isGujaratView ? "First " : "Second "}</Text>
           <Text
             style={[
-              styles.corridorBrandText,
+              styles.corridorBrandItalic,
               isGujaratView ? styles.corridorBrandGujarat : styles.corridorBrandSanAntonio,
             ]}
           >
-            {isGujaratView ? "First Home" : "Second Home"}
+            Home
           </Text>
           <Text style={styles.corridorLocationText}>
             {isGujaratView ? " · Gujarat" : " · San Antonio"}
@@ -286,7 +298,7 @@ export function HomeCorridorTile({
             <Ionicons
               name="swap-horizontal"
               size={14}
-              color={isGujaratView ? "#92400E" : "#0F766E"}
+              color={isGujaratView ? COLORS.amberDark : COLORS.primary}
             />
           </Animated.View>
         </View>
@@ -339,10 +351,30 @@ const TRAY_BADGE_CONFIG: Record<
   Exclude<HouseholdConnectionBadge, null>,
   { label: string; bg: string; border: string; text: string }
 > = {
-  known_friend: { label: "Friend", bg: "#EEF2FF", border: "#C7D2FE", text: "#4338CA" },
-  connected: { label: "Connected", bg: "#DCFCE7", border: "#BBF7D0", text: "#15803D" },
-  incoming_pending: { label: "Request", bg: "#E0F2FE", border: "#BAE6FD", text: "#0369A1" },
-  outgoing_pending: { label: "Sent", bg: "#F1F5F9", border: "#CBD5E1", text: "#475569" },
+  known_friend: {
+    label: "Friend",
+    bg: COLORS.circleBg,
+    border: COLORS.circleBorder,
+    text: COLORS.circleText,
+  },
+  connected: {
+    label: "Connected",
+    bg: COLORS.whatsappTint,
+    border: COLORS.whatsappBorder,
+    text: COLORS.whatsappDark,
+  },
+  incoming_pending: {
+    label: "Request",
+    bg: COLORS.skyBg,
+    border: "#BAE6FD",
+    text: COLORS.sky,
+  },
+  outgoing_pending: {
+    label: "Sent",
+    bg: COLORS.surfaceAlt,
+    border: COLORS.border,
+    text: COLORS.muted,
+  },
 };
 
 export function DiscoveryBottomTray({
@@ -448,7 +480,7 @@ export function DiscoveryBottomTray({
                     </View>
                   ) : null}
                   {item.isVerifiedLocal ? (
-                    <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+                    <Ionicons name="shield-checkmark" size={14} color={COLORS.secondary} />
                   ) : null}
                 </View>
                 {isGujarat ? (
@@ -496,12 +528,12 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    backgroundColor: COLORS.hudCard,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.1,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
@@ -514,15 +546,15 @@ const styles = StyleSheet.create({
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
   },
   requestBadgeText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 10,
     fontWeight: "700",
   },
@@ -533,21 +565,21 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 4.5,
-    backgroundColor: "#D97706",
+    backgroundColor: COLORS.saffron,
     borderWidth: 1.5,
-    borderColor: "#FFFFFF",
+    borderColor: COLORS.white,
   },
   pinSpotFab: {
     alignSelf: "flex-end",
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    backgroundColor: COLORS.hudCard,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.secondaryBorder,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.16,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
@@ -557,42 +589,46 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
-    borderRadius: 999,
+    backgroundColor: COLORS.hudCard,
+    borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.08,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
   filterPillActive: {
-    backgroundColor: "#0F766E",
-    borderColor: "#0F766E",
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  spotsPillActive: {
+    backgroundColor: COLORS.secondary,
+    borderColor: COLORS.secondary,
   },
   circlePillActive: {
-    backgroundColor: "#4F46E5",
-    borderColor: "#4F46E5",
+    backgroundColor: COLORS.circle,
+    borderColor: COLORS.circle,
   },
   filterPillText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   filterPillTextActive: {
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
   trayCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    backgroundColor: COLORS.hudCard,
     borderRadius: 22,
     padding: 14,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.12,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
@@ -606,30 +642,31 @@ const styles = StyleSheet.create({
   },
   trayTitle: {
     flex: 1,
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0F172A",
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: COLORS.ink,
   },
   ghostHint: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#92400E",
-    backgroundColor: "#FEF3C7",
+    color: COLORS.amberDark,
+    backgroundColor: COLORS.amberTint,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
   },
   cardsRow: {
     gap: 10,
   },
   householdCard: {
     width: 214,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.xl,
     padding: 12,
     gap: 4,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.borderSubtle,
   },
   cardTopRow: {
     flexDirection: "row",
@@ -638,7 +675,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   connBadgeChip: {
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderWidth: 1,
@@ -651,26 +688,26 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   householdMeta: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   householdGujaratMeta: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B45309",
+    color: COLORS.amberDark,
   },
   corridorTile: {
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
+    backgroundColor: COLORS.hudCard,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: RADII.xl,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.1,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
@@ -678,8 +715,8 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   corridorTileGujarat: {
-    borderColor: "#F59E0B",
-    backgroundColor: "rgba(255, 251, 235, 0.98)",
+    borderColor: COLORS.amberBorder,
+    backgroundColor: COLORS.amberBg,
   },
   corridorTilePressed: {
     opacity: 0.88,
@@ -688,7 +725,12 @@ const styles = StyleSheet.create({
   corridorTileInner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 9,
+  },
+  corridorLogo: {
+    width: 26,
+    height: 26,
+    flexShrink: 0,
   },
   corridorTileTextCol: {
     flexShrink: 1,
@@ -698,22 +740,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
   },
-  corridorBrandText: {
-    fontWeight: "800",
+  corridorBrandLead: {
+    fontFamily: FONTS.serifSemiBold,
+    fontSize: 15,
+    color: COLORS.ink,
+  },
+  corridorBrandItalic: {
+    fontFamily: FONTS.serifSemiBoldItalic,
+    fontSize: 15,
   },
   corridorBrandSanAntonio: {
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   corridorBrandGujarat: {
-    color: "#B45309",
+    color: COLORS.amberDark,
   },
   corridorLocationText: {
+    fontSize: 12,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.muted,
   },
   corridorSub: {
-    fontSize: 12,
-    color: "#475569",
+    fontSize: 11,
+    color: COLORS.muted,
   },
   corridorFlipBadge: {
     width: 28,
@@ -724,16 +773,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   corridorFlipBadgeSanAntonio: {
-    backgroundColor: "#F0FDFA",
-    borderColor: "#99F6E4",
+    backgroundColor: COLORS.primaryBg,
+    borderColor: COLORS.primaryBorder,
   },
   corridorFlipBadgeGujarat: {
-    backgroundColor: "#FEF3C7",
-    borderColor: "#FCD34D",
+    backgroundColor: COLORS.amberTint,
+    borderColor: COLORS.amberBorder,
   },
   householdOrigins: {
     fontSize: 11,
-    color: "#475569",
+    color: COLORS.muted,
   },
   emptyBox: {
     gap: 8,
@@ -741,32 +790,34 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 13,
-    color: "#475569",
+    color: COLORS.muted,
   },
   emptyActions: {
     flexDirection: "row",
     gap: 8,
   },
   emptyPrimaryBtn: {
-    backgroundColor: "#0F766E",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   emptyPrimaryText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
   emptySecondaryBtn: {
-    backgroundColor: "#F1F5F9",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    backgroundColor: COLORS.surfaceAlt,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   emptySecondaryText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
 });

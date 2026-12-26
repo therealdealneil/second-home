@@ -5,6 +5,7 @@ import {
   type HouseholdConnectionBadge,
 } from "@second-home/shared";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 import type { MapCanvasProps } from "./MapCanvas";
 
 const BADGE_LABEL: Record<Exclude<HouseholdConnectionBadge, null>, string> = {
@@ -157,66 +158,65 @@ export function MapCanvas({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#EBF2F7",
+    backgroundColor: COLORS.surfaceAlt,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
   },
   card: {
     maxWidth: 360,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderRadius: 18,
     padding: 20,
     gap: 8,
     borderWidth: 1,
-    borderColor: "#D6E3EE",
+    borderColor: COLORS.border,
   },
   eyebrow: {
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   body: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#475569",
+    color: COLORS.muted,
   },
   meta: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   ringMeta: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   originMeta: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B45309",
+    color: COLORS.amberDark,
   },
   pinsRow: {
     gap: 8,
     paddingTop: 4,
   },
   pinChip: {
-    backgroundColor: "#F0FDFA",
-    borderRadius: 999,
+    backgroundColor: COLORS.secondaryBg,
+    borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   pinChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#115E59",
+    color: COLORS.secondaryTextDark,
   },
 });

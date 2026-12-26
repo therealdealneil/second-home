@@ -46,6 +46,7 @@ import { useSanAntonioLocation } from "@/hooks/useSanAntonioLocation";
 import { fetchLiveBlurredPreview, sendLiveGpsHeartbeat } from "@/lib/api";
 import { captureException } from "@/lib/telemetry";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS, RADII } from "@/theme/tokens";
 
 const DISCOVERY_ZOOM_BY_RADIUS: Record<DiscoveryRadiusMiles, number> = {
   2: 12.6,
@@ -677,7 +678,7 @@ export default function MapHomeScreen() {
                     void toggleGhostMode(false).catch(() => undefined);
                   }}
                 >
-                  <Ionicons name="eye-off" size={13} color="#92400E" />
+                  <Ionicons name="eye-off" size={13} color={COLORS.amberDark} />
                   <Text style={styles.ghostBannerText}>Ghost Mode on · Tap to resume</Text>
                 </Pressable>
               ) : null}
@@ -872,7 +873,7 @@ export default function MapHomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#EBF2F7",
+    backgroundColor: COLORS.surfaceAlt,
   },
   overlay: {
     position: "absolute",
@@ -901,43 +902,43 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   ghostBannerText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   chip: {
-    backgroundColor: "#CCFBF1",
+    backgroundColor: COLORS.primaryTint,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
   },
   chipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
   },
   inviteChip: {
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   inviteChipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   bottomStack: {
     gap: 8,
@@ -946,13 +947,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   recoveryPrimaryBtn: {
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: RADII.pill,
     alignItems: "center",
   },
   recoveryPrimaryBtnText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 15,
     fontWeight: "700",
   },
@@ -962,30 +963,30 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   recoveryChip: {
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    backgroundColor: COLORS.hudCard,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 12,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   recoveryChipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   resetPill: {
     alignSelf: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.88)",
+    backgroundColor: "rgba(255, 248, 246, 0.9)",
     paddingHorizontal: 12,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   resetPillText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#64748B",
+    color: COLORS.subtle,
   },
 });

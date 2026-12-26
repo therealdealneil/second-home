@@ -1,4 +1,7 @@
+import { Lora_600SemiBold, Lora_600SemiBold_Italic, Lora_700Bold } from "@expo-google-fonts/lora";
+import { useFonts } from "expo-font";
 import { Stack, useRouter } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { StyleSheet } from "react-native";
@@ -8,6 +11,8 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { warmUpDeviceAttestation } from "@/lib/attestation";
 import { subscribeToNotificationResponses } from "@/lib/notifications";
 import { AppFlowProvider } from "@/state/AppFlowContext";
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function NotificationNavigationBridge() {
   const router = useRouter();
@@ -27,9 +32,25 @@ const SHEET_SCREEN_OPTIONS = {
 };
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    Lora_600SemiBold,
+    Lora_600SemiBold_Italic,
+    Lora_700Bold,
+  });
+
   useEffect(() => {
     void warmUpDeviceAttestation();
   }, []);
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      void SplashScreen.hideAsync().catch(() => undefined);
+    }
+  }, [fontError, fontsLoaded]);
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
 
   return (
     <ErrorBoundary>

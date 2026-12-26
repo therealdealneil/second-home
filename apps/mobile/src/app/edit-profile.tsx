@@ -41,6 +41,7 @@ import {
 } from "@/lib/avatarUpload";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow, type MyHouseholdSummary, type MyProfileSummary } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 type EditProfileFormProps = {
   userId: string;
@@ -319,7 +320,7 @@ function EditProfileForm({
           disabled={isBusy}
           onPress={onClose}
         >
-          <Ionicons name="close" size={20} color="#475569" />
+          <Ionicons name="close" size={20} color={COLORS.muted} />
         </Pressable>
       </View>
 
@@ -328,7 +329,7 @@ function EditProfileForm({
           firstName={firstName.trim() || myProfile.firstName}
           avatarUrl={avatarUrl}
           size={72}
-          backgroundColor="#0F766E"
+          backgroundColor={COLORS.primary}
           textStyle={styles.avatarInitial}
         />
         <View style={styles.photoControlsCol}>
@@ -340,9 +341,9 @@ function EditProfileForm({
               onPress={() => void handlePickPhoto("library")}
             >
               {isUploading ? (
-                <ActivityIndicator size="small" color="#0F766E" />
+                <ActivityIndicator size="small" color={COLORS.primary} />
               ) : (
-                <Ionicons name="images-outline" size={15} color="#0F766E" />
+                <Ionicons name="images-outline" size={15} color={COLORS.primary} />
               )}
               <Text style={styles.photoBtnText}>Choose Photo</Text>
             </Pressable>
@@ -354,7 +355,7 @@ function EditProfileForm({
                 disabled={isBusy}
                 onPress={() => void handlePickPhoto("camera")}
               >
-                <Ionicons name="camera-outline" size={15} color="#0F766E" />
+                <Ionicons name="camera-outline" size={15} color={COLORS.primary} />
                 <Text style={styles.photoBtnText}>Take Photo</Text>
               </Pressable>
             ) : null}
@@ -368,7 +369,7 @@ function EditProfileForm({
                 disabled={isBusy}
                 onPress={handleUseOAuthPhoto}
               >
-                <Ionicons name="logo-google" size={13} color="#0F172A" />
+                <Ionicons name="logo-google" size={13} color={COLORS.ink} />
                 <Text style={styles.photoLinkBtnText}>Use Google Photo</Text>
               </Pressable>
             ) : null}
@@ -384,7 +385,7 @@ function EditProfileForm({
                 disabled={isBusy}
                 onPress={handleRemovePhoto}
               >
-                <Ionicons name="trash-outline" size={13} color="#B91C1C" />
+                <Ionicons name="trash-outline" size={13} color={COLORS.danger} />
                 <Text style={styles.photoRemoveBtnText}>Remove Photo</Text>
               </Pressable>
             ) : null}
@@ -397,7 +398,7 @@ function EditProfileForm({
 
       {errorMessage ? (
         <View style={styles.errorBanner} accessibilityLiveRegion="polite">
-          <Ionicons name="warning" size={15} color="#B91C1C" />
+          <Ionicons name="warning" size={15} color={COLORS.danger} />
           <Text style={styles.errorText}>{errorMessage}</Text>
         </View>
       ) : null}
@@ -412,7 +413,7 @@ function EditProfileForm({
             setErrorMessage(null);
           }}
           placeholder="Your first name"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={COLORS.placeholder}
           maxLength={FIRST_NAME_MAX_LENGTH}
           editable={!isBusy}
         />
@@ -433,7 +434,7 @@ function EditProfileForm({
             setErrorMessage(null);
           }}
           placeholder="Say a bit about your family, hobbies, or San Antonio favorites..."
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={COLORS.placeholder}
           multiline
           maxLength={BIO_MAX_LENGTH}
           editable={!isBusy}
@@ -534,7 +535,7 @@ function EditProfileForm({
             setErrorMessage(null);
           }}
           placeholder="e.g., MSU Baroda, Nirma University, UTSA"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={COLORS.placeholder}
           maxLength={ALMA_MATER_MAX_LENGTH}
           editable={!isBusy}
         />
@@ -580,7 +581,7 @@ function EditProfileForm({
                   setErrorMessage(null);
                 }}
                 placeholder="e.g., Patel Family"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={COLORS.placeholder}
                 maxLength={DISPLAY_LABEL_MAX_LENGTH}
                 editable={!isBusy}
               />
@@ -710,7 +711,7 @@ export default function EditProfileSheet() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -730,18 +731,18 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   title: {
     fontSize: 21,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   closeIconBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -749,11 +750,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   avatarInitial: {
     fontSize: 28,
@@ -773,17 +774,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
   },
   photoBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   photoLinkBtn: {
     flexDirection: "row",
@@ -794,46 +795,46 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
   },
   photoLinkBtnText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   photoRemoveBtn: {
-    borderColor: "#FECACA",
-    backgroundColor: "#FEF2F2",
+    borderColor: COLORS.dangerBorder,
+    backgroundColor: COLORS.dangerBg,
   },
   photoRemoveBtnText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   privacyHint: {
     fontSize: 11,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   photoStatusText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#FEF2F2",
+    backgroundColor: COLORS.dangerBg,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
   },
   errorText: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   section: {
     gap: 6,
@@ -846,22 +847,22 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   counterText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   input: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   bioInput: {
     minHeight: 74,
@@ -870,7 +871,7 @@ const styles = StyleSheet.create({
   helperText: {
     fontSize: 11,
     lineHeight: 16,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   pillsRow: {
     flexDirection: "row",
@@ -878,32 +879,32 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pill: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   pillActive: {
-    backgroundColor: "#0F766E",
-    borderColor: "#0F766E",
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   pillText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   pillTextActive: {
     color: "#FFFFFF",
   },
   householdCard: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 14,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   readOnlyHousehold: {
     gap: 4,
@@ -911,10 +912,10 @@ const styles = StyleSheet.create({
   readOnlyValue: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   saveBtn: {
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
@@ -926,13 +927,13 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   cancelBtn: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: "center",
   },
   cancelBtnText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 14,
     fontWeight: "600",
   },

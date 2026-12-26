@@ -16,6 +16,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 const POPULAR_ORIGIN_IDS = [
   "ahmedabad-city",
@@ -67,7 +68,7 @@ export function GujaratAutocompleteCard({
       <View style={styles.headerRow}>
         <Text style={styles.eyebrow}>STEP 2 OF 2 · GUJARAT ROOTS</Text>
         <Pressable style={styles.backChip} onPress={onEditNeighborhood}>
-          <Ionicons name="pencil" size={11} color="#0F766E" />
+          <Ionicons name="pencil" size={11} color={COLORS.secondary} />
           <Text style={styles.backChipText}>Near {neighborhoodLabel}</Text>
         </Pressable>
       </View>
@@ -75,20 +76,20 @@ export function GujaratAutocompleteCard({
       <Text style={styles.title}>Where in Gujarat is home?</Text>
 
       <View style={styles.searchBox}>
-        <Ionicons name="search" size={16} color="#64748B" />
+        <Ionicons name="search" size={16} color={COLORS.subtle} />
         <TextInput
           style={styles.searchInput}
           value={query}
           onChangeText={setQuery}
           placeholder="Search city, taluka, or area (e.g. Alkapuri, Baroda, Vesu)"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={COLORS.placeholder}
           autoCorrect={false}
           autoCapitalize="words"
           returnKeyType="search"
         />
         {query.length > 0 ? (
           <Pressable onPress={() => setQuery("")} accessibilityLabel="Clear search">
-            <Ionicons name="close-circle" size={18} color="#94A3B8" />
+            <Ionicons name="close-circle" size={18} color={COLORS.placeholder} />
           </Pressable>
         ) : null}
       </View>
@@ -157,13 +158,13 @@ export function GujaratAutocompleteCard({
 const styles = StyleSheet.create({
   card: {
     flexShrink: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.97)",
+    backgroundColor: COLORS.hudCardStrong,
     borderRadius: 22,
     padding: 18,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.12,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
@@ -176,47 +177,44 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
+    ...TYPOGRAPHY.eyebrow,
+    color: COLORS.primary,
   },
   backChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#F0FDFA",
-    borderRadius: 999,
+    backgroundColor: COLORS.secondaryBg,
+    borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   backChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.secondaryTextDark,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.border,
   },
   searchInput: {
     flex: 1,
     fontSize: 14,
-    color: "#0F172A",
+    color: COLORS.ink,
     paddingVertical: 0,
   },
   quickChipsRow: {
@@ -224,28 +222,28 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   quickChip: {
-    backgroundColor: "#F1F5F9",
-    borderRadius: 999,
+    backgroundColor: COLORS.surfaceAlt,
+    borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   quickChipActive: {
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
   },
   quickChipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   quickChipTextActive: {
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
   resultsList: {
     flexShrink: 1,
   },
   separator: {
     height: 1,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.borderSubtle,
   },
   resultRow: {
     flexDirection: "row",
@@ -257,7 +255,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   resultRowSelected: {
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
   },
   resultTextCol: {
     flex: 1,
@@ -266,37 +264,37 @@ const styles = StyleSheet.create({
   resultName: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   resultNameSelected: {
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   resultSub: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   typeBadge: {
-    backgroundColor: "#F1F5F9",
-    borderRadius: 8,
+    backgroundColor: COLORS.surfaceAlt,
+    borderRadius: RADII.sm,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   typeBadgeSelected: {
-    backgroundColor: "#CCFBF1",
+    backgroundColor: COLORS.primaryTint,
   },
   typeBadgeText: {
     fontSize: 10,
     fontWeight: "600",
     textTransform: "uppercase",
-    color: "#475569",
+    color: COLORS.muted,
   },
   typeBadgeTextSelected: {
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   emptyText: {
     paddingVertical: 16,
     textAlign: "center",
     fontSize: 13,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
 });

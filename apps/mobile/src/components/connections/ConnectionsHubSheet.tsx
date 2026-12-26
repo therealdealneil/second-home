@@ -26,6 +26,7 @@ import { SheetScrollView } from "@/components/SheetScrollView";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 export type ConnectionsHubTab = "connected" | "requests" | "sent";
 type ConnectedFilter = "all" | "known_friend" | "neighbor_intro";
@@ -310,9 +311,9 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
             onPress={() => void handleRefresh()}
           >
             {isRefreshing ? (
-              <ActivityIndicator size="small" color="#0F172A" />
+              <ActivityIndicator size="small" color={COLORS.ink} />
             ) : (
-              <Ionicons name="refresh" size={18} color="#0F172A" />
+              <Ionicons name="refresh" size={18} color={COLORS.ink} />
             )}
           </Pressable>
           <Pressable
@@ -321,7 +322,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
             style={styles.iconBtn}
             onPress={closeSheet}
           >
-            <Ionicons name="close" size={20} color="#475569" />
+            <Ionicons name="close" size={20} color={COLORS.muted} />
           </Pressable>
         </View>
       </View>
@@ -425,7 +426,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
 
           {filteredConnected.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Ionicons name="people-outline" size={26} color="#64748B" />
+              <Ionicons name="people-outline" size={26} color={COLORS.subtle} />
               <Text style={styles.emptyTitle}>
                 {acceptedConnections.length === 0
                   ? "Your circle is just getting started"
@@ -459,14 +460,14 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                       firstName={conn.counterpartFirstName}
                       avatarUrl={conn.counterpartAvatarUrl}
                       size={40}
-                      backgroundColor={isKnownFriend ? "#4F46E5" : "#0F766E"}
+                      backgroundColor={isKnownFriend ? "#4F46E5" : COLORS.primary}
                       textStyle={styles.avatarInitial}
                     />
                     <View style={styles.cardHeaderInfo}>
                       <View style={styles.nameRow}>
                         <Text style={styles.cardName}>{conn.counterpartFirstName}</Text>
                         {conn.counterpartIsVerifiedLocal ? (
-                          <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+                          <Ionicons name="shield-checkmark" size={14} color={COLORS.secondary} />
                         ) : null}
                         <View
                           style={[
@@ -500,7 +501,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                           : conn.counterpartHouseholdLabel || "San Antonio"}
                       </Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                    <Ionicons name="chevron-forward" size={18} color={COLORS.placeholder} />
                   </Pressable>
 
                   <View style={styles.connectedActionsRow}>
@@ -519,7 +520,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
 
                     {canLocate ? (
                       <Pressable style={styles.locateBtn} onPress={() => handleLocate(conn)}>
-                        <Ionicons name="locate-outline" size={16} color="#0F172A" />
+                        <Ionicons name="locate-outline" size={16} color={COLORS.ink} />
                         <Text style={styles.locateBtnText}>Locate</Text>
                       </Pressable>
                     ) : null}
@@ -527,7 +528,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
 
                   {hasVouched ? (
                     <View style={styles.vouchInlineDone}>
-                      <Ionicons name="ribbon" size={14} color="#92400E" />
+                      <Ionicons name="ribbon" size={14} color={COLORS.amberDark} />
                       <Text style={styles.vouchInlineDoneText}>Vouched ✓</Text>
                     </View>
                   ) : vouchEligibility.eligible ? (
@@ -546,7 +547,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                     </View>
                   ) : (
                     <View style={styles.vouchInlineLocked}>
-                      <Ionicons name="time-outline" size={13} color="#64748B" />
+                      <Ionicons name="time-outline" size={13} color={COLORS.subtle} />
                       <Text style={styles.vouchLockedText}>
                         Vouch unlocks in{" "}
                         {vouchEligibility.remainingHours <= 1
@@ -597,7 +598,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
 
           {incomingPendingRequests.length === 0 && recentlyAccepted.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Ionicons name="mail-open-outline" size={26} color="#64748B" />
+              <Ionicons name="mail-open-outline" size={26} color={COLORS.subtle} />
               <Text style={styles.emptyTitle}>No pending introductions</Text>
               <Text style={styles.emptyBody}>
                 When a neighbor from Gujarat says hello or a friend confirms you already know each
@@ -634,7 +635,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                       firstName={req.counterpartFirstName}
                       avatarUrl={req.counterpartAvatarUrl}
                       size={40}
-                      backgroundColor={isKnownFriend ? "#4F46E5" : "#0F766E"}
+                      backgroundColor={isKnownFriend ? "#4F46E5" : COLORS.primary}
                       textStyle={styles.avatarInitial}
                     />
                     <View style={styles.cardHeaderInfo}>
@@ -665,7 +666,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                           </View>
                         ) : null}
                         {req.counterpartIsVerifiedLocal ? (
-                          <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+                          <Ionicons name="shield-checkmark" size={14} color={COLORS.secondary} />
                         ) : null}
                       </View>
                       <Text style={styles.cardOrigin}>
@@ -678,7 +679,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                         <View style={styles.inlineTrustRow}>
                           {req.counterpartVouchCount > 0 ? (
                             <View style={styles.inlineTrustPill}>
-                              <Ionicons name="ribbon" size={11} color="#B45309" />
+                              <Ionicons name="ribbon" size={11} color={COLORS.amber} />
                               <Text style={styles.inlineTrustText}>
                                 Vouched by {req.counterpartVouchCount}
                               </Text>
@@ -693,13 +694,13 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                         </View>
                       ) : null}
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                    <Ionicons name="chevron-forward" size={18} color={COLORS.placeholder} />
                   </Pressable>
                   {hasMetaChips || visibleInterests.length > 0 ? (
                     <View style={styles.metaChipsRow}>
                       {req.counterpartYearsInMetro ? (
                         <View style={styles.metaChip}>
-                          <Ionicons name="time-outline" size={11} color="#475569" />
+                          <Ionicons name="time-outline" size={11} color={COLORS.muted} />
                           <Text style={styles.metaChipText}>
                             {YEARS_IN_METRO_BADGE_LABELS[req.counterpartYearsInMetro]}
                           </Text>
@@ -707,7 +708,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                       ) : null}
                       {req.counterpartProfessionField ? (
                         <View style={styles.metaChip}>
-                          <Ionicons name="briefcase-outline" size={11} color="#475569" />
+                          <Ionicons name="briefcase-outline" size={11} color={COLORS.muted} />
                           <Text style={styles.metaChipText}>
                             {PROFESSION_FIELD_LABELS[req.counterpartProfessionField]}
                           </Text>
@@ -715,7 +716,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                       ) : null}
                       {req.counterpartAlmaMater ? (
                         <View style={styles.metaChip}>
-                          <Ionicons name="school-outline" size={11} color="#475569" />
+                          <Ionicons name="school-outline" size={11} color={COLORS.muted} />
                           <Text style={styles.metaChipText} numberOfLines={1}>
                             {req.counterpartAlmaMater}
                           </Text>
@@ -782,7 +783,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
         <>
           {outgoingPendingRequests.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Ionicons name="paper-plane-outline" size={26} color="#64748B" />
+              <Ionicons name="paper-plane-outline" size={26} color={COLORS.subtle} />
               <Text style={styles.emptyTitle}>No sent requests waiting</Text>
               <Text style={styles.emptyBody}>
                 Introductions and friend confirmations you send will appear here until they respond.
@@ -803,7 +804,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                       firstName={req.counterpartFirstName}
                       avatarUrl={req.counterpartAvatarUrl}
                       size={40}
-                      backgroundColor={isKnownFriend ? "#4F46E5" : "#0F766E"}
+                      backgroundColor={isKnownFriend ? "#4F46E5" : COLORS.primary}
                       textStyle={styles.avatarInitial}
                     />
                     <View style={styles.cardHeaderInfo}>
@@ -827,7 +828,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                         {formatShortHometown(req.counterpartHometownName)}
                       </Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                    <Ionicons name="chevron-forward" size={18} color={COLORS.placeholder} />
                   </Pressable>
                   {note.length > 0 ? (
                     <Text style={styles.icebreakerText}>&ldquo;{note}&rdquo;</Text>
@@ -838,7 +839,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
                     onPress={() => handleWithdraw(req)}
                   >
                     {isBusy ? (
-                      <ActivityIndicator size="small" color="#B91C1C" />
+                      <ActivityIndicator size="small" color={COLORS.danger} />
                     ) : (
                       <Text style={styles.withdrawBtnText}>Withdraw Request</Text>
                     )}
@@ -856,7 +857,7 @@ function ConnectionsHubSheetBody({ initialTab }: ConnectionsHubSheetProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     padding: 20,
@@ -879,24 +880,24 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.8,
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   title: {
     fontSize: 22,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   iconBtn: {
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     alignItems: "center",
     justifyContent: "center",
   },
   segmentBar: {
     flexDirection: "row",
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 14,
     padding: 4,
     gap: 4,
@@ -911,7 +912,7 @@ const styles = StyleSheet.create({
   },
   segmentBtnActive: {
     backgroundColor: "#FFFFFF",
-    shadowColor: "#0F172A",
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.08,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
@@ -931,33 +932,33 @@ const styles = StyleSheet.create({
   segmentText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#475569",
+    color: COLORS.muted,
   },
   segmentTextActive: {
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   errorBanner: {
-    backgroundColor: "#FEF2F2",
+    backgroundColor: COLORS.dangerBg,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
   },
   errorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   summaryCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
   },
   summaryTextCol: {
     flex: 1,
@@ -966,18 +967,18 @@ const styles = StyleSheet.create({
   summaryTitle: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
   },
   summarySub: {
     fontSize: 12,
     lineHeight: 16,
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   viewMapBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     borderRadius: 10,
     paddingHorizontal: 11,
     paddingVertical: 9,
@@ -992,18 +993,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
   filterChipActive: {
-    backgroundColor: "#0F172A",
+    backgroundColor: COLORS.ink,
   },
   filterChipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   filterChipTextActive: {
     color: "#FFFFFF",
@@ -1027,33 +1028,33 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   emptyCard: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 24,
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
     textAlign: "center",
   },
   emptyBody: {
     fontSize: 13,
     lineHeight: 19,
-    color: "#475569",
+    color: COLORS.muted,
     textAlign: "center",
   },
   card: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 14,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   cardHeaderPress: {
     flexDirection: "row",
@@ -1078,7 +1079,7 @@ const styles = StyleSheet.create({
   cardName: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   relBadge: {
     borderRadius: 999,
@@ -1106,7 +1107,7 @@ const styles = StyleSheet.create({
     color: "#15803D",
   },
   pausedBadge: {
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
@@ -1114,7 +1115,7 @@ const styles = StyleSheet.create({
   pausedBadgeText: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   reqTypeBadge: {
     alignSelf: "flex-start",
@@ -1136,24 +1137,24 @@ const styles = StyleSheet.create({
     color: "#0369A1",
   },
   sentBadge: {
-    backgroundColor: "#E2E8F0",
+    backgroundColor: COLORS.border,
   },
   sentBadgeText: {
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   cardOrigin: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   cardNeighborhood: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   icebreakerText: {
     fontSize: 13,
     lineHeight: 19,
-    color: "#334155",
+    color: COLORS.inkTertiary,
     fontStyle: "italic",
   },
   connectedActionsRow: {
@@ -1180,7 +1181,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: COLORS.border,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -1188,13 +1189,13 @@ const styles = StyleSheet.create({
   locateBtnText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   vouchInlineDone: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -1203,26 +1204,26 @@ const styles = StyleSheet.create({
   vouchInlineDoneText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   vouchInlineReady: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: COLORS.amberBg,
     borderRadius: 10,
     padding: 9,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   vouchReadyCopy: {
     flex: 1,
     fontSize: 12,
-    color: "#92400E",
+    color: COLORS.amberDark,
     fontWeight: "600",
   },
   vouchActionBtn: {
-    backgroundColor: "#D97706",
+    backgroundColor: COLORS.saffron,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -1239,7 +1240,7 @@ const styles = StyleSheet.create({
   },
   vouchLockedText: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   actionsRow: {
     flexDirection: "row",
@@ -1247,7 +1248,7 @@ const styles = StyleSheet.create({
   },
   acceptBtn: {
     flex: 1,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     borderRadius: 12,
     paddingVertical: 11,
     alignItems: "center",
@@ -1266,26 +1267,26 @@ const styles = StyleSheet.create({
   },
   declineBtn: {
     flex: 1,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: COLORS.border,
     borderRadius: 12,
     paddingVertical: 11,
     alignItems: "center",
   },
   declineBtnText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 14,
     fontWeight: "600",
   },
   withdrawBtn: {
-    backgroundColor: "#FEF2F2",
+    backgroundColor: COLORS.dangerBg,
     borderRadius: 12,
     paddingVertical: 10,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
   },
   withdrawBtnText: {
-    color: "#B91C1C",
+    color: COLORS.danger,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -1293,7 +1294,7 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   agePill: {
-    backgroundColor: "#E2E8F0",
+    backgroundColor: COLORS.border,
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 1,
@@ -1301,7 +1302,7 @@ const styles = StyleSheet.create({
   agePillText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   inlineTrustRow: {
     flexDirection: "row",
@@ -1314,7 +1315,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
@@ -1322,7 +1323,7 @@ const styles = StyleSheet.create({
   inlineTrustText: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   inlineVisitPill: {
     flexDirection: "row",
@@ -1352,24 +1353,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
     maxWidth: "100%",
   },
   metaChipShared: {
-    backgroundColor: "#CCFBF1",
-    borderColor: "#5EEAD4",
+    backgroundColor: COLORS.primaryTint,
+    borderColor: COLORS.primaryBorderStrong,
   },
   metaChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   metaChipTextShared: {
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   bioSnippet: {
     fontSize: 13,
     lineHeight: 18,
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
 });

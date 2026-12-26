@@ -3,6 +3,7 @@ import type { ConfirmedNeighborhood, LatLng } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { LocationCaptureStatus } from "@/hooks/useSanAntonioLocation";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 const DEV_PRESETS: readonly { label: string; point: LatLng }[] = [
   { label: "Med Center", point: { lat: 29.5124, lng: -98.5742 } },
@@ -52,7 +53,7 @@ export function NeighborhoodConfirmCard({
         <>
           <Text style={styles.title}>Near {candidate.label}</Text>
           <View style={styles.privacyBanner}>
-            <Ionicons name="shield-checkmark" size={16} color="#0F766E" />
+            <Ionicons name="shield-checkmark" size={16} color={COLORS.secondary} />
             <Text style={styles.privacyBannerText}>
               ~1 mi privacy zone · Exact address stays private
             </Text>
@@ -71,14 +72,14 @@ export function NeighborhoodConfirmCard({
               onPress={onRecenter}
               accessibilityLabel="Re-center"
             >
-              <Ionicons name="locate" size={18} color="#0F172A" />
+              <Ionicons name="locate" size={18} color={COLORS.ink} />
             </Pressable>
             <Pressable
               style={styles.iconButton}
               onPress={onCaptureGps}
               accessibilityLabel="Refresh GPS"
             >
-              <Ionicons name="refresh" size={18} color="#0F172A" />
+              <Ionicons name="refresh" size={18} color={COLORS.ink} />
             </Pressable>
           </View>
         </>
@@ -92,7 +93,7 @@ export function NeighborhoodConfirmCard({
 
           {errorMessage ? (
             <View style={styles.errorBanner}>
-              <Ionicons name="warning" size={16} color="#B45309" />
+              <Ionicons name="warning" size={16} color={COLORS.amberDark} />
               <Text style={styles.errorText}>{errorMessage}</Text>
             </View>
           ) : null}
@@ -104,9 +105,9 @@ export function NeighborhoodConfirmCard({
               disabled={isLocating}
             >
               {isLocating ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={COLORS.white} />
               ) : (
-                <Ionicons name="navigate" size={16} color="#FFFFFF" />
+                <Ionicons name="navigate" size={16} color={COLORS.white} />
               )}
               <Text style={styles.primaryButtonText}>
                 {isLocating ? "Locating..." : "Confirm My Location"}
@@ -140,68 +141,65 @@ export function NeighborhoodConfirmCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    backgroundColor: COLORS.hudCard,
     borderRadius: 22,
     padding: 18,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.12,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
     elevation: 5,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    color: "#0F766E",
+    ...TYPOGRAPHY.eyebrow,
+    color: COLORS.primary,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   body: {
     fontSize: 13,
     lineHeight: 19,
-    color: "#475569",
+    color: COLORS.muted,
   },
   privacyBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.secondaryBg,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   privacyBannerText: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#115E59",
+    color: COLORS.secondaryTextDark,
   },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberBg,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   errorText: {
     flex: 1,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "600",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   actionsRow: {
     flexDirection: "row",
@@ -215,35 +213,39 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#0F766E",
-    paddingHorizontal: 16,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 18,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: RADII.pill,
   },
   buttonDisabled: {
     opacity: 0.75,
   },
   primaryButtonText: {
-    color: "#FFFFFF",
+    color: COLORS.white,
     fontSize: 14,
     fontWeight: "700",
   },
   secondaryButton: {
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 14,
+    backgroundColor: COLORS.surfaceAlt,
+    paddingHorizontal: 16,
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   secondaryButtonText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 13,
     fontWeight: "600",
   },
   iconButton: {
     width: 44,
     height: 44,
-    borderRadius: 14,
-    backgroundColor: "#F1F5F9",
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -254,24 +256,24 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingTop: 6,
     borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
+    borderTopColor: COLORS.borderSubtle,
   },
   devLabel: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   devChip: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 999,
+    backgroundColor: COLORS.surfaceLow,
+    borderRadius: RADII.pill,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.border,
   },
   devChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
 });

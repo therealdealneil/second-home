@@ -23,6 +23,7 @@ import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 export default function CommunityPinDetailSheet() {
   const router = useRouter();
@@ -51,7 +52,7 @@ export default function CommunityPinDetailSheet() {
             onClose={() => dismissOrReturnHome(router)}
           />
           <View style={styles.emptyContent}>
-            <Ionicons name="location-outline" size={32} color="#64748B" />
+            <Ionicons name="location-outline" size={32} color={COLORS.subtle} />
             <Text style={styles.emptyBody}>
               This community spot may have been removed or is outside your current filter radius.
             </Text>
@@ -143,7 +144,7 @@ export default function CommunityPinDetailSheet() {
               <Text style={styles.contributorText}>Pinned by {pin.createdByFirstName}</Text>
               {pin.createdByVerifiedLocal ? (
                 <View style={styles.verifiedBadge}>
-                  <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                  <Ionicons name="shield-checkmark" size={12} color={COLORS.secondary} />
                   <Text style={styles.verifiedBadgeText}>Verified Local</Text>
                 </View>
               ) : null}
@@ -162,13 +163,13 @@ export default function CommunityPinDetailSheet() {
             {isEndorsing ? (
               <ActivityIndicator
                 size="small"
-                color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"}
+                color={pin.viewerHasEndorsed ? "#FFFFFF" : COLORS.secondary}
               />
             ) : (
               <Ionicons
                 name={pin.viewerHasEndorsed ? "thumbs-up" : "thumbs-up-outline"}
                 size={16}
-                color={pin.viewerHasEndorsed ? "#FFFFFF" : "#0F766E"}
+                color={pin.viewerHasEndorsed ? "#FFFFFF" : COLORS.secondary}
               />
             )}
             <Text
@@ -180,7 +181,7 @@ export default function CommunityPinDetailSheet() {
           </Pressable>
 
           <Pressable style={styles.mapsBtn} onPress={() => void handleOpenMaps()}>
-            <Ionicons name="navigate-outline" size={16} color="#0F172A" />
+            <Ionicons name="navigate-outline" size={16} color={COLORS.ink} />
             <Text style={styles.mapsBtnText}>Open in Maps</Text>
           </Pressable>
         </View>
@@ -196,7 +197,7 @@ export default function CommunityPinDetailSheet() {
                 style={styles.reportTrigger}
                 onPress={() => setShowReportPicker((prev) => !prev)}
               >
-                <Ionicons name="flag-outline" size={14} color="#64748B" />
+                <Ionicons name="flag-outline" size={14} color={COLORS.subtle} />
                 <Text style={styles.reportTriggerText}>
                   {showReportPicker ? "Cancel report" : "Report outdated or wrong spot"}
                 </Text>
@@ -206,7 +207,7 @@ export default function CommunityPinDetailSheet() {
                 <View style={styles.reportList}>
                   {isReporting ? (
                     <View style={styles.reportingBanner}>
-                      <ActivityIndicator size="small" color="#0F766E" />
+                      <ActivityIndicator size="small" color={COLORS.secondary} />
                       <Text style={styles.reportingText}>Submitting report...</Text>
                     </View>
                   ) : null}
@@ -218,7 +219,7 @@ export default function CommunityPinDetailSheet() {
                       disabled={isReporting}
                     >
                       <Text style={styles.reportOptionText}>{opt.label}</Text>
-                      <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                      <Ionicons name="chevron-forward" size={16} color={COLORS.placeholder} />
                     </Pressable>
                   ))}
                 </View>
@@ -249,7 +250,7 @@ const styles = StyleSheet.create({
   },
   emptyBody: {
     fontSize: 14,
-    color: "#64748B",
+    color: COLORS.subtle,
     textAlign: "center",
   },
   categoryBadge: {
@@ -268,17 +269,17 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#475569",
+    color: COLORS.muted,
   },
   address: {
     fontSize: 13,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   noteCard: {
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
-    backgroundColor: "#F0FDFA",
+    borderColor: COLORS.secondaryTint,
+    backgroundColor: COLORS.secondaryBg,
     padding: 14,
     gap: 8,
   },
@@ -286,12 +287,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.7,
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   noteText: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#1E293B",
+    color: COLORS.inkSecondary,
   },
   contributorRow: {
     flexDirection: "row",
@@ -302,25 +303,25 @@ const styles = StyleSheet.create({
   contributorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#475569",
+    color: COLORS.muted,
   },
   verifiedBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     borderRadius: 999,
-    backgroundColor: "#CCFBF1",
+    backgroundColor: COLORS.secondaryTint,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   verifiedBadgeText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   errorText: {
     fontSize: 13,
-    color: "#B91C1C",
+    color: COLORS.danger,
     fontWeight: "600",
   },
   actionsRow: {
@@ -334,17 +335,17 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: "#0F766E",
+    borderColor: COLORS.secondary,
     backgroundColor: "#FFFFFF",
     paddingVertical: 13,
   },
   endorseBtnActive: {
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.secondary,
   },
   endorseBtnText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   endorseBtnTextActive: {
     color: "#FFFFFF",
@@ -355,18 +356,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     borderRadius: 14,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     paddingVertical: 12,
   },
   mapsBtnText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   reportSection: {
     marginTop: 8,
     borderTopWidth: 1,
-    borderTopColor: "#E2E8F0",
+    borderTopColor: COLORS.border,
     paddingTop: 12,
   },
   reportTrigger: {
@@ -377,7 +378,7 @@ const styles = StyleSheet.create({
   reportTriggerText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   reportList: {
     marginTop: 10,
@@ -389,7 +390,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
@@ -405,16 +406,16 @@ const styles = StyleSheet.create({
   reportingText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   reportOptionText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   reportedConfirmation: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
 });

@@ -9,6 +9,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { COLORS } from "@/theme/tokens";
 
 export type MemberAvatarProps = {
   firstName: string;
@@ -27,7 +28,7 @@ export function MemberAvatar({
   firstName,
   avatarUrl,
   size,
-  backgroundColor = "#0F766E",
+  backgroundColor = COLORS.primary,
   style,
   textStyle,
 }: MemberAvatarProps) {

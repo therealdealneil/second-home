@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
+import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 type HouseholdCreatedCardProps = {
   inviteCode: string;
@@ -32,7 +33,7 @@ export function HouseholdCreatedCard({
   return (
     <View style={styles.card}>
       <View style={styles.badge}>
-        <Ionicons name="checkmark-circle" size={14} color="#0F766E" />
+        <Ionicons name="checkmark-circle" size={14} color={COLORS.secondary} />
         <Text style={styles.badgeText}>HOUSEHOLD PIN LIVE</Text>
       </View>
 
@@ -61,7 +62,7 @@ export function HouseholdCreatedCard({
             onAddPhotoAndBio();
           }}
         >
-          <Ionicons name="person-circle-outline" size={17} color="#0F766E" />
+          <Ionicons name="person-circle-outline" size={17} color={COLORS.primary} />
           <Text style={styles.secondaryButtonText}>Add Photo &amp; Bio</Text>
         </Pressable>
       ) : null}
@@ -81,13 +82,13 @@ export function HouseholdCreatedCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "rgba(255, 255, 255, 0.97)",
+    backgroundColor: COLORS.hudCardStrong,
     borderRadius: 22,
     padding: 18,
     gap: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0F172A",
+    borderColor: COLORS.border,
+    shadowColor: COLORS.ink,
     shadowOpacity: 0.12,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
@@ -98,77 +99,76 @@ const styles = StyleSheet.create({
     alignItems: "center",
     alignSelf: "flex-start",
     gap: 5,
-    backgroundColor: "#F0FDFA",
-    borderRadius: 999,
+    backgroundColor: COLORS.secondaryBg,
+    borderRadius: RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   badgeText: {
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 0.7,
-    color: "#0F766E",
+    color: COLORS.secondaryTextDark,
   },
   title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
+    ...TYPOGRAPHY.cardTitle,
+    color: COLORS.ink,
   },
   body: {
     fontSize: 13,
     lineHeight: 19,
-    color: "#475569",
+    color: COLORS.muted,
   },
   whatsappButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#16A34A",
-    borderRadius: 14,
+    backgroundColor: COLORS.whatsapp,
+    borderRadius: RADII.pill,
     paddingVertical: 13,
     paddingHorizontal: 14,
   },
   whatsappButtonText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: COLORS.white,
     flexShrink: 1,
     textAlign: "center",
   },
   statusText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#475569",
+    color: COLORS.muted,
   },
   exploreButton: {
-    backgroundColor: "#0F766E",
-    borderRadius: 14,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADII.pill,
     paddingVertical: 13,
     alignItems: "center",
   },
   exploreButtonText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: COLORS.white,
   },
   secondaryButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
-    backgroundColor: "#F0FDFA",
-    borderRadius: 14,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.pill,
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: "#99F6E4",
+    borderColor: COLORS.primaryBorder,
   },
   secondaryButtonText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
 });

@@ -19,6 +19,7 @@ import {
 import { openLegalUrl } from "@/lib/navigation";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 type AuthStep = "provider" | "phone_otp";
 
@@ -204,9 +205,9 @@ function SoftAuthSheetBody() {
             onPress={() => void handleGoogleSignIn()}
           >
             {loadingAction === "google" ? (
-              <ActivityIndicator size="small" color="#0F172A" />
+              <ActivityIndicator size="small" color={COLORS.ink} />
             ) : (
-              <Ionicons name="logo-google" size={16} color="#0F172A" />
+              <Ionicons name="logo-google" size={16} color={COLORS.ink} />
             )}
             <Text style={styles.googleButtonText}>Continue with Google</Text>
           </Pressable>
@@ -254,7 +255,7 @@ function SoftAuthSheetBody() {
             autoComplete="tel"
             editable={!isBusy}
             placeholder="+1 (210) 555-0199"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={COLORS.placeholder}
           />
 
           {!sentPhoneE164 ? (
@@ -305,7 +306,7 @@ function SoftAuthSheetBody() {
                 maxLength={6}
                 editable={!isBusy}
                 placeholder="6-digit code"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={COLORS.placeholder}
               />
 
               <Pressable
@@ -358,7 +359,7 @@ function SoftAuthSheetBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -368,19 +369,19 @@ const styles = StyleSheet.create({
   body: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#475569",
+    color: COLORS.muted,
   },
   banner: {
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   bannerText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   actions: {
     gap: 10,
@@ -391,7 +392,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#0F172A",
+    backgroundColor: COLORS.ink,
     paddingVertical: 14,
     borderRadius: 14,
   },
@@ -409,10 +410,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
   },
   googleButtonText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 15,
     fontWeight: "600",
   },
@@ -429,31 +430,31 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   resendLink: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   input: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     fontSize: 15,
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   errorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B45309",
+    color: COLORS.amber,
   },
   primaryButton: {
     marginTop: 4,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: "center",
@@ -464,13 +465,13 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   secondaryButton: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     paddingVertical: 14,
     borderRadius: 14,
     alignItems: "center",
   },
   secondaryButtonText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 15,
     fontWeight: "600",
   },
@@ -482,7 +483,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   backStepLinkText: {
-    color: "#0F766E",
+    color: COLORS.primary,
     fontSize: 13,
     fontWeight: "600",
   },
@@ -492,12 +493,12 @@ const styles = StyleSheet.create({
   legalText: {
     fontSize: 11,
     lineHeight: 16,
-    color: "#64748B",
+    color: COLORS.subtle,
     textAlign: "center",
     marginTop: 4,
   },
   legalLink: {
-    color: "#0F766E",
+    color: COLORS.primary,
     fontWeight: "600",
     textDecorationLine: "underline",
   },

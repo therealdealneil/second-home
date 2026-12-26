@@ -109,6 +109,8 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.surfaceAlt,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: "center",
     justifyContent: "center",
   },

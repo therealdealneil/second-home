@@ -22,6 +22,7 @@ import { SheetHeader } from "@/components/SheetHeader";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { dismissOrReturnHome } from "@/lib/navigation";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 type SpotLocationState = {
   coords: LatLng;
@@ -195,7 +196,7 @@ export default function AddCommunityPinSheet() {
 
         {!isActiveAccount ? (
           <View style={styles.warningCard}>
-            <Ionicons name="shield-outline" size={20} color="#92400E" />
+            <Ionicons name="shield-outline" size={20} color={COLORS.amberDark} />
             <Text style={styles.warningText}>
               An active, phone-verified San Antonio account is required to pin community spots.
             </Text>
@@ -238,7 +239,7 @@ export default function AddCommunityPinSheet() {
           <BottomSheetTextInput
             style={styles.input}
             placeholder="e.g. Wurzbach Indian Grocery & Farsan"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={COLORS.placeholder}
             maxLength={80}
             value={name}
             onChangeText={setName}
@@ -274,7 +275,7 @@ export default function AddCommunityPinSheet() {
           <BottomSheetTextInput
             style={styles.input}
             placeholder="e.g. 8420 Wurzbach Rd, San Antonio"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={COLORS.placeholder}
             maxLength={120}
             value={addressLine}
             onChangeText={(next) => {
@@ -290,7 +291,7 @@ export default function AddCommunityPinSheet() {
               onPress={() => void handleLookupAddress()}
               disabled={isLocating}
             >
-              <Ionicons name="search-outline" size={14} color="#0F766E" />
+              <Ionicons name="search-outline" size={14} color={COLORS.secondary} />
               <Text style={styles.locationActionText}>Find Address</Text>
             </Pressable>
             <Pressable
@@ -298,19 +299,19 @@ export default function AddCommunityPinSheet() {
               onPress={() => void handleCaptureSpotGps()}
               disabled={isLocating}
             >
-              <Ionicons name="locate-outline" size={14} color="#0F766E" />
+              <Ionicons name="locate-outline" size={14} color={COLORS.secondary} />
               <Text style={styles.locationActionText}>Use Current GPS</Text>
             </Pressable>
           </View>
           {isLocating ? (
             <View style={styles.locatingRow}>
-              <ActivityIndicator size="small" color="#0F766E" />
+              <ActivityIndicator size="small" color={COLORS.secondary} />
               <Text style={styles.locatingText}>Resolving San Antonio spot location...</Text>
             </View>
           ) : null}
           {spotLocation ? (
             <View style={styles.locationSuccessRow}>
-              <Ionicons name="checkmark-circle" size={14} color="#0F766E" />
+              <Ionicons name="checkmark-circle" size={14} color={COLORS.secondary} />
               <Text style={styles.locationSuccessText}>{spotLocation.label}</Text>
             </View>
           ) : (
@@ -330,7 +331,7 @@ export default function AddCommunityPinSheet() {
           <BottomSheetTextInput
             style={[styles.input, styles.textArea]}
             placeholder="What makes this spot helpful for Gujarati families? (no links or phone numbers)"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={COLORS.placeholder}
             multiline
             maxLength={COMMUNITY_PIN_NOTES_MAX}
             value={notes}
@@ -375,14 +376,14 @@ const styles = StyleSheet.create({
     gap: 10,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    backgroundColor: "#FFFBEB",
+    borderColor: COLORS.amberBorder,
+    backgroundColor: COLORS.amberBg,
     padding: 12,
   },
   warningText: {
     flex: 1,
     fontSize: 13,
-    color: "#92400E",
+    color: COLORS.amberDark,
     fontWeight: "600",
   },
   fieldGroup: {
@@ -396,11 +397,11 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#1E293B",
+    color: COLORS.inkSecondary,
   },
   charCount: {
     fontSize: 11,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   pillWrap: {
     flexDirection: "row",
@@ -413,7 +414,7 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 12,
     paddingVertical: 7,
@@ -421,7 +422,7 @@ const styles = StyleSheet.create({
   categoryPillText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   categoryPillTextActive: {
     color: "#FFFFFF",
@@ -429,12 +430,12 @@ const styles = StyleSheet.create({
   input: {
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
-    backgroundColor: "#F8FAFC",
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   textArea: {
     minHeight: 84,
@@ -446,19 +447,19 @@ const styles = StyleSheet.create({
   areaPill: {
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   areaPillActive: {
-    backgroundColor: "#0F172A",
-    borderColor: "#0F172A",
+    backgroundColor: COLORS.ink,
+    borderColor: COLORS.ink,
   },
   areaPillText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   areaPillTextActive: {
     color: "#FFFFFF",
@@ -476,14 +477,14 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#99F6E4",
-    backgroundColor: "#F0FDFA",
+    borderColor: COLORS.secondaryBorder,
+    backgroundColor: COLORS.secondaryBg,
     paddingVertical: 9,
   },
   locationActionText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.secondary,
   },
   locatingRow: {
     flexDirection: "row",
@@ -493,7 +494,7 @@ const styles = StyleSheet.create({
   },
   locatingText: {
     fontSize: 12,
-    color: "#0F766E",
+    color: COLORS.secondary,
     fontWeight: "600",
   },
   locationSuccessRow: {
@@ -503,27 +504,27 @@ const styles = StyleSheet.create({
   },
   locationSuccessText: {
     fontSize: 12,
-    color: "#0F766E",
+    color: COLORS.secondary,
     fontWeight: "600",
   },
   locationHintText: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.subtle,
   },
   validationWarn: {
     fontSize: 12,
-    color: "#B45309",
+    color: COLORS.amber,
     fontWeight: "600",
   },
   errorText: {
     fontSize: 13,
-    color: "#B91C1C",
+    color: COLORS.danger,
     fontWeight: "600",
   },
   submitBtn: {
     marginTop: 4,
     borderRadius: 14,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.secondary,
     paddingVertical: 14,
     alignItems: "center",
     justifyContent: "center",

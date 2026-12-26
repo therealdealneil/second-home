@@ -39,6 +39,7 @@ import { fetchLiveMatchingHouseholds } from "@/lib/api";
 import { getSupabaseClient } from "@/lib/supabase";
 import { openWhatsappUrl } from "@/lib/whatsappHandoff";
 import { useAppFlow } from "@/state/AppFlowContext";
+import { COLORS } from "@/theme/tokens";
 
 type ComposerSelection = {
   memberId: string;
@@ -219,7 +220,7 @@ function HouseholdDrawerBody() {
     return (
       <View style={[styles.fallbackContainer, { paddingBottom: bottomPadding }]}>
         <SheetHeader eyebrow="HOUSEHOLD" title="Loading household…" onClose={closeSheet} />
-        <ActivityIndicator size="large" color="#0F766E" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
       </View>
     );
   }
@@ -533,7 +534,7 @@ function HouseholdDrawerBody() {
               </View>
               {household.isVerifiedLocal ? (
                 <View style={styles.verifiedBadge}>
-                  <Ionicons name="shield-checkmark" size={12} color="#0F766E" />
+                  <Ionicons name="shield-checkmark" size={12} color={COLORS.secondary} />
                   <Text style={styles.verifiedBadgeText}>Verified Local</Text>
                 </View>
               ) : null}
@@ -608,7 +609,9 @@ function HouseholdDrawerBody() {
                 firstName={member.firstName}
                 avatarUrl={member.avatarUrl}
                 size={42}
-                backgroundColor={connStatus === "accepted" && isKnownFriend ? "#4F46E5" : "#0F766E"}
+                backgroundColor={
+                  connStatus === "accepted" && isKnownFriend ? "#4F46E5" : COLORS.primary
+                }
                 textStyle={styles.avatarInitial}
               />
 
@@ -625,7 +628,7 @@ function HouseholdDrawerBody() {
                 </View>
                 <Text style={styles.hometownText}>{member.hometownName}</Text>
                 <View style={styles.vouchRow}>
-                  <Ionicons name="ribbon" size={12} color="#B45309" />
+                  <Ionicons name="ribbon" size={12} color={COLORS.amber} />
                   <Text style={styles.vouchText}>
                     Vouched by {displayVouchCount} neighbor{displayVouchCount !== 1 ? "s" : ""}
                   </Text>
@@ -648,7 +651,7 @@ function HouseholdDrawerBody() {
                 <Ionicons
                   name="flag-outline"
                   size={16}
-                  color={hasReported ? "#B45309" : "#64748B"}
+                  color={hasReported ? COLORS.amber : COLORS.subtle}
                 />
               </Pressable>
             </View>
@@ -657,7 +660,7 @@ function HouseholdDrawerBody() {
               <View style={styles.profileMetaRow}>
                 {member.yearsInMetro ? (
                   <View style={styles.profileMetaChip}>
-                    <Ionicons name="time-outline" size={11} color="#475569" />
+                    <Ionicons name="time-outline" size={11} color={COLORS.muted} />
                     <Text style={styles.profileMetaChipText}>
                       {YEARS_IN_METRO_BADGE_LABELS[member.yearsInMetro]}
                     </Text>
@@ -665,7 +668,7 @@ function HouseholdDrawerBody() {
                 ) : null}
                 {member.professionField ? (
                   <View style={styles.profileMetaChip}>
-                    <Ionicons name="briefcase-outline" size={11} color="#475569" />
+                    <Ionicons name="briefcase-outline" size={11} color={COLORS.muted} />
                     <Text style={styles.profileMetaChipText}>
                       {PROFESSION_FIELD_LABELS[member.professionField]}
                     </Text>
@@ -673,7 +676,7 @@ function HouseholdDrawerBody() {
                 ) : null}
                 {member.almaMater ? (
                   <View style={styles.profileMetaChip}>
-                    <Ionicons name="school-outline" size={11} color="#475569" />
+                    <Ionicons name="school-outline" size={11} color={COLORS.muted} />
                     <Text style={styles.profileMetaChipText} numberOfLines={1}>
                       {member.almaMater}
                     </Text>
@@ -800,7 +803,7 @@ function HouseholdDrawerBody() {
                         setIcebreakerError(null);
                       }}
                       placeholder="Kem cho! Would love to connect..."
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={COLORS.placeholder}
                       multiline
                       editable={!isMemberBusy}
                       maxLength={ICEBREAKER_MAX_LENGTH + 20}
@@ -873,7 +876,7 @@ function HouseholdDrawerBody() {
                         setIcebreakerError(null);
                       }}
                       placeholder="Add an optional quick note..."
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={COLORS.placeholder}
                       multiline
                       editable={!isMemberBusy}
                       maxLength={ICEBREAKER_MAX_LENGTH + 20}
@@ -952,7 +955,7 @@ function HouseholdDrawerBody() {
                     onPress={() => confirmWithdraw(member, liveConn?.connectionId ?? "")}
                   >
                     {isMemberBusy ? (
-                      <ActivityIndicator size="small" color="#B91C1C" />
+                      <ActivityIndicator size="small" color={COLORS.danger} />
                     ) : (
                       <Text style={styles.withdrawInlineBtnText}>Withdraw</Text>
                     )}
@@ -1015,7 +1018,7 @@ function HouseholdDrawerBody() {
                   </View>
                 ) : (
                   <View style={styles.vouchLockedBox}>
-                    <Ionicons name="time-outline" size={14} color="#64748B" />
+                    <Ionicons name="time-outline" size={14} color={COLORS.subtle} />
                     <Text style={styles.vouchLockedText}>
                       Vouching unlocks in{" "}
                       {vouchEligibility && vouchEligibility.remainingHours <= 1
@@ -1030,7 +1033,7 @@ function HouseholdDrawerBody() {
 
             {connStatus === "declined" ? (
               <View style={styles.declinedBox}>
-                <Ionicons name="information-circle-outline" size={14} color="#64748B" />
+                <Ionicons name="information-circle-outline" size={14} color={COLORS.subtle} />
                 <Text style={styles.declinedText}>Previous request was declined.</Text>
               </View>
             ) : null}
@@ -1045,7 +1048,7 @@ function HouseholdDrawerBody() {
           style={styles.blockButton}
           onPress={confirmBlockHousehold}
         >
-          <Ionicons name="ban" size={14} color="#B91C1C" />
+          <Ionicons name="ban" size={14} color={COLORS.danger} />
           <Text style={styles.blockButtonText}>Block {household.displayLabel}</Text>
         </Pressable>
       </View>
@@ -1056,11 +1059,11 @@ function HouseholdDrawerBody() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   fallbackContainer: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 20,
     paddingTop: 20,
     gap: 12,
@@ -1078,7 +1081,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   lifeStageBadge: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -1086,52 +1089,52 @@ const styles = StyleSheet.create({
   lifeStageBadgeText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   verifiedBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.secondaryBg,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.secondaryBorder,
   },
   verifiedBadgeText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#0F766E",
+    color: COLORS.secondaryTextDark,
   },
   areaText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#475569",
+    color: COLORS.muted,
   },
   body: {
     fontSize: 14,
     lineHeight: 20,
-    color: "#475569",
+    color: COLORS.muted,
   },
   noticeBanner: {
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
     borderRadius: 12,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.primaryTint,
   },
   noticeText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
   },
   errorBanner: {
-    backgroundColor: "#FEF2F2",
+    backgroundColor: COLORS.dangerBg,
     borderRadius: 12,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
   },
   incomingActionsRow: {
     flexDirection: "row",
@@ -1140,7 +1143,7 @@ const styles = StyleSheet.create({
   },
   acceptBtn: {
     flex: 1,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     borderRadius: 10,
     paddingVertical: 9,
     alignItems: "center",
@@ -1152,29 +1155,29 @@ const styles = StyleSheet.create({
   },
   declineBtn: {
     flex: 1,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: COLORS.border,
     borderRadius: 10,
     paddingVertical: 9,
     alignItems: "center",
   },
   declineBtnText: {
-    color: "#0F172A",
+    color: COLORS.ink,
     fontSize: 13,
     fontWeight: "600",
   },
   sectionHeading: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
     marginTop: 2,
   },
   memberCard: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 12,
     gap: 8,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   memberTopRow: {
     flexDirection: "row",
@@ -1198,10 +1201,10 @@ const styles = StyleSheet.create({
   memberName: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#0F172A",
+    color: COLORS.ink,
   },
   agePill: {
-    backgroundColor: "#E2E8F0",
+    backgroundColor: COLORS.border,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -1209,12 +1212,12 @@ const styles = StyleSheet.create({
   agePillText: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   hometownText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#0F766E",
+    color: COLORS.primary,
   },
   vouchRow: {
     flexDirection: "row",
@@ -1224,7 +1227,7 @@ const styles = StyleSheet.create({
   vouchText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   hometownVisitBadge: {
     alignSelf: "flex-start",
@@ -1256,22 +1259,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   interestChipShared: {
-    backgroundColor: "#CCFBF1",
-    borderColor: "#99F6E4",
+    backgroundColor: COLORS.primaryTint,
+    borderColor: COLORS.primaryBorder,
   },
   interestChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#475569",
+    color: COLORS.muted,
   },
   interestChipTextShared: {
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
   },
   reportBox: {
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     borderRadius: 12,
     padding: 10,
     gap: 6,
@@ -1279,7 +1282,7 @@ const styles = StyleSheet.create({
   reportTitle: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   reportOptionsRow: {
     flexDirection: "row",
@@ -1292,12 +1295,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   reportOptionText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   actionArea: {
     gap: 8,
@@ -1311,14 +1314,14 @@ const styles = StyleSheet.create({
   },
   btnActiveOutline: {
     borderWidth: 2,
-    borderColor: "#115E59",
+    borderColor: COLORS.primaryTextDark,
   },
   sayHelloBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#0F766E",
+    backgroundColor: COLORS.primary,
     borderRadius: 12,
     paddingVertical: 11,
   },
@@ -1398,44 +1401,44 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
   },
   composerLabel: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#475569",
+    color: COLORS.muted,
   },
   presetPill: {
-    backgroundColor: "#F0FDFA",
+    backgroundColor: COLORS.primaryBg,
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#CCFBF1",
+    borderColor: COLORS.primaryTint,
   },
   presetPillText: {
     fontSize: 12,
     lineHeight: 17,
-    color: "#115E59",
+    color: COLORS.primaryTextDark,
     fontWeight: "600",
   },
   icebreakerInput: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
+    borderColor: COLORS.borderStrong,
     fontSize: 13,
-    color: "#0F172A",
+    color: COLORS.ink,
     minHeight: 56,
     textAlignVertical: "top",
   },
   icebreakerErrorText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   sendNoteBtn: {
-    backgroundColor: "#0F172A",
+    backgroundColor: COLORS.ink,
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: "center",
@@ -1480,18 +1483,18 @@ const styles = StyleSheet.create({
   },
   withdrawInlineBtn: {
     alignSelf: "flex-start",
-    backgroundColor: "#FEF2F2",
+    backgroundColor: COLORS.dangerBg,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: COLORS.dangerBorder,
     marginTop: 2,
   },
   withdrawInlineBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#B91C1C",
+    color: COLORS.danger,
   },
   connectedBadgePill: {
     alignSelf: "flex-start",
@@ -1521,14 +1524,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: COLORS.surfaceAlt,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   declinedText: {
     fontSize: 12,
-    color: "#64748B",
+    color: COLORS.subtle,
     fontWeight: "600",
   },
   pendingNote: {
@@ -1569,29 +1572,29 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: COLORS.amberBg,
     borderRadius: 12,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   vouchPromptText: {
     flex: 1,
     fontSize: 12,
     lineHeight: 16,
-    color: "#92400E",
+    color: COLORS.amberDark,
     fontWeight: "600",
   },
   vouchBtn: {
-    backgroundColor: "#D97706",
+    backgroundColor: COLORS.saffron,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   vouchBtnDone: {
-    backgroundColor: "#FEF3C7",
+    backgroundColor: COLORS.amberTint,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: COLORS.amberBorder,
   },
   vouchBtnText: {
     color: "#FFFFFF",
@@ -1599,23 +1602,23 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   vouchBtnTextDone: {
-    color: "#92400E",
+    color: COLORS.amberDark,
   },
   vouchLockedBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: COLORS.surface,
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
   },
   vouchLockedText: {
     flex: 1,
     fontSize: 12,
-    color: "#475569",
+    color: COLORS.muted,
     fontWeight: "500",
   },
   safetyFooter: {
@@ -1631,7 +1634,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   blockButtonText: {
-    color: "#B91C1C",
+    color: COLORS.danger,
     fontSize: 13,
     fontWeight: "600",
   },
@@ -1649,17 +1652,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: COLORS.border,
     maxWidth: "100%",
   },
   profileMetaChipText: {
     fontSize: 11,
     fontWeight: "600",
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
   memberBioText: {
     fontSize: 13,
     lineHeight: 19,
-    color: "#334155",
+    color: COLORS.inkTertiary,
   },
 });
