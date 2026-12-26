@@ -319,9 +319,9 @@ export function WebPreviewExplorer({
       <main id="top" className="flex-1">
         {/* Compact Editorial Split Hero */}
         <section className="border-b border-light-outline-variant bg-light-surface-container-low">
-          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-5 md:grid-cols-12 md:px-8 lg:py-7">
+          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-5 md:grid-cols-12 md:gap-8 md:px-8 lg:py-8">
             {/* Hero Copy */}
-            <div className="flex flex-col gap-4 md:col-span-7 lg:col-span-8">
+            <div className="flex flex-col gap-4 md:col-span-6 lg:col-span-7">
               <div className="inline-flex items-center gap-2 self-start rounded-full border border-light-outline-variant bg-light-surface-container px-3 py-1">
                 <span
                   className="material-symbols-outlined text-[16px] text-light-primary"
@@ -399,15 +399,15 @@ export function WebPreviewExplorer({
             </div>
 
             {/* Hero Editorial Photo Card (hidden on narrow mobile to reach map faster) */}
-            <div className="hidden flex-col md:col-span-5 md:flex lg:col-span-4">
-              <div className="overflow-hidden rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-2">
+            <div className="hidden flex-col items-center justify-center md:col-span-6 md:flex lg:col-span-5">
+              <div className="w-full max-w-lg overflow-hidden rounded-xl border border-light-outline-variant bg-light-surface-container-lowest p-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/images/hero_diaspora_gathering.jpg"
                   alt="Gujarati-American neighbors sharing chai and sweets on a sunlit San Antonio patio"
-                  className="aspect-[16/10] w-full rounded-md object-cover"
+                  className="aspect-[4/3] w-full rounded-lg object-cover object-center"
                 />
-                <div className="flex items-center justify-between gap-3 px-2 pb-1 pt-2.5">
+                <div className="flex items-center justify-between gap-3 px-2 pb-1 pt-3">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span
                       className="material-symbols-outlined shrink-0 text-[18px] text-light-secondary"

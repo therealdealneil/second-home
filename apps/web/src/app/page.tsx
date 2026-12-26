@@ -26,14 +26,14 @@ function HomeFallback() {
     <div className="flex flex-1 flex-col">
       <SiteHeader />
       <div className="border-b border-light-outline-variant bg-light-surface-container-low">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-5 md:grid-cols-12 md:px-8 lg:py-7">
-          <div className="space-y-3 md:col-span-7 lg:col-span-8">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-5 md:grid-cols-12 md:gap-8 md:px-8 lg:py-8">
+          <div className="space-y-3 md:col-span-6 lg:col-span-7">
             <div className="h-7 w-56 animate-pulse rounded-full bg-light-surface-container-high" />
             <div className="h-16 w-full max-w-xl animate-pulse rounded-lg bg-light-surface-container-high" />
             <div className="h-12 w-full max-w-lg animate-pulse rounded-lg bg-light-surface-container" />
           </div>
-          <div className="hidden md:col-span-5 md:block lg:col-span-4">
-            <div className="aspect-[16/10] w-full animate-pulse rounded-lg bg-light-surface-container-high" />
+          <div className="hidden md:col-span-6 md:flex md:justify-center lg:col-span-5">
+            <div className="aspect-[4/3] w-full max-w-lg animate-pulse rounded-xl bg-light-surface-container-high" />
           </div>
         </div>
       </div>
