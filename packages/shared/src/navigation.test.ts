@@ -961,5 +961,33 @@ describe("mobile safety & telemetry helpers", () => {
       "Bearer",
       "[REDACTED]",
     ]);
+
+    // Regression: tracked removed values when substring survives, bracket-form query keys, idempotent redaction markers
+    const substringSurvivesLog = scrubSentryLog({
+      message: new String("Bearer abc123 for abc123-user"),
+      attributes: {
+        "sentry.message.parameter.0": "abc123",
+        "sentry.message.parameter.1": "abc123-user",
+      },
+    });
+    expect(substringSurvivesLog.message).toBe("Bearer [REDACTED] for abc123-user");
+    expect(substringSurvivesLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(substringSurvivesLog.attributes?.["sentry.message.parameter.1"]).toBe("abc123-user");
+
+    const bracketKeysEvent = scrubSentryEvent({
+      message: "token=[REDACTED]",
+      request: {
+        url: "https://example.com/?token[]=secret.token&lat[]=29.5",
+        query_string: { "token[]": "secret.token", page: "1" },
+      },
+    });
+    expect(scrubSentryEvent(bracketKeysEvent).message).toBe("token=[REDACTED]");
+    expect(bracketKeysEvent.request?.url).toBe(
+      "https://example.com/?token%5B%5D=%5BREDACTED%5D&lat%5B%5D=%5BREDACTED%5D",
+    );
+    expect(bracketKeysEvent.request?.query_string).toEqual({
+      "token[]": "[REDACTED]",
+      page: "1",
+    });
   });
 });

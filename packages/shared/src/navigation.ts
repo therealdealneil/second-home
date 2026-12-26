@@ -344,6 +344,7 @@ const TELEMETRY_SENSITIVE_KEY_PATTERN =
 
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalized = key
+    .replace(/\[([^\]]*)\]/g, (_, inner: string) => (inner ? `_${inner}` : ""))
     .replace(/[.-]/g, "_")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
@@ -462,10 +463,25 @@ function scrubInlineJsonObjects(input: string, depth = 0): string {
   return result;
 }
 
-/**
- * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
- */
-export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
+function recordRemovedSecret(removed: Set<string>, raw: string): void {
+  if (!raw || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
+    return;
+  }
+  removed.add(raw);
+  const bearerInner = /^(?:Basic|Bearer|Digest|Token|ApiKey)\s+(.+)$/i.exec(raw);
+  if (bearerInner?.[1]) {
+    recordRemovedSecret(removed, bearerInner[1]);
+  }
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    removed.add(raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"));
+  }
+}
+
+function scrubTelemetryTextWithRemoved(
+  input: string,
+  depth = 0,
+): { text: string; removed: Set<string> } {
+  const removed = new Set<string>();
   const scrubbedJson =
     depth >= 2
       ? isJsonShapedString(input.trim())
@@ -473,33 +489,75 @@ export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
         : null
       : scrubSerializedJsonIfApplicable(input);
   if (scrubbedJson !== null) {
-    return scrubbedJson;
+    return { text: scrubbedJson, removed };
   }
   const withScrubbedInlineJson = scrubInlineJsonObjects(input, depth);
   const withScrubbedUrls = withScrubbedInlineJson.replace(EMBEDDED_URL_PATTERN, (match) =>
     depth >= 2 ? "[REDACTED]" : scrubUrlOrQueryString(match, depth + 1),
   );
   const valuePattern =
-    `(?:(?:Basic|Bearer|Digest|Token|ApiKey)\\s+)?(?:` +
-    `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+` +
-    `)`;
+    `(?:\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|` +
+    `(?:Basic|Bearer|Digest|Token|ApiKey)\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
+    `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
   const keyEqualsRegex = new RegExp(`\\b([A-Za-z0-9_.-]+)=(${valuePattern})`, "gi");
   const keyColonRegex = new RegExp(
     `\\b([A-Za-z0-9_.-]+):\\s*(?![A-Za-z0-9_.-]+:(?:\\s|$))(${valuePattern})`,
     "gi",
   );
   const withScrubbedKeyValues = withScrubbedUrls
-    .replace(keyEqualsRegex, (match, k: string, v: string) =>
-      isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
-        ? `${k}=[REDACTED]`
-        : match,
-    )
-    .replace(keyColonRegex, (match, k: string, v: string) =>
-      isSensitiveTelemetryKey(k) && v !== "[REDACTED]" && v !== "%5BREDACTED%5D"
-        ? `${k}: [REDACTED]`
-        : match,
-    );
-  return scrubSensitiveText(withScrubbedKeyValues);
+    .replace(keyEqualsRegex, (match, k: string, v: string) => {
+      if (
+        isSensitiveTelemetryKey(k) &&
+        v !== "[REDACTED]" &&
+        v !== "%5BREDACTED%5D" &&
+        v !== "[PHONE_REDACTED]" &&
+        v !== "[COORD_REDACTED]"
+      ) {
+        recordRemovedSecret(removed, v);
+        return `${k}=[REDACTED]`;
+      }
+      return match;
+    })
+    .replace(keyColonRegex, (match, k: string, v: string) => {
+      if (
+        isSensitiveTelemetryKey(k) &&
+        v !== "[REDACTED]" &&
+        v !== "%5BREDACTED%5D" &&
+        v !== "[PHONE_REDACTED]" &&
+        v !== "[COORD_REDACTED]"
+      ) {
+        recordRemovedSecret(removed, v);
+        return `${k}: [REDACTED]`;
+      }
+      return match;
+    });
+
+  const finalText = withScrubbedKeyValues
+    .replace(TELEMETRY_BEARER_PATTERN, (match) => {
+      recordRemovedSecret(removed, match);
+      return "Bearer [REDACTED]";
+    })
+    .replace(TELEMETRY_PHONE_PATTERN, (match) => {
+      const digitCount = match.replace(/\D/g, "").length;
+      if (digitCount >= 7 && digitCount <= 15) {
+        removed.add(match);
+        return "[PHONE_REDACTED]";
+      }
+      return match;
+    })
+    .replace(TELEMETRY_COORD_PATTERN, (match) => {
+      removed.add(match);
+      return "[COORD_REDACTED]";
+    });
+
+  return { text: finalText, removed };
+}
+
+/**
+ * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
+ */
+export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
+  return scrubTelemetryTextWithRemoved(input, depth).text;
 }
 
 function safeEncodeComponent(value: string): string {
@@ -737,18 +795,14 @@ export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0
   );
 }
 
-function redactCorrelatedValue(
-  item: unknown,
-  rawMessage: string,
-  scrubbedMessage: string,
-): unknown {
+function redactCorrelatedValue(item: unknown, removed: Set<string>): unknown {
   const text =
     typeof item === "string"
       ? item
       : typeof item === "number" && Number.isFinite(item)
         ? String(item)
         : null;
-  if (text !== null && rawMessage.includes(text) && !scrubbedMessage.includes(text)) {
+  if (text !== null && removed.has(text)) {
     return "[REDACTED]";
   }
   return item;
@@ -761,9 +815,8 @@ export function scrubSentryBreadcrumb<
   T extends { message?: string; data?: Record<string, unknown> },
 >(breadcrumb: T): T {
   const rawMessage = asStringValue(breadcrumb.message);
-  const rawMessageScrubbed =
-    rawMessage !== undefined ? scrubTelemetryTextWithUrls(rawMessage) : undefined;
-  let scrubbedMessage = rawMessageScrubbed;
+  const rawResult = rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage) : null;
+  let scrubbedMessage = rawResult?.text;
   let scrubbedData = breadcrumb.data
     ? (sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown>)
     : undefined;
@@ -776,16 +829,16 @@ export function scrubSentryBreadcrumb<
     /%[sdifoO]/.test(rawArgs[0])
   ) {
     const resolvedFromArgs = formatLogEntryTemplate(rawArgs[0], rawArgs.slice(1));
-    const scrubbedFromArgs = scrubTelemetryTextWithUrls(resolvedFromArgs);
-    if (scrubbedFromArgs !== resolvedFromArgs) {
-      scrubbedMessage = scrubbedFromArgs;
+    const argsResult = scrubTelemetryTextWithRemoved(resolvedFromArgs);
+    if (argsResult.text !== resolvedFromArgs) {
+      scrubbedMessage = argsResult.text;
       const placeholderCount = (rawArgs[0].match(/%[sdifoO]/g) ?? []).length;
       if (scrubbedData && Array.isArray(scrubbedData.arguments)) {
         scrubbedData = {
           ...scrubbedData,
           arguments: scrubbedData.arguments.map((arg, idx) =>
             idx >= 1 && idx <= placeholderCount
-              ? redactCorrelatedValue(arg, resolvedFromArgs, scrubbedFromArgs)
+              ? redactCorrelatedValue(arg, argsResult.removed)
               : arg,
           ),
         };
@@ -794,17 +847,14 @@ export function scrubSentryBreadcrumb<
   }
 
   if (
-    rawMessage !== undefined &&
-    rawMessageScrubbed !== undefined &&
-    rawMessageScrubbed !== rawMessage &&
+    rawResult &&
+    rawResult.removed.size > 0 &&
     scrubbedData &&
     Array.isArray(scrubbedData.arguments)
   ) {
     scrubbedData = {
       ...scrubbedData,
-      arguments: scrubbedData.arguments.map((arg) =>
-        redactCorrelatedValue(arg, rawMessage, rawMessageScrubbed),
-      ),
+      arguments: scrubbedData.arguments.map((arg) => redactCorrelatedValue(arg, rawResult.removed)),
     };
   }
 
@@ -936,21 +986,16 @@ export function scrubSentryEvent<
             (typeof event.logentry.message === "string" && Array.isArray(event.logentry.params)
               ? formatLogEntryTemplate(event.logentry.message, event.logentry.params)
               : event.logentry.message);
-          const scrubbedLogEntryMsg =
+          const logEntryResult =
             typeof rawLogEntryMsg === "string"
-              ? scrubTelemetryTextWithUrls(rawLogEntryMsg)
-              : undefined;
+              ? scrubTelemetryTextWithRemoved(rawLogEntryMsg)
+              : null;
           let scrubbedParams = Array.isArray(event.logentry.params)
             ? (sanitizeTelemetryContext(event.logentry.params) as unknown[])
             : undefined;
-          if (
-            scrubbedParams &&
-            typeof rawLogEntryMsg === "string" &&
-            typeof scrubbedLogEntryMsg === "string" &&
-            scrubbedLogEntryMsg !== rawLogEntryMsg
-          ) {
+          if (scrubbedParams && logEntryResult && logEntryResult.removed.size > 0) {
             scrubbedParams = scrubbedParams.map((param) =>
-              redactCorrelatedValue(param, rawLogEntryMsg, scrubbedLogEntryMsg),
+              redactCorrelatedValue(param, logEntryResult.removed),
             );
           }
           return {
@@ -1126,22 +1171,16 @@ export function scrubSentryLog<
   },
 >(log: T): T {
   const rawMessage = asStringValue(log.message);
-  const scrubbedMessage =
-    rawMessage !== undefined ? scrubTelemetryTextWithUrls(rawMessage) : undefined;
+  const logResult = rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage) : null;
   let scrubbedAttributes = log.attributes
     ? (sanitizeTelemetryContext(log.attributes) as Record<string, unknown>)
     : undefined;
 
-  if (
-    rawMessage !== undefined &&
-    scrubbedMessage !== undefined &&
-    scrubbedMessage !== rawMessage &&
-    scrubbedAttributes
-  ) {
+  if (logResult && logResult.removed.size > 0 && scrubbedAttributes) {
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
         if (attrKey.startsWith("sentry.message.parameter.")) {
-          return [attrKey, redactCorrelatedValue(attrValue, rawMessage, scrubbedMessage)];
+          return [attrKey, redactCorrelatedValue(attrValue, logResult.removed)];
         }
         return [attrKey, attrValue];
       }),
@@ -1150,7 +1189,7 @@ export function scrubSentryLog<
 
   return {
     ...log,
-    ...(scrubbedMessage !== undefined ? { message: scrubbedMessage } : {}),
+    ...(logResult !== null ? { message: logResult.text } : {}),
     ...(scrubbedAttributes ? { attributes: scrubbedAttributes } : {}),
   };
 }
