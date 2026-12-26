@@ -9,7 +9,11 @@ import {
 } from "@second-home/shared";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { summarizeVisibleClusters } from "@/lib/explorerHelpers";
+import {
+  aggregateNeighborhoodSummaries,
+  summarizeVisibleClusters,
+  type NeighborhoodSummary,
+} from "@/lib/explorerHelpers";
 import { CommunityPinsPanel } from "./CommunityPinsPanel";
 import { GujaratOriginPicker } from "./GujaratOriginPicker";
 import { HexClusterDetailCard } from "./HexClusterDetailCard";
@@ -60,8 +64,8 @@ export function WebPreviewExplorer({
   const [source, setSource] = useState<"live" | "preview">(initialSource);
   const [error, setError] = useState<string | undefined>(initialError);
   const [isLoading, setIsLoading] = useState(false);
-  const [selectedHexId, setSelectedHexId] = useState<string | null>(
-    initialCells[0]?.h3Index ?? null,
+  const [selectedNeighborhoodName, setSelectedNeighborhoodName] = useState<string | null>(
+    () => aggregateNeighborhoodSummaries(initialCells)[0]?.name ?? null,
   );
   const [showCommunityPins, setShowCommunityPins] = useState(false);
   const [activeSideTab, setActiveSideTab] = useState<"clusters" | "spots">("clusters");
@@ -111,13 +115,14 @@ export function WebPreviewExplorer({
           throw new Error(body.message ?? "Unable to load neighborhood clusters.");
         }
         const nextCells = Array.isArray(body.cells) ? body.cells : [];
+        const nextNeighborhoods = aggregateNeighborhoodSummaries(nextCells);
         setCells(nextCells);
         setLoadedOrigin(selectedOriginRef.current);
         setSource(body.source === "live" ? "live" : "preview");
-        setSelectedHexId((prev) =>
-          prev && nextCells.some((cell) => cell.h3Index === prev)
+        setSelectedNeighborhoodName((prev) =>
+          prev && nextNeighborhoods.some((n) => n.name === prev)
             ? prev
-            : (nextCells[0]?.h3Index ?? null),
+            : (nextNeighborhoods[0]?.name ?? null),
         );
       })
       .catch((err: unknown) => {
@@ -129,7 +134,7 @@ export function WebPreviewExplorer({
         );
         setCells([]);
         setLoadedOrigin(selectedOriginRef.current);
-        setSelectedHexId(null);
+        setSelectedNeighborhoodName(null);
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -201,6 +206,8 @@ export function WebPreviewExplorer({
     window.history.replaceState(null, "", nextUrl.toString());
   }, []);
 
+  const neighborhoods = useMemo(() => aggregateNeighborhoodSummaries(cells), [cells]);
+
   const handleJumpNeighborhood = useCallback(
     (target: { name: string | null; lat: number; lng: number; zoom: number }) => {
       setActiveNeighborhood(target.name);
@@ -210,24 +217,21 @@ export function WebPreviewExplorer({
         return;
       }
 
-      const matchingCells = cells
-        .filter((cell) => cell.neighborhoodName === target.name)
-        .sort((a, b) => b.householdCount - a.householdCount);
-      const bestCell = matchingCells[0];
-      if (bestCell) {
-        setSelectedHexId(bestCell.h3Index);
+      const match = neighborhoods.find((n) => n.name === target.name);
+      if (match) {
+        setSelectedNeighborhoodName(match.name);
         setActiveSideTab("clusters");
       }
 
       flyNonceRef.current += 1;
       setFlyToTarget({
-        lat: bestCell ? bestCell.center.lat : target.lat,
-        lng: bestCell ? bestCell.center.lng : target.lng,
+        lat: match ? match.center.lat : target.lat,
+        lng: match ? match.center.lng : target.lng,
         zoom: target.zoom,
         nonce: flyNonceRef.current,
       });
     },
-    [cells],
+    [neighborhoods],
   );
 
   const openAppModal = useCallback(() => {
@@ -240,28 +244,32 @@ export function WebPreviewExplorer({
     setIsWaitlistOpen(true);
   }, []);
 
+  const handleSelectNeighborhood = useCallback((neighborhood: NeighborhoodSummary) => {
+    setSelectedNeighborhoodName(neighborhood.name);
+    setActiveNeighborhood(neighborhood.name);
+    setActiveSideTab("clusters");
+    flyNonceRef.current += 1;
+    setFlyToTarget({
+      lat: neighborhood.center.lat,
+      lng: neighborhood.center.lng,
+      zoom: 11.8,
+      nonce: flyNonceRef.current,
+    });
+  }, []);
+
   const handleSelectNeighborhoodByName = useCallback(
     (name: string) => {
-      const match = cells.find((cell) => cell.neighborhoodName === name);
+      const match = neighborhoods.find((n) => n.name === name);
       if (match) {
-        setSelectedHexId(match.h3Index);
-        setActiveNeighborhood(match.neighborhoodName);
-        setActiveSideTab("clusters");
-        flyNonceRef.current += 1;
-        setFlyToTarget({
-          lat: match.center.lat,
-          lng: match.center.lng,
-          zoom: 12.2,
-          nonce: flyNonceRef.current,
-        });
+        handleSelectNeighborhood(match);
       }
     },
-    [cells],
+    [handleSelectNeighborhood, neighborhoods],
   );
 
-  const selectedCell = useMemo(
-    () => cells.find((cell) => cell.h3Index === selectedHexId) ?? null,
-    [cells, selectedHexId],
+  const selectedNeighborhood = useMemo(
+    () => neighborhoods.find((n) => n.name === selectedNeighborhoodName) ?? null,
+    [neighborhoods, selectedNeighborhoodName],
   );
 
   const selectedPin = useMemo(
@@ -473,12 +481,9 @@ export function WebPreviewExplorer({
             <div className="min-h-[380px] min-w-0 lg:col-span-8 lg:min-h-[520px]">
               <SanAntonioHexMap
                 cells={cells}
-                selectedHexId={selectedHexId}
-                onSelectHex={(cell) => {
-                  setSelectedHexId(cell.h3Index);
-                  setActiveNeighborhood(cell.neighborhoodName);
-                  setActiveSideTab("clusters");
-                }}
+                neighborhoods={neighborhoods}
+                selectedNeighborhoodName={selectedNeighborhoodName}
+                onSelectNeighborhood={handleSelectNeighborhood}
                 flyToTarget={flyToTarget}
                 fitBoundsNonce={fitBoundsNonce}
                 communityPins={visibleCommunityPins}
@@ -521,7 +526,7 @@ export function WebPreviewExplorer({
                       : "text-light-on-surface-variant hover:text-light-on-surface"
                   }`}
                 >
-                  Neighbors ({cells.length})
+                  Neighbors ({neighborhoods.length})
                 </button>
                 <button
                   id="tab-spots"
@@ -558,7 +563,8 @@ export function WebPreviewExplorer({
                 >
                   <HexClusterDetailCard
                     cells={cells}
-                    selectedCell={selectedCell}
+                    neighborhoods={neighborhoods}
+                    selectedNeighborhood={selectedNeighborhood}
                     selectedOrigin={displayOrigin}
                     source={source}
                     isLoading={isLoading}
