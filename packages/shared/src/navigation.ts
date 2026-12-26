@@ -363,14 +363,118 @@ export function scrubSensitiveText(input: string): string {
     .replace(TELEMETRY_COORD_PATTERN, "[COORD_REDACTED]");
 }
 
+const CORRELATION_ID_KEY_PATTERN = /^(trace_?id|span_?id|parent_?span_?id|profile_?id)$/i;
+const VALID_CORRELATION_ID_PATTERN =
+  /^[0-9a-f]{16,32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const URL_BEARING_KEY_PATTERN = /(url|href|path|endpoint|from|to|query)/i;
+
+function safeDecodeComponent(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, " "));
+  } catch {
+    return value;
+  }
+}
+
+function sanitizeQuerySegment(rawQuery: string): string {
+  if (!rawQuery) {
+    return "";
+  }
+  return rawQuery
+    .split("&")
+    .map((part) => {
+      if (!part) {
+        return "";
+      }
+      const eqIdx = part.indexOf("=");
+      if (eqIdx === -1) {
+        return encodeURIComponent(scrubSensitiveText(safeDecodeComponent(part)));
+      }
+      const rawKey = part.slice(0, eqIdx);
+      const rawVal = part.slice(eqIdx + 1);
+      const decodedKey = safeDecodeComponent(rawKey);
+      const decodedVal = safeDecodeComponent(rawVal);
+      const safeVal = isSensitiveTelemetryKey(decodedKey)
+        ? "[REDACTED]"
+        : scrubSensitiveText(decodedVal);
+      return `${encodeURIComponent(decodedKey)}=${encodeURIComponent(safeVal)}`;
+    })
+    .join("&");
+}
+
+/**
+ * Scrubs sensitive query parameters and encoded coordinates/phones/tokens from URLs or query strings.
+ */
+export function scrubUrlOrQueryString(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return input;
+  }
+
+  const httpMethodMatch = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)$/i.exec(trimmed);
+  if (httpMethodMatch) {
+    const [, method, target] = httpMethodMatch;
+    return `${method} ${scrubUrlOrQueryString(target!)}`;
+  }
+
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/")) {
+    const hashIdx = trimmed.indexOf("#");
+    const withoutHash = hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx);
+    const rawHash = hashIdx === -1 ? "" : trimmed.slice(hashIdx + 1);
+    const queryIdx = withoutHash.indexOf("?");
+    const basePart = queryIdx === -1 ? withoutHash : withoutHash.slice(0, queryIdx);
+    const rawQuery = queryIdx === -1 ? "" : withoutHash.slice(queryIdx + 1);
+
+    let safeBase = basePart;
+    if (/^https?:\/\//i.test(basePart)) {
+      const schemeEnd = basePart.indexOf("://") + 3;
+      const pathStart = basePart.indexOf("/", schemeEnd);
+      if (pathStart !== -1) {
+        const origin = basePart.slice(0, pathStart);
+        const path = basePart.slice(pathStart);
+        safeBase = `${origin}${scrubSensitiveText(safeDecodeComponent(path))}`;
+      }
+    } else {
+      safeBase = scrubSensitiveText(safeDecodeComponent(basePart));
+    }
+
+    const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery)}` : "";
+    const safeHash = rawHash ? `#${scrubSensitiveText(safeDecodeComponent(rawHash))}` : "";
+    return `${safeBase}${safeQuery}${safeHash}`;
+  }
+
+  if (trimmed.includes("=") && !/\s/.test(trimmed.split("=")[0] ?? "")) {
+    const rawQuery = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
+    const serialized = sanitizeQuerySegment(rawQuery);
+    return trimmed.startsWith("?") ? `?${serialized}` : serialized;
+  }
+
+  return scrubSensitiveText(input);
+}
+
 /**
  * Recursively redacts sensitive keys and text values from telemetry context objects.
  */
 export function sanitizeTelemetryContext(value: unknown, key?: string, depth = 0): unknown {
+  if (
+    key &&
+    CORRELATION_ID_KEY_PATTERN.test(key) &&
+    typeof value === "string" &&
+    VALID_CORRELATION_ID_PATTERN.test(value)
+  ) {
+    return value;
+  }
   if (key && isSensitiveTelemetryKey(key)) {
     return "[REDACTED]";
   }
   if (typeof value === "string") {
+    if (
+      (key && URL_BEARING_KEY_PATTERN.test(key)) ||
+      /^https?:\/\//i.test(value) ||
+      (value.startsWith("/") && value.includes("?"))
+    ) {
+      return scrubUrlOrQueryString(value);
+    }
     return scrubSensitiveText(value);
   }
   if (value === null || typeof value !== "object") {
@@ -448,13 +552,49 @@ export function scrubSentryEvent<
           request: {
             ...event.request,
             ...(typeof event.request.url === "string"
-              ? { url: scrubSensitiveText(event.request.url) }
+              ? { url: scrubUrlOrQueryString(event.request.url) }
               : {}),
             ...(typeof event.request.query_string === "string"
-              ? { query_string: scrubSensitiveText(event.request.query_string) }
+              ? { query_string: scrubUrlOrQueryString(event.request.query_string) }
               : {}),
           },
         }
+      : {}),
+  };
+}
+
+/**
+ * Scrubs sensitive URL parameters and text from a Sentry span while preserving span identifiers.
+ */
+export function scrubSentrySpan<
+  T extends {
+    description?: string;
+    data?: Record<string, unknown>;
+  },
+>(span: T): T {
+  return {
+    ...span,
+    ...(typeof span.description === "string"
+      ? { description: scrubUrlOrQueryString(span.description) }
+      : {}),
+    ...(span.data ? { data: sanitizeTelemetryContext(span.data) as Record<string, unknown> } : {}),
+  };
+}
+
+/**
+ * Scrubs sensitive text and attributes from a Sentry structured log record.
+ */
+export function scrubSentryLog<
+  T extends {
+    message?: string;
+    attributes?: Record<string, unknown>;
+  },
+>(log: T): T {
+  return {
+    ...log,
+    ...(typeof log.message === "string" ? { message: scrubSensitiveText(log.message) } : {}),
+    ...(log.attributes
+      ? { attributes: sanitizeTelemetryContext(log.attributes) as Record<string, unknown> }
       : {}),
   };
 }

@@ -1,4 +1,9 @@
-import { scrubSentryBreadcrumb, scrubSentryEvent } from "@second-home/shared";
+import {
+  scrubSentryBreadcrumb,
+  scrubSentryEvent,
+  scrubSentryLog,
+  scrubSentrySpan,
+} from "@second-home/shared";
 import * as Sentry from "@sentry/react-native";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -22,6 +27,8 @@ Sentry.init({
   replaysOnErrorSampleRate: 1.0,
   beforeSend: (event) => scrubSentryEvent(event),
   beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
+  beforeSendSpan: (span) => scrubSentrySpan(span),
+  beforeSendLog: (log) => scrubSentryLog(log),
 });
 
 function NotificationNavigationBridge() {
