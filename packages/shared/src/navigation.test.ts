@@ -3097,6 +3097,32 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(objectQuerySigV4.extra).toEqual({ copy: "[REDACTED]", filter: "recent" });
 
+    // Quoted keys in template placeholders must mark sensitive params in events, breadcrumbs, and logs
+    const quotedTemplateEvent = scrubSentryEvent({
+      logentry: {
+        message: '"token": %o',
+        params: [{ value: "opaqueQuotedParamSecret" }],
+      },
+    });
+    expect(quotedTemplateEvent.logentry?.params).toEqual(["[REDACTED]"]);
+
+    const quotedTemplateBc = scrubSentryBreadcrumb({
+      message: '"token": %o',
+      data: {
+        arguments: ['"token": %o', { value: "opaqueQuotedBcSecret" }],
+      },
+    });
+    expect(quotedTemplateBc.data?.arguments).toEqual(['"token": [REDACTED]', "[REDACTED]"]);
+
+    const quotedTemplateLog = scrubSentryLog({
+      message: '"token": opaqueQuotedLogSecret',
+      attributes: {
+        "sentry.message.template": '"token": %s',
+        "sentry.message.parameter.0": "opaqueQuotedLogSecret",
+      },
+    });
+    expect(quotedTemplateLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+
     // Matching a retained secret during an active overflow window must renew its retention
     const renewDuringOverflow = createScopedSentryScrubbers(2);
     renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });

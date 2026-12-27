@@ -1968,14 +1968,14 @@ function collectSensitiveTemplateParamIndices(template: string, paramsLength: nu
     }
     const prefix = template.slice(0, match.index);
     const assignMatch =
-      /(?:^|[\s"'&,;({[?#])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*[:=][ \t]*["']?$/.exec(
+      /(?:^|[\s&,;({[?#])(["']?)([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)\1[ \t]*[:=][ \t]*["']?$/.exec(
         prefix,
       );
     const schemeMatch =
       /(?:^|[\s"'&,;({[])(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \t]+["']?$/i.exec(
         prefix,
       );
-    if ((assignMatch?.[1] && isSensitiveTelemetryKey(assignMatch[1])) || schemeMatch) {
+    if ((assignMatch?.[2] && isSensitiveTelemetryKey(assignMatch[2])) || schemeMatch) {
       sensitiveIndices.add(targetIdx);
     }
   }

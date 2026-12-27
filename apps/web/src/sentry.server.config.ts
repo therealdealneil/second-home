@@ -8,6 +8,20 @@ type PendingSpanScrubber = {
 
 const scopeScrubbers = new WeakMap<object, ReturnType<typeof createScopedSentryScrubbers>>();
 const spanIdScrubbers = new Map<string, PendingSpanScrubber>();
+const transactionScrubbers = new Map<string, ReturnType<typeof createScopedSentryScrubbers>>();
+
+function bindTransactionScrubber(
+  spanId: string,
+  scrubbers: ReturnType<typeof createScopedSentryScrubbers>,
+): void {
+  if (!transactionScrubbers.has(spanId) && transactionScrubbers.size >= 10000) {
+    const oldestKey = transactionScrubbers.keys().next().value;
+    if (oldestKey !== undefined) {
+      transactionScrubbers.delete(oldestKey);
+    }
+  }
+  transactionScrubbers.set(spanId, scrubbers);
+}
 
 function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
   const scope = Sentry.getIsolationScope();
@@ -132,11 +146,12 @@ Sentry.init({
   beforeSend: (event) => getRequestScrubbers().scrubEvent(event),
   beforeSendTransaction: (event) => {
     const traceSpanId = (event.contexts?.trace as { span_id?: unknown } | undefined)?.span_id;
-    const pending = typeof traceSpanId === "string" ? spanIdScrubbers.get(traceSpanId) : undefined;
+    const bound =
+      typeof traceSpanId === "string" ? transactionScrubbers.get(traceSpanId) : undefined;
     if (typeof traceSpanId === "string") {
-      spanIdScrubbers.delete(traceSpanId);
+      transactionScrubbers.delete(traceSpanId);
     }
-    const scrubbers = pending?.scrubbers ?? getRequestScrubbers();
+    const scrubbers = bound ?? getRequestScrubbers();
     return scrubbers.scrubEvent(event);
   },
   beforeBreadcrumb: (breadcrumb, hint) => {
@@ -156,14 +171,21 @@ Sentry.init({
 });
 
 Sentry.getClient()?.on("spanStart", (span) => {
+  if (!span.isRecording()) {
+    return;
+  }
   const scrubbers = getRequestScrubbers();
   const spanJson = Sentry.spanToJSON(span) as {
     span_id?: string;
+    parent_span_id?: string;
     data?: Record<string, unknown>;
     attributes?: Record<string, unknown>;
   };
   if (typeof spanJson.span_id === "string" && spanJson.span_id) {
     bindSpanScrubbers(spanJson.span_id, scrubbers);
+    if (!spanJson.parent_span_id) {
+      bindTransactionScrubber(spanJson.span_id, scrubbers);
+    }
   }
   const data = spanJson.data ?? spanJson.attributes;
   let firstSeededUrl: string | undefined;
