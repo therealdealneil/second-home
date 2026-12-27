@@ -1,4 +1,4 @@
-import { createScopedSentryScrubbers, scrubSentryLog, scrubSentrySpan } from "@second-home/shared";
+import { createScopedSentryScrubbers, scrubSentryLog } from "@second-home/shared";
 import * as Sentry from "@sentry/react-native";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -11,7 +11,7 @@ import { warmUpDeviceAttestation } from "@/lib/attestation";
 import { subscribeToNotificationResponses } from "@/lib/notifications";
 import { AppFlowProvider } from "@/state/AppFlowContext";
 
-const { scrubBreadcrumb, scrubEvent } = createScopedSentryScrubbers();
+const { scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
 
 Sentry.init({
   dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
@@ -29,7 +29,7 @@ Sentry.init({
     breadcrumb.category === "touch" || breadcrumb.category === "ui.multiClick"
       ? null
       : scrubBreadcrumb(breadcrumb),
-  beforeSendSpan: (span) => scrubSentrySpan(span),
+  beforeSendSpan: (span) => scrubSpan(span),
   beforeSendLog: (log) => scrubSentryLog(log),
 });
 

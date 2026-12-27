@@ -1610,5 +1610,80 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(partialShadowEvent.extra).toEqual({ copy: "[REDACTED]" });
     expect(partialShadowEvent.request?.data).toEqual({ password: "[REDACTED]" });
+
+    // Passwords containing marker text must still be tracked and redacted across copies
+    const markerInPasswordEvent = scrubSentryEvent({
+      extra: {
+        password: "***REDACTED_SECRET_ASSIGNMENT***",
+        copy: "***REDACTED_SECRET_ASSIGNMENT***",
+      },
+    });
+    expect(markerInPasswordEvent.extra).toEqual({
+      password: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Numeric coordinate copies must be redacted while preserving frame lineno/colno
+    const numericCoordEvent = scrubSentryEvent({
+      extra: {
+        lat: 29.5215,
+        lng: -98.5647,
+        copy: [29.5215, -98.5647],
+      },
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [{ filename: "app.js", lineno: 29.5215, colno: 12 }],
+            },
+          },
+        ],
+      },
+    });
+    expect(numericCoordEvent.extra).toEqual({
+      lat: "[REDACTED]",
+      lng: "[REDACTED]",
+      copy: ["[REDACTED]", "[REDACTED]"],
+    });
+    expect(numericCoordEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]).toEqual({
+      filename: "app.js",
+      lineno: 29.5215,
+      colno: 12,
+    });
+
+    // Sensitive template parameters inside quotes must be redacted
+    const quotedParamEvent = scrubSentryEvent({
+      logentry: {
+        message: 'token="%s"',
+        params: [{ value: "opaqueSecret" }],
+      },
+      extra: { copy: "opaqueSecret" },
+    });
+    expect(quotedParamEvent.logentry?.params).toEqual(["[REDACTED]"]);
+    expect(quotedParamEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // Complete secret tracking must apply to original field values in breadcrumbs, spans, and logs
+    const partialShadowBreadcrumb = scrubSentryBreadcrumb({
+      message: "token=alpha",
+      data: { copy: "alpha omega", password: "alpha omega" },
+    });
+    expect(partialShadowBreadcrumb.data).toEqual({
+      copy: "[REDACTED]",
+      password: "[REDACTED]",
+    });
+
+    const partialShadowSpan = scrubSentrySpan({
+      description: "/?token=alpha",
+      data: { copy: "alpha omega", password: "alpha omega" },
+      attributes: { copy: "alpha omega", password: "alpha omega" },
+    });
+    expect(partialShadowSpan.data).toEqual({ copy: "[REDACTED]", password: "[REDACTED]" });
+    expect(partialShadowSpan.attributes).toEqual({ copy: "[REDACTED]", password: "[REDACTED]" });
+
+    const partialShadowLog = scrubSentryLog({
+      message: "token=alpha",
+      attributes: { copy: "alpha omega", password: "alpha omega" },
+    });
+    expect(partialShadowLog.attributes).toEqual({ copy: "[REDACTED]", password: "[REDACTED]" });
   });
 });

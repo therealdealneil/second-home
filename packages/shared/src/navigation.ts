@@ -546,7 +546,9 @@ function recordRemovedSecret(
     raw.length < 2 ||
     raw === "[REDACTED]" ||
     raw === "%5BREDACTED%5D" ||
-    raw.includes("[REDACTED")
+    raw === "[PHONE_REDACTED]" ||
+    raw === "[COORD_REDACTED]" ||
+    raw === "[TRUNCATED]"
   ) {
     return;
   }
@@ -1355,6 +1357,16 @@ export function sanitizeTelemetryContext(
     }
     return scrubTelemetryTextWithRemoved(stringValue, 0, tracker).text;
   }
+  if (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    tracker &&
+    tracker.removed.size > 0 &&
+    !(key && SENTRY_NUMERIC_KEYS.has(key)) &&
+    tracker.removed.has(String(value))
+  ) {
+    return "[REDACTED]";
+  }
   if (value === null || typeof value !== "object") {
     return value;
   }
@@ -1483,9 +1495,11 @@ function collectSensitiveTemplateParamIndices(template: string, paramsLength: nu
     }
     const prefix = template.slice(0, match.index);
     const assignMatch =
-      /(?:^|[\s"'&,;({[])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*[:=][ \t]*$/.exec(prefix);
+      /(?:^|[\s"'&,;({[])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*[:=][ \t]*["']?$/.exec(
+        prefix,
+      );
     const schemeMatch =
-      /(?:^|[\s"'&,;({[])(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \t]+$/i.exec(
+      /(?:^|[\s"'&,;({[])(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \t]+["']?$/i.exec(
         prefix,
       );
     if ((assignMatch?.[1] && isSensitiveTelemetryKey(assignMatch[1])) || schemeMatch) {
@@ -1495,13 +1509,9 @@ function collectSensitiveTemplateParamIndices(template: string, paramsLength: nu
   return sensitiveIndices;
 }
 
-/**
- * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like breadcrumb.
- */
-export function scrubSentryBreadcrumb<
+function runScrubSentryBreadcrumbPass<
   T extends { message?: string; data?: Record<string, unknown> },
->(breadcrumb: T, sharedTracker?: TelemetryRedactionTracker): T {
-  const tracker = sharedTracker ?? createRedactionTracker();
+>(breadcrumb: T, tracker: TelemetryRedactionTracker, forceRedactArgs: boolean): T {
   const rawMessage = asStringValue(breadcrumb.message);
   const rawResult =
     rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage, 0, tracker) : null;
@@ -1526,7 +1536,7 @@ export function scrubSentryBreadcrumb<
     for (const argIdx of sensitiveArgIndices) {
       collectSensitiveScalars(rawArgs[argIdx + 1], tracker);
     }
-    if (argsResult.text !== resolvedFromArgs || sensitiveArgIndices.size > 0) {
+    if (argsResult.text !== resolvedFromArgs || sensitiveArgIndices.size > 0 || forceRedactArgs) {
       scrubbedMessage = argsResult.text;
       if (scrubbedData && Array.isArray(scrubbedData.arguments)) {
         scrubbedData = {
@@ -1534,7 +1544,7 @@ export function scrubSentryBreadcrumb<
           arguments: scrubbedData.arguments.map((arg, idx) =>
             idx > 0 && sensitiveArgIndices.has(idx - 1)
               ? "[REDACTED]"
-              : argsResult.wholeValueRedacted
+              : argsResult.wholeValueRedacted || forceRedactArgs
                 ? "[REDACTED]"
                 : redactCorrelatedValue(arg, tracker.removed),
           ),
@@ -1543,8 +1553,8 @@ export function scrubSentryBreadcrumb<
     }
   }
 
-  if ((tracker.removed.size > 0 || tracker.wholeValueRedacted) && scrubbedData) {
-    if (tracker.wholeValueRedacted && Array.isArray(scrubbedData.arguments)) {
+  if ((tracker.removed.size > 0 || tracker.wholeValueRedacted || forceRedactArgs) && scrubbedData) {
+    if ((tracker.wholeValueRedacted || forceRedactArgs) && Array.isArray(scrubbedData.arguments)) {
       scrubbedData = {
         ...scrubbedData,
         arguments: scrubbedData.arguments.map(() => "[REDACTED]"),
@@ -1573,6 +1583,25 @@ export function scrubSentryBreadcrumb<
   };
 }
 
+/**
+ * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like breadcrumb.
+ */
+export function scrubSentryBreadcrumb<
+  T extends { message?: string; data?: Record<string, unknown> },
+>(breadcrumb: T, sharedTracker?: TelemetryRedactionTracker): T {
+  const tracker = sharedTracker ?? createRedactionTracker();
+  const initialRemovedSize = tracker.removed.size;
+  const initialWholeRedacted = tracker.wholeValueRedacted;
+  const firstPass = runScrubSentryBreadcrumbPass(breadcrumb, tracker, false);
+  if (
+    tracker.removed.size === initialRemovedSize &&
+    tracker.wholeValueRedacted === initialWholeRedacted
+  ) {
+    return firstPass;
+  }
+  return runScrubSentryBreadcrumbPass(breadcrumb, tracker, tracker.wholeValueRedacted);
+}
+
 type SentryStackFrameLike = {
   filename?: string;
   abs_path?: string;
@@ -1590,9 +1619,26 @@ export const SENTRY_WEB_DATA_COLLECTION = {
   databaseQueryData: false,
   graphQL: { document: false, variables: false },
   genAI: { inputs: false, outputs: false },
-  // URL query parameter scrubbing is handled in beforeSend/beforeSendTransaction/
-  // beforeBreadcrumb/beforeSendSpan via scrubUrlOrQueryString so original secret
-  // values are captured for cross-field correlation before [REDACTED] replacement.
+  urlQueryParams: {
+    deny: [
+      "lat",
+      "lng",
+      "latlng",
+      "latitude",
+      "longitude",
+      "coord",
+      "coords",
+      "coordinate",
+      "coordinates",
+      "exact_current_geog",
+      "phone",
+      "phone_e164",
+      "token",
+      "access_token",
+      "secret",
+      "jwt",
+    ],
+  },
   httpHeaders: {
     request: { deny: ["authorization", "cookie", "set-cookie", "x-api-key"] },
     response: { deny: ["set-cookie"] },
@@ -1961,15 +2007,14 @@ export function scrubSentryEvent<
 /**
  * Scrubs sensitive URL parameters and text from legacy and streamed Sentry spans while preserving span IDs.
  */
-export function scrubSentrySpan<
+function runScrubSentrySpanPass<
   T extends {
     description?: string;
     data?: Record<string, unknown>;
     name?: string;
     attributes?: Record<string, unknown>;
   },
->(span: T, sharedTracker?: TelemetryRedactionTracker): T {
-  const tracker = sharedTracker ?? createRedactionTracker();
+>(span: T, tracker: TelemetryRedactionTracker): T {
   const scrubbedDescription =
     typeof span.description === "string"
       ? scrubUrlOrQueryString(span.description, 0, tracker)
@@ -1985,14 +2030,7 @@ export function scrubSentrySpan<
 
   return {
     ...span,
-    ...(scrubbedDescription !== undefined
-      ? {
-          description:
-            tracker.removed.size > 0
-              ? scrubUrlOrQueryString(scrubbedDescription, 0, tracker)
-              : scrubbedDescription,
-        }
-      : {}),
+    ...(scrubbedDescription !== undefined ? { description: scrubbedDescription } : {}),
     ...(scrubbedData
       ? {
           data:
@@ -2001,14 +2039,7 @@ export function scrubSentrySpan<
               : scrubbedData,
         }
       : {}),
-    ...(scrubbedName !== undefined
-      ? {
-          name:
-            tracker.removed.size > 0
-              ? scrubUrlOrQueryString(scrubbedName, 0, tracker)
-              : scrubbedName,
-        }
-      : {}),
+    ...(scrubbedName !== undefined ? { name: scrubbedName } : {}),
     ...(scrubbedAttributes
       ? {
           attributes:
@@ -2024,15 +2055,31 @@ export function scrubSentrySpan<
 }
 
 /**
- * Scrubs sensitive text and attributes from a Sentry structured log record.
+ * Scrubs sensitive URL parameters and text from legacy and streamed Sentry spans while preserving span IDs.
  */
-export function scrubSentryLog<
+export function scrubSentrySpan<
+  T extends {
+    description?: string;
+    data?: Record<string, unknown>;
+    name?: string;
+    attributes?: Record<string, unknown>;
+  },
+>(span: T, sharedTracker?: TelemetryRedactionTracker): T {
+  const tracker = sharedTracker ?? createRedactionTracker();
+  const initialRemovedSize = tracker.removed.size;
+  const firstPass = runScrubSentrySpanPass(span, tracker);
+  if (tracker.removed.size === initialRemovedSize) {
+    return firstPass;
+  }
+  return runScrubSentrySpanPass(span, tracker);
+}
+
+function runScrubSentryLogPass<
   T extends {
     message?: string | { valueOf(): string };
     attributes?: Record<string, unknown>;
   },
->(log: T): T {
-  const tracker = createRedactionTracker();
+>(log: T, tracker: TelemetryRedactionTracker, forceRedactParams: boolean): T {
   const rawMessage = asStringValue(log.message);
   const logResult =
     rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage, 0, tracker) : null;
@@ -2041,14 +2088,17 @@ export function scrubSentryLog<
     ? (sanitizeTelemetryContext(log.attributes, undefined, 0, tracker) as Record<string, unknown>)
     : undefined;
 
-  if ((tracker.removed.size > 0 || tracker.wholeValueRedacted) && scrubbedAttributes) {
+  if (
+    (tracker.removed.size > 0 || tracker.wholeValueRedacted || forceRedactParams) &&
+    scrubbedAttributes
+  ) {
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
         const nextKey = SENTRY_SCHEMA_KEYS.has(attrKey)
           ? attrKey
           : (redactCorrelatedValue(attrKey, tracker.removed) as string);
         if (attrKey.startsWith("sentry.message.parameter.")) {
-          if (tracker.wholeValueRedacted) {
+          if (tracker.wholeValueRedacted || forceRedactParams) {
             return [nextKey, "[REDACTED]"];
           }
           const redactedVal = redactCorrelatedValue(attrValue, tracker.removed);
@@ -2075,10 +2125,28 @@ export function scrubSentryLog<
 }
 
 /**
+ * Scrubs sensitive text and attributes from a Sentry structured log record.
+ */
+export function scrubSentryLog<
+  T extends {
+    message?: string | { valueOf(): string };
+    attributes?: Record<string, unknown>;
+  },
+>(log: T): T {
+  const tracker = createRedactionTracker();
+  const firstPass = runScrubSentryLogPass(log, tracker, false);
+  if (tracker.removed.size === 0 && !tracker.wholeValueRedacted) {
+    return firstPass;
+  }
+  return runScrubSentryLogPass(log, tracker, tracker.wholeValueRedacted);
+}
+
+/**
  * Creates paired Sentry breadcrumb and event scrubbers that retain a bounded ring of removed
  * breadcrumb secrets so later events correlate and redact copies without storing secrets in scope.
  */
 export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
+  seedUrl: (url: string) => void;
   scrubBreadcrumb: typeof scrubSentryBreadcrumb;
   scrubEvent: typeof scrubSentryEvent;
   scrubSpan: typeof scrubSentrySpan;
@@ -2109,6 +2177,16 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     return retained;
   };
   return {
+    seedUrl: (url: string) => {
+      if (!url) {
+        return;
+      }
+      const tracker = createRedactionTracker();
+      scrubUrlOrQueryString(url, 0, tracker);
+      if (tracker.removed.size > 0) {
+        recordBreadcrumbSecrets(tracker.removed);
+      }
+    },
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
       const retained = collectRetainedSecrets();
       const currentTracker = createRedactionTracker();

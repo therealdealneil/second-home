@@ -7,9 +7,9 @@ import * as Sentry from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
 
 describe("Sentry web SDK envelope scrubbing", () => {
-  it("redacts correlated query parameter secrets across event, breadcrumb, and span envelopes", async () => {
+  it("redacts correlated query parameter secrets even when SDK pre-filters token to [Filtered]", async () => {
     const capturedEnvelopes: string[] = [];
-    const { scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
+    const { seedUrl, scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
 
     Sentry.init({
       dsn: "https://public@example.ingest.sentry.io/1",
@@ -18,7 +18,13 @@ describe("Sentry web SDK envelope scrubbing", () => {
       tracesSampleRate: 1.0,
       beforeSend: (event) => scrubEvent(event),
       beforeSendTransaction: (event) => scrubEvent(event),
-      beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
+      beforeBreadcrumb: (breadcrumb, hint) => {
+        const input = (hint as { input?: unknown } | undefined)?.input;
+        if (typeof input === "string") {
+          seedUrl(input);
+        }
+        return scrubBreadcrumb(breadcrumb);
+      },
       beforeSendSpan: (span) => scrubSpan(span),
       beforeSendLog: (log) => scrubSentryLog(log),
       transport: () => ({
@@ -30,18 +36,21 @@ describe("Sentry web SDK envelope scrubbing", () => {
       }),
     });
 
-    Sentry.addBreadcrumb({
-      category: "navigation",
-      data: {
-        from: "/",
-        to: "/?token=opaqueCredential&note=opaqueCredential",
+    // Simulate SDK pre-filtering token=[Filtered] while original URL in hint had opaqueCredential
+    Sentry.addBreadcrumb(
+      {
+        category: "fetch",
+        data: {
+          url: "https://example.test/?token=[Filtered]&note=opaqueCredential",
+        },
       },
-    });
+      { input: "https://example.test/?token=opaqueCredential&note=opaqueCredential" },
+    );
 
     Sentry.captureEvent({
       message: "Client error on page",
       request: {
-        url: "https://example.test/?token=opaqueCredential&note=opaqueCredential",
+        url: "https://example.test/?token=[Filtered]&note=opaqueCredential",
       },
       extra: {
         leakedCopy: "opaqueCredential",
