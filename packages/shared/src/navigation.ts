@@ -363,6 +363,13 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
       }
       return "Bearer [REDACTED]";
     })
+    .replace(TELEMETRY_COORD_PATTERN, (match) => {
+      if (tracker) {
+        tracker.removed.add(match);
+        tracker.matched?.add(match);
+      }
+      return "[COORD_REDACTED]";
+    })
     .replace(TELEMETRY_PHONE_PATTERN, (match) => {
       const digits = match.replace(/\D/g, "");
       if (digits.length >= 7 && digits.length <= 15) {
@@ -377,13 +384,6 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
         return "[PHONE_REDACTED]";
       }
       return match;
-    })
-    .replace(TELEMETRY_COORD_PATTERN, (match) => {
-      if (tracker) {
-        tracker.removed.add(match);
-        tracker.matched?.add(match);
-      }
-      return "[COORD_REDACTED]";
     });
 }
 
@@ -986,6 +986,11 @@ function scrubTelemetryTextWithRemoved(
       recordRemovedSecret(tracker, match);
       return "Bearer [REDACTED]";
     })
+    .replace(TELEMETRY_COORD_PATTERN, (match) => {
+      tracker.removed.add(match);
+      tracker.matched?.add(match);
+      return "[COORD_REDACTED]";
+    })
     .replace(TELEMETRY_PHONE_PATTERN, (match) => {
       const digits = match.replace(/\D/g, "");
       if (digits.length >= 7 && digits.length <= 15) {
@@ -998,11 +1003,6 @@ function scrubTelemetryTextWithRemoved(
         return "[PHONE_REDACTED]";
       }
       return match;
-    })
-    .replace(TELEMETRY_COORD_PATTERN, (match) => {
-      tracker.removed.add(match);
-      tracker.matched?.add(match);
-      return "[COORD_REDACTED]";
     });
 
   if (depth === 0 && tracker.removed.size > 0) {
@@ -1281,6 +1281,12 @@ export function scrubUrlOrQueryString(
         const userInfo = rawAuthority.slice(0, atIdx);
         recordRemovedSecret(activeTracker, userInfo);
         const colonIdx = userInfo.indexOf(":");
+        const rawUsername = colonIdx === -1 ? userInfo : userInfo.slice(0, colonIdx);
+        recordRemovedSecret(activeTracker, rawUsername);
+        const decodedUsername = safeDecodeComponent(rawUsername);
+        if (decodedUsername !== rawUsername) {
+          recordRemovedSecret(activeTracker, decodedUsername);
+        }
         if (colonIdx !== -1) {
           const rawPassword = userInfo.slice(colonIdx + 1);
           recordRemovedSecret(activeTracker, rawPassword);

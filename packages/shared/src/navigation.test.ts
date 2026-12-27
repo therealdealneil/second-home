@@ -2171,5 +2171,39 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(reservedLogKeys.attributes?.["sentry.message.template"]).toBe("User %s");
     expect(reservedLogKeys.attributes?.["sentry.message.parameter.0"]).toBe("alice");
+
+    // URL userinfo usernames (raw & decoded, with or without password) must normalize phone digits
+    const urlUsernamePhoneEvent = scrubSentryEvent({
+      request: {
+        url: "https://+12105550199:pw@example.test",
+      },
+      extra: {
+        copy: 12105550199,
+        encodedCopy: 12105550188,
+      },
+      breadcrumbs: [
+        {
+          data: {
+            url: "https://%2B12105550188@example.test",
+          },
+        },
+      ],
+    });
+    expect(urlUsernamePhoneEvent.extra).toEqual({
+      copy: "[REDACTED]",
+      encodedCopy: "[REDACTED]",
+    });
+
+    // High-precision coordinates (7+ decimals) must be recorded before phone matching can obscure them
+    const highPrecisionCoordEvent = scrubSentryEvent({
+      message: "Location 29.1234567",
+      extra: {
+        copy: 29.1234567,
+      },
+    });
+    expect(highPrecisionCoordEvent.message).toBe("Location [COORD_REDACTED]");
+    expect(highPrecisionCoordEvent.extra).toEqual({
+      copy: "[REDACTED]",
+    });
   });
 });
