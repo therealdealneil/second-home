@@ -2697,12 +2697,14 @@ describe("mobile safety & telemetry helpers", () => {
     expect(budgetBreadcrumb.message).toBe("[REDACTED]");
     expect(budgetBreadcrumb.data).toEqual({ "[REDACTED]": "[REDACTED]" });
 
-    // Merged seedUrl secrets (>512 across multiple URLs) must enforce collection budget before correlation
+    // Merged seedUrl secrets (>2048 across multiple URLs) must enforce collection budget before correlation
     const mergedSeedScrubbers = createScopedSentryScrubbers();
-    const url1Params = Array.from({ length: 300 }, (_, i) => `token_${i}=seedA_${i}`).join("&");
-    const url2Params = Array.from({ length: 300 }, (_, i) => `secret_${i}=seedB_${i}`).join("&");
-    mergedSeedScrubbers.seedUrl(`https://getsecondhome.com/a?${url1Params}`);
-    mergedSeedScrubbers.seedUrl(`https://getsecondhome.com/b?${url2Params}`);
+    for (let u = 0; u < 8; u++) {
+      const params = Array.from({ length: 300 }, (_, i) => `token_${u}_${i}=seed_${u}_${i}`).join(
+        "&",
+      );
+      mergedSeedScrubbers.seedUrl(`https://getsecondhome.com/u${u}?${params}`);
+    }
     const mergedStart = Date.now();
     const mergedEvent = mergedSeedScrubbers.scrubEvent({
       message: `Harmless ${"x".repeat(10_000)}`,
@@ -2759,5 +2761,63 @@ describe("mobile safety & telemetry helpers", () => {
     expect(nonRenewingScrubbers.scrubEvent({ extra: { note: "secretAlpha" } }).extra).toEqual({
       note: "secretAlpha",
     });
+
+    // Single-quoted and double-quoted keys in non-JSON text must be scrubbed
+    const quotedKeyTextEvent = scrubSentryEvent({
+      message: `{ Accept: '*/*', 'x-api-key': 'opaqueApiSecret', "token": "opaqueTokSecret" }`,
+      extra: {
+        copy1: "opaqueApiSecret",
+        copy2: "opaqueTokSecret",
+      },
+    });
+    expect(quotedKeyTextEvent.message).toBe(
+      `{ Accept: '*/*', 'x-api-key': [REDACTED], "token": [REDACTED] }`,
+    );
+    expect(quotedKeyTextEvent.extra).toEqual({
+      copy1: "[REDACTED]",
+      copy2: "[REDACTED]",
+    });
+
+    // apikey headers and query params must be redacted
+    const apiKeyEvent = scrubSentryEvent({
+      request: {
+        url: "https://example.supabase.co/rest/v1/users?apikey=opaqueSbKey",
+        headers: { apikey: "opaqueSbHeaderKey" },
+      },
+    });
+    expect(apiKeyEvent.request?.url).toBe(
+      "https://example.supabase.co/rest/v1/users?apikey=%5BREDACTED%5D",
+    );
+    expect(apiKeyEvent.request?.headers).toEqual({ apikey: "[REDACTED]" });
+
+    // Non-HTTP authority-based schemes must remove userinfo credentials
+    expect(scrubUrlOrQueryString("postgres://app:dbSecretPass@db.example/dbname")).toBe(
+      "postgres://db.example/dbname",
+    );
+    expect(
+      scrubTelemetryTextWithUrls("Failed connecting postgres://app:dbSecretPass@db.example/dbname"),
+    ).toBe("Failed connecting postgres://db.example/dbname");
+
+    // Seeded URL overflow must expire after maxTrackedBreadcrumbs breadcrumbs unless renewed
+    const seedExpiryScrubbers = createScopedSentryScrubbers(2);
+    seedExpiryScrubbers.seedUrl("/map?q=%7B%22a%22%3A1");
+    expect(seedExpiryScrubbers.scrubEvent({ message: "during window" }).message).toBe("[REDACTED]");
+    seedExpiryScrubbers.scrubBreadcrumb({ message: "clean 1" });
+    seedExpiryScrubbers.scrubBreadcrumb({ message: "clean 2" });
+    expect(seedExpiryScrubbers.scrubEvent({ message: "after window" }).message).toBe(
+      "after window",
+    );
+
+    // 100 normal map coordinate breadcrumbs must not trigger false 512-secret overflow
+    const mapUsageScrubbers = createScopedSentryScrubbers(100);
+    for (let i = 0; i < 100; i++) {
+      const d = (29.100001 + i * 0.001).toFixed(6);
+      mapUsageScrubbers.scrubBreadcrumb({
+        data: { url: `https://api.example.test/map?lat=${d}&lng=-98.${500001 + i}` },
+      });
+    }
+    expect(mapUsageScrubbers.scrubEvent({ message: "Normal map error" }).message).toBe(
+      "Normal map error",
+    );
   });
 });

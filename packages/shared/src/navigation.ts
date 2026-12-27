@@ -340,7 +340,7 @@ const TELEMETRY_PHONE_PATTERN =
 const TELEMETRY_BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const TELEMETRY_COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
 const TELEMETRY_SENSITIVE_KEY_PATTERN =
-  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coord|coords|coordinate|coordinates|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|jwt|session)(?:$|_)/i;
+  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coord|coords|coordinate|coordinates|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|apikey|jwt|session)(?:$|_)/i;
 
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalized = key
@@ -354,8 +354,15 @@ function isSensitiveTelemetryKey(key: string): boolean {
 
 const MAX_TRACKED_SECRETS = 512;
 const MAX_TRACKED_SECRET_BYTES = 65536;
+const MAX_SCOPED_RETAINED_SECRETS = 2048;
+const MAX_SCOPED_RETAINED_BYTES = 262144;
 
-function addTrackedSecret(tracker: TelemetryRedactionTracker | undefined, secret: string): boolean {
+function addTrackedSecret(
+  tracker: TelemetryRedactionTracker | undefined,
+  secret: string,
+  maxSecrets = MAX_TRACKED_SECRETS,
+  maxBytes = MAX_TRACKED_SECRET_BYTES,
+): boolean {
   if (!tracker || !secret) {
     return false;
   }
@@ -367,7 +374,7 @@ function addTrackedSecret(tracker: TelemetryRedactionTracker | undefined, secret
     return false;
   }
   const nextBytes = (tracker.totalSecretBytes ?? 0) + secret.length;
-  if (tracker.removed.size >= MAX_TRACKED_SECRETS || nextBytes > MAX_TRACKED_SECRET_BYTES) {
+  if (tracker.removed.size >= maxSecrets || nextBytes > maxBytes) {
     markTrackerOverflow(tracker);
     return false;
   }
@@ -433,7 +440,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:(?:https?|wss?):\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>/]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
+  /(?:[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>/]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
 
 type TelemetryRedactionTracker = {
   removed: Set<string>;
@@ -949,11 +956,11 @@ function runScrubTelemetryTextBody(
   });
   const withScrubbedStructured = scrubSensitiveStructuredAssignments(withScrubbedUrls, tracker);
   const cookieHeaderRegex =
-    /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*(?:\[[^\][\s]{0,64}\])*)[ \t]*([:=])[ \t]*([^\r\n]+)/gi;
+    /(?<![A-Za-z0-9_.-])(["']?)([A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*(?:\[[^\][\s]{0,64}\])*)\1[ \t]*([:=])[ \t]*([^\r\n]+)/gi;
   const withScrubbedCookies = /cookie/i.test(withScrubbedStructured)
     ? withScrubbedStructured.replace(
         cookieHeaderRegex,
-        (match, k: string, sep: string, v: string) => {
+        (match, quote: string, k: string, sep: string, v: string) => {
           const cookieKind = normalizeCookieHeaderKind(k);
           if (!cookieKind) {
             return match;
@@ -968,7 +975,8 @@ function runScrubTelemetryTextBody(
           }
           recordRemovedSecret(tracker, v);
           collectCookieValuesFromHeader(tracker, cookieKind === "set-cookie", v);
-          return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
+          const quotedKey = `${quote}${k}${quote}`;
+          return sep === "=" ? `${quotedKey}=[REDACTED]` : `${quotedKey}: [REDACTED]`;
         },
       )
     : withScrubbedStructured;
@@ -987,71 +995,86 @@ function runScrubTelemetryTextBody(
     `${quotedOrUnterminated}|${unquotedValue})`;
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
-    `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)[ \\t]*([:=])[ \\t]*` +
+    `(?<![A-Za-z0-9_.-])(["']?)((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)\\1[ \\t]*([:=])[ \\t]*` +
       `(\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|${digestParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|${unquotedValue})|${unquotedValue})`,
     "gi",
   );
   const keyEqualsRegex = new RegExp(
-    `(?<![A-Za-z0-9_.-])(${keyPattern})[ \\t]*=[ \\t]*(${valuePattern})`,
+    `(?<![A-Za-z0-9_.-])(["']?)(${keyPattern})\\1[ \\t]*=[ \\t]*(${valuePattern})`,
     "gi",
   );
   const keyColonRegex = new RegExp(
-    `(?<![A-Za-z0-9_.-])(${keyPattern})[ \\t]*:[ \\t]*(?!${keyPattern}[ \\t]*:(?:\\s|$))(${valuePattern})`,
+    `(?<![A-Za-z0-9_.-])(["']?)(${keyPattern})\\1[ \\t]*:[ \\t]*(?!${keyPattern}[ \\t]*:(?:\\s|$))(${valuePattern})`,
     "gi",
   );
   const withScrubbedAuth = /authorization/i.test(withScrubbedCookies)
-    ? withScrubbedCookies.replace(authHeaderRegex, (match, k: string, sep: string, v: string) => {
-        if (
-          v !== "[REDACTED]" &&
-          v !== "%5BREDACTED%5D" &&
-          v !== "[PHONE_REDACTED]" &&
-          v !== "[COORD_REDACTED]"
-        ) {
-          recordRemovedSecret(tracker, v, true);
-          return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
-        }
-        return match;
-      })
+    ? withScrubbedCookies.replace(
+        authHeaderRegex,
+        (match, quote: string, k: string, sep: string, v: string) => {
+          if (
+            v !== "[REDACTED]" &&
+            v !== "%5BREDACTED%5D" &&
+            v !== "[PHONE_REDACTED]" &&
+            v !== "[COORD_REDACTED]"
+          ) {
+            recordRemovedSecret(tracker, v, true);
+            const quotedKey = `${quote}${k}${quote}`;
+            return sep === "=" ? `${quotedKey}=[REDACTED]` : `${quotedKey}: [REDACTED]`;
+          }
+          return match;
+        },
+      )
     : withScrubbedCookies;
   const withScrubbedEquals = withScrubbedAuth.includes("=")
-    ? withScrubbedAuth.replace(keyEqualsRegex, (match, k: string, v: string) => {
+    ? withScrubbedAuth.replace(keyEqualsRegex, (match, quote: string, k: string, v: string) => {
+        const quotedKey = `${quote}${k}${quote}`;
         if (
           v === "[REDACTED]" ||
           v === "%5BREDACTED%5D" ||
           v === "[PHONE_REDACTED]" ||
           v === "[COORD_REDACTED]"
         ) {
-          return isSensitiveTelemetryKey(k) ? `${k}=${v}` : match;
+          return isSensitiveTelemetryKey(k) ? `${quotedKey}=${v}` : match;
         }
         if (isSensitiveTelemetryKey(k)) {
           recordRemovedSecret(tracker, v);
-          return `${k}=[REDACTED]`;
+          return `${quotedKey}=[REDACTED]`;
         }
         if (!isUrlLikeString(v) && (v.includes("=") || v.includes(":"))) {
           if (depth >= 2) {
             recordRemovedSecret(tracker, v);
             markTrackerOverflow(tracker);
-            return `${k}=[REDACTED]`;
+            return `${quotedKey}=[REDACTED]`;
           }
-          return `${k}=${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
+          return `${quotedKey}=${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
         }
         return match;
       })
     : withScrubbedAuth;
+  const isAlreadyRedactedToken = (val: string): boolean => {
+    const inner =
+      (val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))
+        ? val.slice(1, -1)
+        : val;
+    return (
+      inner === "[REDACTED]" ||
+      inner === "%5BREDACTED%5D" ||
+      inner === "[PHONE_REDACTED]" ||
+      inner === "[COORD_REDACTED]"
+    );
+  };
   const withScrubbedKeyValues = withScrubbedEquals.includes(":")
-    ? withScrubbedEquals.replace(keyColonRegex, (match, k: string, v: string) => {
+    ? withScrubbedEquals.replace(keyColonRegex, (match, quote: string, k: string, v: string) => {
+        const quotedKey = `${quote}${k}${quote}`;
         if (
-          v === "[REDACTED]" ||
-          v === "%5BREDACTED%5D" ||
-          v === "[PHONE_REDACTED]" ||
-          v === "[COORD_REDACTED]" ||
-          (/^(?:https?|wss?|file)$/i.test(k) && v.startsWith("//"))
+          isAlreadyRedactedToken(v) ||
+          (!quote && /^[a-z][a-z0-9+.-]*$/i.test(k) && v.startsWith("//"))
         ) {
           return match;
         }
         if (isSensitiveTelemetryKey(k)) {
           recordRemovedSecret(tracker, v);
-          return `${k}: [REDACTED]`;
+          return `${quotedKey}: [REDACTED]`;
         }
         if (
           !isUrlLikeString(v) &&
@@ -1061,9 +1084,9 @@ function runScrubTelemetryTextBody(
           if (depth >= 2) {
             recordRemovedSecret(tracker, v);
             markTrackerOverflow(tracker);
-            return `${k}: [REDACTED]`;
+            return `${quotedKey}: [REDACTED]`;
           }
-          return `${k}: ${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
+          return `${quotedKey}: ${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
         }
         return match;
       })
@@ -1132,7 +1155,7 @@ function safeEncodeComponent(value: string): string {
 function isUrlLikeString(value: string): boolean {
   const slashIdx = value.indexOf("/");
   return (
-    /^(?:https?|wss?):\/\//i.test(value) ||
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ||
     value.startsWith("/") ||
     /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value) ||
     (slashIdx > 0 &&
@@ -1372,7 +1395,7 @@ function runScrubUrlOrQueryStringBody(
     let baseScheme = "";
     let safeAuthority = "";
     let safePathPart = "";
-    if (/^(?:https?|wss?):\/\//i.test(basePart) || basePart.startsWith("//")) {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(basePart) || basePart.startsWith("//")) {
       const schemeEnd = basePart.startsWith("//") ? 2 : basePart.indexOf("://") + 3;
       baseScheme = basePart.slice(0, schemeEnd);
       const pathStart = basePart.indexOf("/", schemeEnd);
@@ -2085,11 +2108,12 @@ export const SENTRY_WEB_DATA_COLLECTION = {
       "token",
       "access_token",
       "secret",
+      "apikey",
       "jwt",
     ],
   },
   httpHeaders: {
-    request: { deny: ["authorization", "cookie", "set-cookie", "x-api-key"] },
+    request: { deny: ["authorization", "cookie", "set-cookie", "x-api-key", "apikey"] },
     response: { deny: ["set-cookie"] },
   },
 };
@@ -2864,8 +2888,13 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   ) => T;
 } {
   const breadcrumbRings: Array<{ secrets: Set<string>; overflowed: boolean } | null> = [];
-  const seededUrlSecrets = new Map<string, { secrets: Set<string>; overflowed: boolean }>();
+  const seededUrlSecrets = new Map<
+    string,
+    { secrets: Set<string>; overflowed: boolean; expiresAtSeq: number }
+  >();
+  let breadcrumbSeq = 0;
   const recordBreadcrumbSecrets = (removed: Set<string>, initialOverflowed = false): void => {
+    breadcrumbSeq++;
     const secrets = new Set<string>();
     let totalBytes = 0;
     let overflowed = initialOverflowed;
@@ -2885,7 +2914,10 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   const hasRetentionOverflow = (): boolean => {
     for (const entry of seededUrlSecrets.values()) {
       if (entry.overflowed) {
-        return true;
+        if (breadcrumbSeq < entry.expiresAtSeq) {
+          return true;
+        }
+        entry.overflowed = false;
       }
     }
     for (const entry of breadcrumbRings) {
@@ -2912,7 +2944,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     }
     return retained;
   };
-  const initializeTrackerBytes = (target: TelemetryRedactionTracker): void => {
+  const initializeTrackerBytes = (
+    target: TelemetryRedactionTracker,
+    maxSecrets = MAX_SCOPED_RETAINED_SECRETS,
+    maxBytes = MAX_SCOPED_RETAINED_BYTES,
+  ): void => {
     if (target.totalSecretBytes === undefined) {
       let bytes = 0;
       for (const secret of target.removed) {
@@ -2920,10 +2956,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       }
       target.totalSecretBytes = bytes;
     }
-    if (
-      target.removed.size > MAX_TRACKED_SECRETS ||
-      target.totalSecretBytes > MAX_TRACKED_SECRET_BYTES
-    ) {
+    if (target.removed.size > maxSecrets || target.totalSecretBytes > maxBytes) {
       markTrackerOverflow(target);
     }
   };
@@ -2941,15 +2974,24 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     if (!validShared) {
       const fresh = createRedactionTracker();
       for (const secret of retained) {
-        if (!addTrackedSecret(fresh, secret)) {
+        if (
+          !addTrackedSecret(fresh, secret, MAX_SCOPED_RETAINED_SECRETS, MAX_SCOPED_RETAINED_BYTES)
+        ) {
           break;
         }
       }
       return fresh;
     }
-    initializeTrackerBytes(validShared);
+    initializeTrackerBytes(validShared, MAX_SCOPED_RETAINED_SECRETS, MAX_SCOPED_RETAINED_BYTES);
     for (const secret of retained) {
-      if (!addTrackedSecret(validShared, secret)) {
+      if (
+        !addTrackedSecret(
+          validShared,
+          secret,
+          MAX_SCOPED_RETAINED_SECRETS,
+          MAX_SCOPED_RETAINED_BYTES,
+        )
+      ) {
         break;
       }
     }
@@ -2957,7 +2999,12 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   };
   return {
     seedUrl: (url: string) => {
-      if (!url || seededUrlSecrets.has(url)) {
+      if (!url) {
+        return;
+      }
+      const existingSeed = seededUrlSecrets.get(url);
+      if (existingSeed) {
+        existingSeed.expiresAtSeq = breadcrumbSeq + maxTrackedBreadcrumbs;
         return;
       }
       const tracker = createRedactionTracker();
@@ -2981,7 +3028,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
               seededUrlSecrets.delete(oldestKey);
             }
           }
-          seededUrlSecrets.set(url, { secrets, overflowed });
+          seededUrlSecrets.set(url, {
+            secrets,
+            overflowed,
+            expiresAtSeq: breadcrumbSeq + maxTrackedBreadcrumbs,
+          });
         }
       }
     },
@@ -2995,7 +3046,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
           ? sharedTracker
           : undefined;
       if (validShared) {
-        initializeTrackerBytes(validShared);
+        initializeTrackerBytes(validShared, MAX_SCOPED_RETAINED_SECRETS, MAX_SCOPED_RETAINED_BYTES);
       }
       const currentTracker: TelemetryRedactionTracker = {
         removed: new Set<string>(),
@@ -3021,13 +3072,27 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
           matched: localMatchedRetained,
         };
         for (const secret of retained) {
-          if (!addTrackedSecret(preTracker, secret)) {
+          if (
+            !addTrackedSecret(
+              preTracker,
+              secret,
+              MAX_SCOPED_RETAINED_SECRETS,
+              MAX_SCOPED_RETAINED_BYTES,
+            )
+          ) {
             break;
           }
         }
         if (validShared && !preTracker.collectionOverflowed) {
           for (const secret of validShared.removed) {
-            if (!addTrackedSecret(preTracker, secret)) {
+            if (
+              !addTrackedSecret(
+                preTracker,
+                secret,
+                MAX_SCOPED_RETAINED_SECRETS,
+                MAX_SCOPED_RETAINED_BYTES,
+              )
+            ) {
               break;
             }
           }
@@ -3056,12 +3121,26 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       }
       if (validShared) {
         for (const secret of retained) {
-          if (!addTrackedSecret(validShared, secret)) {
+          if (
+            !addTrackedSecret(
+              validShared,
+              secret,
+              MAX_SCOPED_RETAINED_SECRETS,
+              MAX_SCOPED_RETAINED_BYTES,
+            )
+          ) {
             break;
           }
         }
         for (const secret of currentTracker.removed) {
-          if (!addTrackedSecret(validShared, secret)) {
+          if (
+            !addTrackedSecret(
+              validShared,
+              secret,
+              MAX_SCOPED_RETAINED_SECRETS,
+              MAX_SCOPED_RETAINED_BYTES,
+            )
+          ) {
             break;
           }
         }
