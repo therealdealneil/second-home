@@ -2276,5 +2276,42 @@ describe("mobile safety & telemetry helpers", () => {
       },
     });
     expect(JSON.stringify(malformedJsonEvent)).not.toContain("opaqueCredential");
+
+    // Valid sentry.replay_id with consecutive digits must be preserved on logs
+    const replayLog = scrubSentryLog({
+      message: "User action",
+      attributes: {
+        "sentry.replay_id": "12345678abcd4abc8abcabcdefabcdef",
+        phone: "+12105550199",
+      },
+    });
+    expect(replayLog.attributes?.["sentry.replay_id"]).toBe("12345678abcd4abc8abcabcdefabcdef");
+    expect(replayLog.attributes?.phone).toBe("[REDACTED]");
+
+    // Array-valued Cookie and Set-Cookie headers must extract individual cookie values for correlation
+    const arrayCookieEvent = scrubSentryEvent({
+      request: {
+        headers: {
+          Cookie: ["sid=opaque-session-value; other=opaque-other"],
+          "Set-Cookie": ["refresh=opaque-refresh-value; Path=/; HttpOnly"],
+        },
+      },
+      extra: {
+        copy1: "opaque-session-value",
+        copy2: "opaque-other",
+        copy3: "opaque-refresh-value",
+        ok: "safe",
+      },
+    });
+    expect(arrayCookieEvent.request?.headers).toEqual({
+      Cookie: "[REDACTED]",
+      "Set-Cookie": "[REDACTED]",
+    });
+    expect(arrayCookieEvent.extra).toEqual({
+      copy1: "[REDACTED]",
+      copy2: "[REDACTED]",
+      copy3: "[REDACTED]",
+      ok: "safe",
+    });
   });
 });

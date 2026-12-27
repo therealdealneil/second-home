@@ -53,12 +53,25 @@ function extractServerUrlCandidate(value: unknown): string | undefined {
     return extractServerUrlCandidate(value[0]);
   }
   if (value && typeof value === "object") {
-    const obj = value as { url?: unknown; origin?: unknown; path?: unknown };
+    const obj = value as {
+      url?: unknown;
+      origin?: unknown;
+      protocol?: unknown;
+      host?: unknown;
+      path?: unknown;
+    };
     if (typeof obj.url === "string") {
       return obj.url;
     }
     if (typeof obj.origin === "string" && typeof obj.path === "string") {
       return `${obj.origin}${obj.path}`;
+    }
+    if (
+      typeof obj.protocol === "string" &&
+      typeof obj.host === "string" &&
+      typeof obj.path === "string"
+    ) {
+      return `${obj.protocol}//${obj.host}${obj.path}`;
     }
     if (typeof obj.path === "string") {
       return obj.path;
@@ -86,25 +99,32 @@ function seedFromServerHint(hint?: Sentry.BreadcrumbHint): void {
   }
 }
 
+function bindOutgoingRequestSpan(span: Sentry.Span, request: unknown): void {
+  const scrubbers = getRequestScrubbers();
+  const rawUrl = extractServerUrlCandidate(request);
+  if (rawUrl) {
+    scrubbers.seedUrl(rawUrl);
+  }
+  const spanId = span.spanContext().spanId;
+  if (spanId && span.isRecording()) {
+    bindSpanScrubbers(spanId, scrubbers, rawUrl);
+  }
+}
+
 Sentry.init({
   dsn: process.env.SENTRY_DSN?.trim() || process.env.NEXT_PUBLIC_SENTRY_DSN?.trim(),
   environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
   dataCollection: SENTRY_WEB_DATA_COLLECTION,
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
   integrations: (defaults) => [
-    ...defaults.filter((integration) => integration.name !== "NodeFetch"),
+    ...defaults.filter(
+      (integration) => integration.name !== "NodeFetch" && integration.name !== "Http",
+    ),
     Sentry.nativeNodeFetchIntegration({
-      requestHook: (span, request) => {
-        const scrubbers = getRequestScrubbers();
-        const rawUrl = extractServerUrlCandidate(request);
-        if (rawUrl) {
-          scrubbers.seedUrl(rawUrl);
-        }
-        const spanId = span.spanContext().spanId;
-        if (spanId && span.isRecording()) {
-          bindSpanScrubbers(spanId, scrubbers, rawUrl);
-        }
-      },
+      requestHook: bindOutgoingRequestSpan,
+    }),
+    Sentry.httpIntegration({
+      outgoingRequestHook: bindOutgoingRequestSpan,
     }),
   ],
   beforeSend: (event) => getRequestScrubbers().scrubEvent(event),

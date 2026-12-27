@@ -405,7 +405,8 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
     });
 }
 
-const CORRELATION_ID_KEY_PATTERN = /(?:^|\.)(trace_?id|span_?id|parent_?span_?id|profile_?id)$/i;
+const CORRELATION_ID_KEY_PATTERN =
+  /(?:^|\.)(trace_?id|span_?id|parent_?span_?id|profile_?id|replay_?id)$/i;
 const VALID_CORRELATION_ID_PATTERN =
   /^[0-9a-f]{16,32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const URL_BEARING_KEY_PATTERN =
@@ -1553,13 +1554,23 @@ export function sanitizeTelemetryContext(
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
       collectSensitiveScalars(value, tracker);
-      if (/(?:^|\.)(?:set-)?cookies?$/i.test(key.trim()) && typeof value === "string") {
-        for (const part of value.split(";")) {
-          const eqIdx = part.indexOf("=");
-          if (eqIdx !== -1) {
-            const cookieVal = part.slice(eqIdx + 1).trim();
-            if (cookieVal) {
-              recordRemovedSecret(tracker, cookieVal);
+      const trimmedKey = key.trim();
+      if (/(?:^|\.)(?:set-)?cookies?$/i.test(trimmedKey)) {
+        const isSetCookie = /(?:^|\.)set-cookies?$/i.test(trimmedKey);
+        const cookieEntries = Array.isArray(value) ? value : [value];
+        for (const entry of cookieEntries) {
+          const entryStr = asStringValue(entry);
+          if (entryStr === undefined) {
+            continue;
+          }
+          const segments = isSetCookie ? [entryStr.split(";")[0] ?? ""] : entryStr.split(";");
+          for (const part of segments) {
+            const eqIdx = part.indexOf("=");
+            if (eqIdx !== -1) {
+              const cookieVal = part.slice(eqIdx + 1).trim();
+              if (cookieVal) {
+                recordRemovedSecret(tracker, cookieVal);
+              }
             }
           }
         }
