@@ -1460,5 +1460,23 @@ describe("mobile safety & telemetry helpers", () => {
       breadcrumbs: keptBreadcrumbs.slice(1),
     });
     expect(after100Event.breadcrumbs?.[0]?.message).toBe("[REDACTED]");
+
+    const dynamicPhoneKeyLog = scrubSentryLog({
+      message: "Lookup failed",
+      attributes: { "contact+12105550199": "failed" },
+    });
+    expect(dynamicPhoneKeyLog.attributes).toEqual({ "contact[PHONE_REDACTED]": "failed" });
+
+    const renewedScoped = createScopedSentryScrubbers();
+    renewedScoped.scrubBreadcrumb({ message: "Bearer opaqueCredential" });
+    for (let idx = 0; idx < 98; idx++) {
+      renewedScoped.scrubBreadcrumb({ message: `harmless ${idx}` });
+    }
+    renewedScoped.scrubBreadcrumb({ message: "Bearer opaqueCredential" });
+    renewedScoped.scrubBreadcrumb({ message: "harmless 99" });
+    const postRenewalEvent = renewedScoped.scrubEvent({
+      extra: { detail: "opaqueCredential", ok: "safe" },
+    });
+    expect(postRenewalEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
   });
 });

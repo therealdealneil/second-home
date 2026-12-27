@@ -548,7 +548,7 @@ function recordRemovedSecret(
     : /^(Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\s+(.+)$/i;
   const schemeInner = schemePattern.exec(raw);
   if (schemeInner?.[2]) {
-    recordRemovedSecret(tracker, schemeInner[2], isAuthSchemeValue);
+    recordRemovedSecret(tracker, schemeInner[2], false);
     if (schemeInner[1]?.toLowerCase() === "digest") {
       const digestParamRegex =
         /[A-Za-z0-9_.-]+[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"'&,;)}\]]+)/g;
@@ -1306,10 +1306,12 @@ export function sanitizeTelemetryContext(
     return value.map((item) => sanitizeTelemetryContext(item, undefined, depth + 1, tracker));
   }
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => [
-      childKey,
-      sanitizeTelemetryContext(childValue, childKey, depth + 1, tracker),
-    ]),
+    Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => {
+      const safeKey = SENTRY_SCHEMA_KEYS.has(childKey)
+        ? childKey
+        : scrubTelemetryTextWithRemoved(childKey, 0, tracker).text;
+      return [safeKey, sanitizeTelemetryContext(childValue, childKey, depth + 1, tracker)];
+    }),
   );
 }
 
@@ -2046,26 +2048,23 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   return {
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
       const retained = collectRetainedSecrets();
-      const localTracker: TelemetryRedactionTracker = {
-        removed: new Set(retained),
-        wholeValueRedacted: false,
-      };
-      const result = scrubSentryBreadcrumb(breadcrumb, localTracker);
-      const newlyDiscovered = new Set<string>();
-      for (const secret of localTracker.removed) {
-        if (!retained.has(secret)) {
-          newlyDiscovered.add(secret);
-        }
+      const currentTracker = createRedactionTracker();
+      let result = scrubSentryBreadcrumb(breadcrumb, currentTracker);
+      if (retained.size > 0) {
+        result = redactCorrelatedValue(result, retained) as typeof result;
       }
       if (sharedTracker) {
-        for (const secret of localTracker.removed) {
+        for (const secret of retained) {
           sharedTracker.removed.add(secret);
         }
-        if (localTracker.wholeValueRedacted) {
+        for (const secret of currentTracker.removed) {
+          sharedTracker.removed.add(secret);
+        }
+        if (currentTracker.wholeValueRedacted) {
           sharedTracker.wholeValueRedacted = true;
         }
       }
-      recordBreadcrumbSecrets(newlyDiscovered);
+      recordBreadcrumbSecrets(currentTracker.removed);
       return result;
     },
     scrubEvent: (event, sharedTracker) => {

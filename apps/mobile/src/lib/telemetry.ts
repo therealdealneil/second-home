@@ -62,6 +62,20 @@ function sendProductionTelemetry(payload: {
   }
 }
 
+function scrubStackLinesPreservingPositions(stackText: string): string {
+  return stackText
+    .split("\n")
+    .map((line) => {
+      const posMatch = /(:[1-9]\d{0,7}(?::[1-9]\d{0,7})?\)?\s*)$/.exec(line);
+      if (!posMatch?.[1]) {
+        return scrubTelemetryTextWithUrls(line);
+      }
+      const prefix = line.slice(0, line.length - posMatch[1].length);
+      return `${scrubTelemetryTextWithUrls(prefix)}${posMatch[1]}`;
+    })
+    .join("\n");
+}
+
 export function captureException(error: unknown, context?: Record<string, unknown>): void {
   const message =
     error instanceof Error ? scrubSensitiveText(error.message) : scrubSensitiveText(String(error));
@@ -91,9 +105,9 @@ export function captureException(error: unknown, context?: Record<string, unknow
         scrubbedError.stack =
           newlineIdx === -1
             ? `${safeName}: ${message}`
-            : `${safeName}: ${message}${scrubTelemetryTextWithUrls(error.stack.slice(newlineIdx))}`;
+            : `${safeName}: ${message}${scrubStackLinesPreservingPositions(error.stack.slice(newlineIdx))}`;
       } else {
-        scrubbedError.stack = scrubTelemetryTextWithUrls(error.stack);
+        scrubbedError.stack = scrubStackLinesPreservingPositions(error.stack);
       }
     }
   }

@@ -14,6 +14,7 @@ import {
 } from "@second-home/shared";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
+import * as Sentry from "@sentry/react-native";
 import {
   useCallback,
   useEffect,
@@ -469,285 +470,287 @@ export function MapCanvas({
   const { MapView, Camera, ShapeSource, FillLayer, LineLayer, MarkerView } = mapbox;
 
   return (
-    <MapView
-      style={styles.map}
-      styleURL={DEFAULT_STYLE_URL}
-      projection="mercator"
-      scaleBarEnabled={false}
-      onCameraChanged={handleCameraChanged}
-      onMapIdle={handleMapIdle}
-    >
-      <Camera ref={setCameraNode} defaultSettings={initialCameraSettings} />
+    <Sentry.Mask style={styles.map}>
+      <MapView
+        style={styles.map}
+        styleURL={DEFAULT_STYLE_URL}
+        projection="mercator"
+        scaleBarEnabled={false}
+        onCameraChanged={handleCameraChanged}
+        onMapIdle={handleMapIdle}
+      >
+        <Camera ref={setCameraNode} defaultSettings={initialCameraSettings} />
 
-      {ringShape ? (
-        <ShapeSource id="privacy-ring-source" shape={ringShape}>
-          <FillLayer
-            id="privacy-ring-fill"
-            style={{
-              fillColor: "#0F766E",
-              fillOpacity: 0.14,
-            }}
-          />
-          <LineLayer
-            id="privacy-ring-outline"
-            style={{
-              lineColor: "#0F766E",
-              lineWidth: 2.5,
-              lineOpacity: 0.85,
-            }}
-          />
-        </ShapeSource>
-      ) : null}
+        {ringShape ? (
+          <ShapeSource id="privacy-ring-source" shape={ringShape}>
+            <FillLayer
+              id="privacy-ring-fill"
+              style={{
+                fillColor: "#0F766E",
+                fillOpacity: 0.14,
+              }}
+            />
+            <LineLayer
+              id="privacy-ring-outline"
+              style={{
+                lineColor: "#0F766E",
+                lineWidth: 2.5,
+                lineOpacity: 0.85,
+              }}
+            />
+          </ShapeSource>
+        ) : null}
 
-      {ringCenterCoord ? (
-        <MarkerView coordinate={ringCenterCoord} anchor={{ x: 0.5, y: 0.5 }} allowOverlap>
-          <View style={styles.homeRingMarker}>
-            <View style={styles.homeRingInner}>
-              <Ionicons name="home" size={14} color="#FFFFFF" />
-            </View>
-          </View>
-        </MarkerView>
-      ) : null}
-
-      {originAnchorCoord && originAnchor ? (
-        <MarkerView coordinate={originAnchorCoord} anchor={{ x: 0.5, y: 0.5 }} allowOverlap>
-          <View
-            accessibilityLabel={`Your Gujarat hometown: ${originAnchor.label}`}
-            style={styles.originAnchorMarker}
-          >
-            <View style={styles.originAnchorInner}>
-              <Ionicons name="location" size={14} color="#FFFFFF" />
-            </View>
-          </View>
-        </MarkerView>
-      ) : null}
-
-      {blurredPins.map((pin, index) => {
-        const tintColor = PIN_PALETTE[index % PIN_PALETTE.length];
-        return (
-          <MarkerView
-            key={pin.householdId}
-            coordinate={[pin.publicLng, pin.publicLat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <Pressable
-              accessibilityLabel="Blurred nearby household pin"
-              accessibilityRole="button"
-              style={styles.blurredPinWrapper}
-              onPress={() => handleBlurredPinPress(pin.householdId)}
-            >
-              <View style={[styles.blurredAvatarBackdrop, { backgroundColor: tintColor }]}>
-                {/* Pre-auth pins only render generic icons; Android defaults BlurView to translucent veil */}
-                <Ionicons name="people" size={16} color="rgba(255,255,255,0.65)" />
-                <BlurView intensity={36} tint="light" style={styles.blurredAvatarVeil} />
+        {ringCenterCoord ? (
+          <MarkerView coordinate={ringCenterCoord} anchor={{ x: 0.5, y: 0.5 }} allowOverlap>
+            <View style={styles.homeRingMarker}>
+              <View style={styles.homeRingInner}>
+                <Ionicons name="home" size={14} color="#FFFFFF" />
               </View>
-              {pin.members.length > 1 ? (
-                <View style={styles.stackedCountBadge}>
-                  <Text style={styles.stackedCountText}>{pin.members.length}</Text>
+            </View>
+          </MarkerView>
+        ) : null}
+
+        {originAnchorCoord && originAnchor ? (
+          <MarkerView coordinate={originAnchorCoord} anchor={{ x: 0.5, y: 0.5 }} allowOverlap>
+            <View
+              accessibilityLabel={`Your Gujarat hometown: ${originAnchor.label}`}
+              style={styles.originAnchorMarker}
+            >
+              <View style={styles.originAnchorInner}>
+                <Ionicons name="location" size={14} color="#FFFFFF" />
+              </View>
+            </View>
+          </MarkerView>
+        ) : null}
+
+        {blurredPins.map((pin, index) => {
+          const tintColor = PIN_PALETTE[index % PIN_PALETTE.length];
+          return (
+            <MarkerView
+              key={pin.householdId}
+              coordinate={[pin.publicLng, pin.publicLat]}
+              anchor={{ x: 0.5, y: 0.5 }}
+              allowOverlap
+            >
+              <Pressable
+                accessibilityLabel="Blurred nearby household pin"
+                accessibilityRole="button"
+                style={styles.blurredPinWrapper}
+                onPress={() => handleBlurredPinPress(pin.householdId)}
+              >
+                <View style={[styles.blurredAvatarBackdrop, { backgroundColor: tintColor }]}>
+                  {/* Pre-auth pins only render generic icons; Android defaults BlurView to translucent veil */}
+                  <Ionicons name="people" size={16} color="rgba(255,255,255,0.65)" />
+                  <BlurView intensity={36} tint="light" style={styles.blurredAvatarVeil} />
                 </View>
-              ) : null}
-              <View style={styles.pinLockDot}>
-                <Ionicons name="lock-closed" size={9} color="#0F172A" />
-              </View>
-            </Pressable>
-          </MarkerView>
-        );
-      })}
+                {pin.members.length > 1 ? (
+                  <View style={styles.stackedCountBadge}>
+                    <Text style={styles.stackedCountText}>{pin.members.length}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.pinLockDot}>
+                  <Ionicons name="lock-closed" size={9} color="#0F172A" />
+                </View>
+              </Pressable>
+            </MarkerView>
+          );
+        })}
 
-      {discoveryPins.map((pin, index) => {
-        const visibleAvatars = pin.members.slice(0, 2);
-        const extraCount = pin.members.length - visibleAvatars.length;
-        const isSelected = selectedHouseholdId === pin.householdId;
-        const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
-        const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+        {discoveryPins.map((pin, index) => {
+          const visibleAvatars = pin.members.slice(0, 2);
+          const extraCount = pin.members.length - visibleAvatars.length;
+          const isSelected = selectedHouseholdId === pin.householdId;
+          const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+          const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
 
-        return (
-          <MarkerView
-            key={pin.householdId}
-            coordinate={[pin.publicLng, pin.publicLat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <Pressable
-              accessibilityLabel={`${pin.displayLabel}, ${pin.members.length} linked member${pin.members.length === 1 ? "" : "s"}${badgeVis ? `, ${badgeVis.label}` : ""}`}
-              accessibilityRole="button"
-              style={styles.discoveryPinContainer}
-              onPress={() => handleDiscoveryPinPress(pin.householdId)}
+          return (
+            <MarkerView
+              key={pin.householdId}
+              coordinate={[pin.publicLng, pin.publicLat]}
+              anchor={{ x: 0.5, y: 0.5 }}
+              allowOverlap
             >
-              <View style={styles.stackedAvatarsRow}>
-                {visibleAvatars.map((member, memberIndex) => {
-                  const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
-                  return (
-                    <MemberAvatar
-                      key={member.userId}
-                      firstName={member.firstName}
-                      avatarUrl={member.avatarUrl}
-                      size={32}
-                      backgroundColor={avatarColor}
-                      style={[
-                        styles.discoveryAvatar,
-                        badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
-                        memberIndex > 0 && styles.discoveryAvatarOverlap,
-                        isSelected && styles.discoveryAvatarSelected,
-                      ]}
-                      textStyle={styles.discoveryAvatarText}
-                    />
-                  );
-                })}
-                {extraCount > 0 ? (
-                  <View style={styles.discoveryExtraBadge}>
-                    <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
-                  </View>
-                ) : null}
-                {badgeVis ? (
-                  <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
-                    <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
-                  </View>
-                ) : pin.isVerifiedLocal ? (
-                  <View style={styles.verifiedPinDot}>
-                    <Ionicons name="checkmark" size={9} color="#FFFFFF" />
-                  </View>
-                ) : null}
-              </View>
-              <View
-                style={[
-                  styles.pinLabelPill,
-                  badgeVis && { borderColor: badgeVis.ringColor },
-                  isSelected && styles.pinLabelPillSelected,
-                ]}
+              <Pressable
+                accessibilityLabel={`${pin.displayLabel}, ${pin.members.length} linked member${pin.members.length === 1 ? "" : "s"}${badgeVis ? `, ${badgeVis.label}` : ""}`}
+                accessibilityRole="button"
+                style={styles.discoveryPinContainer}
+                onPress={() => handleDiscoveryPinPress(pin.householdId)}
               >
-                <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
-                  {getShortHouseholdLabel(pin.displayLabel)}
-                </Text>
-              </View>
-            </Pressable>
-          </MarkerView>
-        );
-      })}
-
-      {gujaratPins.map((pin, index) => {
-        const visibleAvatars = pin.members.slice(0, 2);
-        const extraCount = pin.members.length - visibleAvatars.length;
-        const isSelected = selectedHouseholdId === pin.householdId;
-        const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
-        const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
-
-        return (
-          <MarkerView
-            key={pin.pinId}
-            coordinate={[pin.lng, pin.lat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <Pressable
-              accessibilityLabel={`${pin.displayLabel} in ${pin.hometownName}${badgeVis ? `, ${badgeVis.label}` : ""}`}
-              accessibilityRole="button"
-              style={styles.discoveryPinContainer}
-              onPress={() => handleDiscoveryPinPress(pin.householdId)}
-            >
-              <View style={styles.stackedAvatarsRow}>
-                {visibleAvatars.map((member, memberIndex) => {
-                  const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
-                  return (
-                    <MemberAvatar
-                      key={member.userId}
-                      firstName={member.firstName}
-                      avatarUrl={member.avatarUrl}
-                      size={32}
-                      backgroundColor={avatarColor}
-                      style={[
-                        styles.discoveryAvatar,
-                        badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
-                        memberIndex > 0 && styles.discoveryAvatarOverlap,
-                        isSelected && styles.discoveryAvatarSelected,
-                      ]}
-                      textStyle={styles.discoveryAvatarText}
-                    />
-                  );
-                })}
-                {extraCount > 0 ? (
-                  <View style={styles.discoveryExtraBadge}>
-                    <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
-                  </View>
-                ) : null}
-                {badgeVis ? (
-                  <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
-                    <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
-                  </View>
-                ) : pin.isMultiOriginHousehold ? (
-                  <View style={styles.multiOriginPinDot}>
-                    <Ionicons name="git-branch" size={8} color="#FFFFFF" />
-                  </View>
-                ) : pin.isVerifiedLocal ? (
-                  <View style={styles.verifiedPinDot}>
-                    <Ionicons name="checkmark" size={9} color="#FFFFFF" />
-                  </View>
-                ) : null}
-              </View>
-              <View
-                style={[
-                  styles.pinLabelPill,
-                  styles.gujaratPinLabelPill,
-                  badgeVis && { borderColor: badgeVis.ringColor },
-                  isSelected && styles.pinLabelPillSelected,
-                ]}
-              >
-                <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
-                  {getShortHouseholdLabel(pin.displayLabel)}
-                </Text>
-              </View>
-            </Pressable>
-          </MarkerView>
-        );
-      })}
-      {mapRegion === "san_antonio"
-        ? communityPins.map((pin) => {
-            const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
-            const isSelected = selectedCommunityPinId === pin.id;
-            return (
-              <MarkerView
-                key={`community-pin-${pin.id}`}
-                coordinate={[pin.lng, pin.lat]}
-                anchor={{ x: 0.5, y: 0.5 }}
-                allowOverlap
-              >
-                <Pressable
-                  accessibilityLabel={`${pin.name}, ${meta.label}`}
-                  accessibilityRole="button"
-                  style={styles.communityPinContainer}
-                  onPress={() => {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    onPressCommunityPin?.(pin.id);
-                  }}
+                <View style={styles.stackedAvatarsRow}>
+                  {visibleAvatars.map((member, memberIndex) => {
+                    const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
+                    return (
+                      <MemberAvatar
+                        key={member.userId}
+                        firstName={member.firstName}
+                        avatarUrl={member.avatarUrl}
+                        size={32}
+                        backgroundColor={avatarColor}
+                        style={[
+                          styles.discoveryAvatar,
+                          badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
+                          memberIndex > 0 && styles.discoveryAvatarOverlap,
+                          isSelected && styles.discoveryAvatarSelected,
+                        ]}
+                        textStyle={styles.discoveryAvatarText}
+                      />
+                    );
+                  })}
+                  {extraCount > 0 ? (
+                    <View style={styles.discoveryExtraBadge}>
+                      <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
+                    </View>
+                  ) : null}
+                  {badgeVis ? (
+                    <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
+                      <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
+                    </View>
+                  ) : pin.isVerifiedLocal ? (
+                    <View style={styles.verifiedPinDot}>
+                      <Ionicons name="checkmark" size={9} color="#FFFFFF" />
+                    </View>
+                  ) : null}
+                </View>
+                <View
+                  style={[
+                    styles.pinLabelPill,
+                    badgeVis && { borderColor: badgeVis.ringColor },
+                    isSelected && styles.pinLabelPillSelected,
+                  ]}
                 >
-                  <View
-                    style={[
-                      styles.communityPinBadge,
-                      { backgroundColor: meta.color },
-                      isSelected && styles.communityPinBadgeSelected,
-                    ]}
+                  <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
+                    {getShortHouseholdLabel(pin.displayLabel)}
+                  </Text>
+                </View>
+              </Pressable>
+            </MarkerView>
+          );
+        })}
+
+        {gujaratPins.map((pin, index) => {
+          const visibleAvatars = pin.members.slice(0, 2);
+          const extraCount = pin.members.length - visibleAvatars.length;
+          const isSelected = selectedHouseholdId === pin.householdId;
+          const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+          const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+
+          return (
+            <MarkerView
+              key={pin.pinId}
+              coordinate={[pin.lng, pin.lat]}
+              anchor={{ x: 0.5, y: 0.5 }}
+              allowOverlap
+            >
+              <Pressable
+                accessibilityLabel={`${pin.displayLabel} in ${pin.hometownName}${badgeVis ? `, ${badgeVis.label}` : ""}`}
+                accessibilityRole="button"
+                style={styles.discoveryPinContainer}
+                onPress={() => handleDiscoveryPinPress(pin.householdId)}
+              >
+                <View style={styles.stackedAvatarsRow}>
+                  {visibleAvatars.map((member, memberIndex) => {
+                    const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
+                    return (
+                      <MemberAvatar
+                        key={member.userId}
+                        firstName={member.firstName}
+                        avatarUrl={member.avatarUrl}
+                        size={32}
+                        backgroundColor={avatarColor}
+                        style={[
+                          styles.discoveryAvatar,
+                          badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
+                          memberIndex > 0 && styles.discoveryAvatarOverlap,
+                          isSelected && styles.discoveryAvatarSelected,
+                        ]}
+                        textStyle={styles.discoveryAvatarText}
+                      />
+                    );
+                  })}
+                  {extraCount > 0 ? (
+                    <View style={styles.discoveryExtraBadge}>
+                      <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
+                    </View>
+                  ) : null}
+                  {badgeVis ? (
+                    <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
+                      <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
+                    </View>
+                  ) : pin.isMultiOriginHousehold ? (
+                    <View style={styles.multiOriginPinDot}>
+                      <Ionicons name="git-branch" size={8} color="#FFFFFF" />
+                    </View>
+                  ) : pin.isVerifiedLocal ? (
+                    <View style={styles.verifiedPinDot}>
+                      <Ionicons name="checkmark" size={9} color="#FFFFFF" />
+                    </View>
+                  ) : null}
+                </View>
+                <View
+                  style={[
+                    styles.pinLabelPill,
+                    styles.gujaratPinLabelPill,
+                    badgeVis && { borderColor: badgeVis.ringColor },
+                    isSelected && styles.pinLabelPillSelected,
+                  ]}
+                >
+                  <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
+                    {getShortHouseholdLabel(pin.displayLabel)}
+                  </Text>
+                </View>
+              </Pressable>
+            </MarkerView>
+          );
+        })}
+        {mapRegion === "san_antonio"
+          ? communityPins.map((pin) => {
+              const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
+              const isSelected = selectedCommunityPinId === pin.id;
+              return (
+                <MarkerView
+                  key={`community-pin-${pin.id}`}
+                  coordinate={[pin.lng, pin.lat]}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  allowOverlap
+                >
+                  <Pressable
+                    accessibilityLabel={`${pin.name}, ${meta.label}`}
+                    accessibilityRole="button"
+                    style={styles.communityPinContainer}
+                    onPress={() => {
+                      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      onPressCommunityPin?.(pin.id);
+                    }}
                   >
-                    <Ionicons
-                      name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
-                      size={14}
-                      color="#FFFFFF"
-                    />
-                  </View>
-                  <View style={[styles.pinLabelPill, isSelected && styles.pinLabelPillSelected]}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}
+                    <View
+                      style={[
+                        styles.communityPinBadge,
+                        { backgroundColor: meta.color },
+                        isSelected && styles.communityPinBadgeSelected,
+                      ]}
                     >
-                      {pin.name.slice(0, 16)}
-                    </Text>
-                  </View>
-                </Pressable>
-              </MarkerView>
-            );
-          })
-        : null}
-    </MapView>
+                      <Ionicons
+                        name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
+                        size={14}
+                        color="#FFFFFF"
+                      />
+                    </View>
+                    <View style={[styles.pinLabelPill, isSelected && styles.pinLabelPillSelected]}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}
+                      >
+                        {pin.name.slice(0, 16)}
+                      </Text>
+                    </View>
+                  </Pressable>
+                </MarkerView>
+              );
+            })
+          : null}
+      </MapView>
+    </Sentry.Mask>
   );
 }
 
