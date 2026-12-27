@@ -1247,5 +1247,31 @@ describe("mobile safety & telemetry helpers", () => {
     expect(repeatedSecretLog.message).toBe(
       "Bearer [REDACTED] [REDACTED] safe token=[REDACTED] abc123-user",
     );
+
+    const digestParamCorrelationLog = scrubSentryLog({
+      message: 'Authorization: Digest username="alice", response="opaqueCredential"',
+      attributes: {
+        "sentry.message.parameter.0": "opaqueCredential",
+        safe: "ok",
+      },
+    });
+    expect(digestParamCorrelationLog.message).toBe("Authorization: [REDACTED]");
+    expect(digestParamCorrelationLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(digestParamCorrelationLog.attributes?.safe).toBe("ok");
+
+    const deepNestedAssignmentEvent = scrubSentryEvent({
+      message: "Login failed body=payload=data=access_token=opaqueCredential",
+    });
+    expect(deepNestedAssignmentEvent.message).not.toContain("opaqueCredential");
+
+    const jsonCopyBeforeTokenLog = scrubSentryLog({
+      message: '{"copy":"secret.token","token":"secret.token"}',
+    });
+    expect(jsonCopyBeforeTokenLog.message).toBe('{"copy":"[REDACTED]","token":"[REDACTED]"}');
+
+    const jsonTokenBeforeCopyLog = scrubSentryLog({
+      message: '{"token":"secret.token","copy":"secret.token"}',
+    });
+    expect(jsonTokenBeforeCopyLog.message).toBe('{"token":"[REDACTED]","copy":"[REDACTED]"}');
   });
 });

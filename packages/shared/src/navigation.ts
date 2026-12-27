@@ -535,6 +535,16 @@ function recordRemovedSecret(
   const schemeInner = schemePattern.exec(raw);
   if (schemeInner?.[2]) {
     recordRemovedSecret(tracker, schemeInner[2], isAuthSchemeValue);
+    if (schemeInner[1]?.toLowerCase() === "digest") {
+      const digestParamRegex =
+        /[A-Za-z0-9_.-]+[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"'&,;)}\]]+)/g;
+      let paramMatch: RegExpExecArray | null;
+      while ((paramMatch = digestParamRegex.exec(schemeInner[2])) !== null) {
+        if (paramMatch[1]) {
+          recordRemovedSecret(tracker, paramMatch[1]);
+        }
+      }
+    }
   }
   if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
     recordRemovedSecret(tracker, raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"), isAuthSchemeValue);
@@ -643,6 +653,22 @@ function scrubSensitiveStructuredAssignments(
   return result + input.slice(lastCopy);
 }
 
+function replaceRepeatedSecrets(text: string, removed: Set<string>): string {
+  if (removed.size === 0) {
+    return text;
+  }
+  let result = text;
+  const candidates = Array.from(removed)
+    .filter((s) => s.length >= 4 && result.includes(s))
+    .sort((a, b) => b.length - a.length);
+  for (const secret of candidates) {
+    const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const repeatedRegex = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "g");
+    result = result.replace(repeatedRegex, "[REDACTED]");
+  }
+  return result;
+}
+
 function scrubTelemetryTextWithRemoved(
   input: string,
   depth = 0,
@@ -659,7 +685,10 @@ function scrubTelemetryTextWithRemoved(
       : scrubSerializedJsonIfApplicable(input, tracker);
   if (scrubbedJson !== null) {
     return {
-      text: scrubbedJson,
+      text:
+        depth === 0 && tracker.removed.size > 0
+          ? replaceRepeatedSecrets(scrubbedJson, tracker.removed)
+          : scrubbedJson,
       removed: tracker.removed,
       wholeValueRedacted: tracker.wholeValueRedacted,
     };
@@ -732,7 +761,12 @@ function scrubTelemetryTextWithRemoved(
           recordRemovedSecret(tracker, v);
           return `${k}=[REDACTED]`;
         }
-        if (depth < 2 && !isUrlLikeString(v) && (v.includes("=") || v.includes(":"))) {
+        if (!isUrlLikeString(v) && (v.includes("=") || v.includes(":"))) {
+          if (depth >= 2) {
+            recordRemovedSecret(tracker, v);
+            tracker.wholeValueRedacted = true;
+            return `${k}=[REDACTED]`;
+          }
           return `${k}=${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
         }
         return match;
@@ -754,11 +788,15 @@ function scrubTelemetryTextWithRemoved(
           return `${k}: [REDACTED]`;
         }
         if (
-          depth < 2 &&
           !isUrlLikeString(v) &&
           !/^\d+$/.test(k) &&
           /[A-Za-z_.-][A-Za-z0-9_.-]*[ \t]*:[ \t]*\S/.test(v)
         ) {
+          if (depth >= 2) {
+            recordRemovedSecret(tracker, v);
+            tracker.wholeValueRedacted = true;
+            return `${k}: [REDACTED]`;
+          }
           return `${k}: ${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
         }
         return match;
@@ -784,14 +822,7 @@ function scrubTelemetryTextWithRemoved(
     });
 
   if (depth === 0 && tracker.removed.size > 0) {
-    const candidates = Array.from(tracker.removed)
-      .filter((s) => s.length >= 4 && finalText.includes(s))
-      .sort((a, b) => b.length - a.length);
-    for (const secret of candidates) {
-      const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const repeatedRegex = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "g");
-      finalText = finalText.replace(repeatedRegex, "[REDACTED]");
-    }
+    finalText = replaceRepeatedSecrets(finalText, tracker.removed);
   }
 
   return {
