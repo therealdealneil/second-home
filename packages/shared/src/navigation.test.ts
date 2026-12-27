@@ -2356,5 +2356,86 @@ describe("mobile safety & telemetry helpers", () => {
     expect(normalizedFieldCoordEvent.breadcrumbs?.[0]?.data).toEqual({
       lngCopy: "[REDACTED]",
     });
+
+    // Valid sentry.segment.id with consecutive digits must be preserved on spans
+    const segmentSpan = scrubSentrySpan({
+      attributes: {
+        "sentry.segment.id": "abcdef1234567abc",
+        "url.full": "https://getsecondhome.com/?token=secret.token",
+      },
+    });
+    expect(segmentSpan.attributes?.["sentry.segment.id"]).toBe("abcdef1234567abc");
+    expect(segmentSpan.attributes?.["url.full"]).toBe(
+      "https://getsecondhome.com/?token=%5BREDACTED%5D",
+    );
+
+    // Underscore and camelCase Cookie / Set-Cookie keys must extract individual cookie values in spans, logs, and headers
+    const normalizedCookieSpan = scrubSentrySpan({
+      attributes: {
+        "http.response.header.set_cookie": "sid=opaque-span-cookie; Path=/; HttpOnly",
+        copy: "opaque-span-cookie",
+      },
+    });
+    expect(normalizedCookieSpan.attributes).toEqual({
+      "http.response.header.set_cookie": "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+    const normalizedCookieLog = scrubSentryLog({
+      message: "Header logged",
+      attributes: {
+        setCookie: "sid=opaque-log-cookie; Path=/; HttpOnly",
+        copy: "opaque-log-cookie",
+      },
+    });
+    expect(normalizedCookieLog.attributes).toEqual({
+      setCookie: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Shared overflow state must propagate to scrubBreadcrumb for both empty and nonempty removed sets
+    const emptyRemovedScoped = createScopedSentryScrubbers();
+    const emptySharedTracker: {
+      removed: Set<string>;
+      wholeValueRedacted: boolean;
+      collectionOverflowed?: boolean;
+    } = {
+      removed: new Set<string>(),
+      wholeValueRedacted: false,
+    };
+    emptyRemovedScoped.scrubEvent({ message: '{"a":1' }, emptySharedTracker);
+    expect(emptySharedTracker.collectionOverflowed).toBe(true);
+    expect(emptySharedTracker.removed.size).toBe(0);
+    expect(
+      emptyRemovedScoped.scrubBreadcrumb({ message: "opaqueCredential" }, emptySharedTracker)
+        .message,
+    ).toBe("[REDACTED]");
+
+    const nonemptyRemovedScoped = createScopedSentryScrubbers();
+    const nonemptySharedTracker = {
+      removed: new Set<string>(["otherSecret"]),
+      wholeValueRedacted: false,
+    };
+    nonemptyRemovedScoped.scrubEvent(
+      { message: '{"token":"[REDACTED]"opaqueCredential" }' },
+      nonemptySharedTracker,
+    );
+    expect(
+      nonemptyRemovedScoped.scrubBreadcrumb({ message: "opaqueCredential" }, nonemptySharedTracker)
+        .message,
+    ).toBe("[REDACTED]");
+
+    // Embedded WKT coordinates in exact_current_geog must be collected and redacted from numeric copies
+    const wktGeogEvent = scrubSentryEvent({
+      extra: {
+        exact_current_geog: "POINT(-98.5647 29.5215)",
+        copy: [-98.5647, 29.5215],
+        ok: "safe",
+      },
+    });
+    expect(wktGeogEvent.extra).toEqual({
+      exact_current_geog: "[REDACTED]",
+      copy: ["[REDACTED]", "[REDACTED]"],
+      ok: "safe",
+    });
   });
 });

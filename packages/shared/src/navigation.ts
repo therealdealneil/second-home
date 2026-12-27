@@ -406,7 +406,7 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
 }
 
 const CORRELATION_ID_KEY_PATTERN =
-  /(?:^|\.)(trace_?id|span_?id|parent_?span_?id|profile_?id|replay_?id)$/i;
+  /(?:^|\.)(trace_?id|span_?id|parent_?span_?id|profile_?id|replay_?id|segment[._]?id)$/i;
 const VALID_CORRELATION_ID_PATTERN =
   /^[0-9a-f]{16,32}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const URL_BEARING_KEY_PATTERN =
@@ -1505,6 +1505,7 @@ function collectSensitiveScalars(
   const strVal = asStringValue(value);
   if (strVal !== undefined) {
     recordRemovedSecret(tracker, strVal);
+    scrubSensitiveText(strVal, tracker);
     const trimmed = strVal.trim();
     if (isJsonShapedString(trimmed)) {
       if (depth < 4) {
@@ -1558,9 +1559,13 @@ export function sanitizeTelemetryContext(
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
       collectSensitiveScalars(value, tracker);
-      const trimmedKey = key.trim();
-      if (/(?:^|\.)(?:set-)?cookies?$/i.test(trimmedKey)) {
-        const isSetCookie = /(?:^|\.)set-cookies?$/i.test(trimmedKey);
+      const normalizedCookieKey = key
+        .trim()
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .toLowerCase()
+        .replace(/-/g, "_");
+      if (/(?:^|\.)(?:set_)?cookies?$/.test(normalizedCookieKey)) {
+        const isSetCookie = /(?:^|\.)set_cookies?$/.test(normalizedCookieKey);
         const cookieEntries = Array.isArray(value) ? value : [value];
         for (const entry of cookieEntries) {
           const entryStr = asStringValue(entry);
@@ -2864,7 +2869,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         typeof sharedTracker.wholeValueRedacted === "boolean"
           ? sharedTracker
           : undefined;
-      const currentTracker = createRedactionTracker();
+      const currentTracker: TelemetryRedactionTracker = {
+        removed: new Set<string>(),
+        wholeValueRedacted: validShared?.wholeValueRedacted ?? false,
+        collectionOverflowed: validShared?.collectionOverflowed ?? false,
+      };
       let result: typeof breadcrumb;
       if (retained.size > 0 || (validShared && validShared.removed.size > 0)) {
         const localMatchedRetained = new Set<string>();
@@ -2877,6 +2886,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         const preTracker: TelemetryRedactionTracker = {
           removed: combinedRemoved,
           wholeValueRedacted: validShared?.wholeValueRedacted ?? false,
+          collectionOverflowed: validShared?.collectionOverflowed ?? false,
           matched: localMatchedRetained,
         };
         result = scrubSentryBreadcrumb(breadcrumb, preTracker);
