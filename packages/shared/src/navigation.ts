@@ -478,7 +478,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>/]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
+  /(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,63}:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>/]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
 
 type TelemetryRedactionTracker = {
   removed: Set<string>;
@@ -1261,8 +1261,9 @@ function sanitizeQuerySegment(
       const looksLikeJson = isJsonShapedString(trimmedVal);
       if (isSensitiveTelemetryKey(decodedKey)) {
         if (tracker) {
-          recordRemovedSecret(tracker, rawVal);
-          collectSensitiveScalars(decodedVal, tracker);
+          const isAuthKey = isAuthorizationHeaderKey(decodedKey);
+          recordRemovedSecret(tracker, rawVal, isAuthKey);
+          collectSensitiveScalars(decodedVal, tracker, 0, isAuthKey);
         }
         safeVal = "[REDACTED]";
       } else if (looksLikeJson) {
@@ -2582,7 +2583,12 @@ function runScrubSentryEventPass<
                                   scrubTelemetryTextWithRemoved(String(entry[0]), 0, tracker).text,
                                   isSensitiveTelemetryKey(String(entry[0]))
                                     ? (() => {
-                                        collectSensitiveScalars(entry[1], tracker);
+                                        collectSensitiveScalars(
+                                          entry[1],
+                                          tracker,
+                                          0,
+                                          isAuthorizationHeaderKey(String(entry[0])),
+                                        );
                                         return "[REDACTED]";
                                       })()
                                     : sanitizeTelemetryContext(entry[1], undefined, 0, tracker),
@@ -2597,7 +2603,12 @@ function runScrubSentryEventPass<
                                 scrubTelemetryTextWithRemoved(k, 0, tracker).text,
                                 isSensitiveTelemetryKey(k)
                                   ? (() => {
-                                      collectSensitiveScalars(v, tracker);
+                                      collectSensitiveScalars(
+                                        v,
+                                        tracker,
+                                        0,
+                                        isAuthorizationHeaderKey(k),
+                                      );
                                       return "[REDACTED]";
                                     })()
                                   : sanitizeTelemetryContext(v, k, 0, tracker),

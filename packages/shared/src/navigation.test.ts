@@ -3050,6 +3050,53 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(dottedPhoneEvent.extra).toEqual({ copy: "[REDACTED]" });
 
+    // Long alphabetic prefix before // must scan linearly without quadratic backtracking
+    const longInvalidSchemePrefix = `${"a".repeat(100000)}//`;
+    const startedAt = Date.now();
+    expect(scrubTelemetryTextWithUrls(longInvalidSchemePrefix)).toBe(longInvalidSchemePrefix);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+
+    // URL query string, tuple-form, and object-form query_string must extract Authorization SigV4 params
+    const sigV4HeaderVal =
+      "AWS4-HMAC-SHA256 Credential=querySigV4Key, SignedHeaders=host, Signature=querySigV4Sig";
+    const urlQuerySigV4 = scrubSentryEvent({
+      request: {
+        url: `https://api.example.test/items?authorization=${encodeURIComponent(sigV4HeaderVal)}&page=2`,
+      },
+      extra: { copy: "querySigV4Sig", page: "2" },
+    });
+    expect(urlQuerySigV4.extra).toEqual({ copy: "[REDACTED]", page: "2" });
+
+    const tupleQuerySigV4 = scrubSentryEvent({
+      request: {
+        query_string: [
+          ["authorization", sigV4HeaderVal],
+          ["filter", "recent"],
+        ],
+      },
+      extra: { copy: "querySigV4Sig", filter: "recent" },
+    });
+    expect(tupleQuerySigV4.request?.query_string).toEqual([
+      ["authorization", "[REDACTED]"],
+      ["filter", "recent"],
+    ]);
+    expect(tupleQuerySigV4.extra).toEqual({ copy: "[REDACTED]", filter: "recent" });
+
+    const objectQuerySigV4 = scrubSentryEvent({
+      request: {
+        query_string: {
+          authorization: sigV4HeaderVal,
+          filter: "recent",
+        },
+      },
+      extra: { copy: "querySigV4Sig", filter: "recent" },
+    });
+    expect(objectQuerySigV4.request?.query_string).toEqual({
+      authorization: "[REDACTED]",
+      filter: "recent",
+    });
+    expect(objectQuerySigV4.extra).toEqual({ copy: "[REDACTED]", filter: "recent" });
+
     // Matching a retained secret during an active overflow window must renew its retention
     const renewDuringOverflow = createScopedSentryScrubbers(2);
     renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });
