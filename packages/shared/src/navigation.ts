@@ -505,7 +505,7 @@ function scrubInlineJsonObjects(
     }
     if (end !== -1) {
       const candidate = input.slice(i, end + 1);
-      if (candidate.includes('"') && candidate.includes(":")) {
+      if (isJsonShapedString(candidate) && candidate.includes(":")) {
         if (plain) {
           parts.push({ text: plain });
           plain = "";
@@ -2651,9 +2651,117 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       if (!hasRetentionOverflow()) {
         return scrubbed;
       }
+      const failClosedSpan = <
+        S extends {
+          description?: string;
+          data?: Record<string, unknown>;
+          name?: string;
+          attributes?: Record<string, unknown>;
+        },
+      >(
+        s: S,
+      ): S => ({
+        ...s,
+        ...(s.description !== undefined ? { description: "[REDACTED]" } : {}),
+        ...(s.name !== undefined ? { name: "[REDACTED]" } : {}),
+        ...(s.data ? { data: failClosedValue(s.data) as Record<string, unknown> } : {}),
+        ...(s.attributes
+          ? { attributes: failClosedValue(s.attributes) as Record<string, unknown> }
+          : {}),
+      });
       return {
         ...scrubbed,
         ...(scrubbed.message !== undefined ? { message: "[REDACTED]" } : {}),
+        ...(scrubbed.transaction !== undefined ? { transaction: "[REDACTED]" } : {}),
+        ...(scrubbed.logentry
+          ? {
+              logentry: {
+                ...scrubbed.logentry,
+                ...(scrubbed.logentry.message !== undefined ? { message: "[REDACTED]" } : {}),
+                ...(scrubbed.logentry.formatted !== undefined ? { formatted: "[REDACTED]" } : {}),
+                ...(Array.isArray(scrubbed.logentry.params)
+                  ? { params: scrubbed.logentry.params.map(() => "[REDACTED]") }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(scrubbed.exception?.values
+          ? {
+              exception: {
+                ...scrubbed.exception,
+                values: scrubbed.exception.values.map((v) => ({
+                  ...v,
+                  ...(v.type !== undefined ? { type: "[REDACTED]" } : {}),
+                  ...(v.value !== undefined ? { value: "[REDACTED]" } : {}),
+                  ...(v.stacktrace?.frames
+                    ? {
+                        stacktrace: {
+                          ...v.stacktrace,
+                          frames: v.stacktrace.frames.map((frame) => ({
+                            ...frame,
+                            ...(frame.filename !== undefined ? { filename: "[REDACTED]" } : {}),
+                            ...(frame.abs_path !== undefined ? { abs_path: "[REDACTED]" } : {}),
+                            ...(frame.module !== undefined ? { module: "[REDACTED]" } : {}),
+                            ...(frame.function !== undefined ? { function: "[REDACTED]" } : {}),
+                            ...(frame.raw_function !== undefined
+                              ? { raw_function: "[REDACTED]" }
+                              : {}),
+                            ...(frame.context_line !== undefined
+                              ? { context_line: "[REDACTED]" }
+                              : {}),
+                            ...(Array.isArray(frame.pre_context)
+                              ? { pre_context: frame.pre_context.map(() => "[REDACTED]") }
+                              : {}),
+                            ...(Array.isArray(frame.post_context)
+                              ? { post_context: frame.post_context.map(() => "[REDACTED]") }
+                              : {}),
+                            ...(frame.source_link !== undefined
+                              ? { source_link: "[REDACTED]" }
+                              : {}),
+                            ...(frame.vars
+                              ? { vars: failClosedValue(frame.vars) as Record<string, unknown> }
+                              : {}),
+                          })),
+                        },
+                      }
+                    : {}),
+                })),
+              },
+            }
+          : {}),
+        ...(scrubbed.debug_meta?.images
+          ? {
+              debug_meta: {
+                ...scrubbed.debug_meta,
+                images: scrubbed.debug_meta.images.map((img) => ({
+                  ...img,
+                  ...(img.code_file !== undefined ? { code_file: "[REDACTED]" } : {}),
+                })),
+              },
+            }
+          : {}),
+        ...(scrubbed.request
+          ? {
+              request: {
+                ...scrubbed.request,
+                ...(scrubbed.request.url !== undefined ? { url: "[REDACTED]" } : {}),
+                ...(scrubbed.request.query_string !== undefined
+                  ? { query_string: failClosedValue(scrubbed.request.query_string) }
+                  : {}),
+                ...(scrubbed.request.headers
+                  ? {
+                      headers: failClosedValue(scrubbed.request.headers) as Record<string, unknown>,
+                    }
+                  : {}),
+                ...(scrubbed.request.cookies !== undefined
+                  ? { cookies: failClosedValue(scrubbed.request.cookies) }
+                  : {}),
+                ...(scrubbed.request.data !== undefined
+                  ? { data: failClosedValue(scrubbed.request.data) }
+                  : {}),
+              },
+            }
+          : {}),
         ...(scrubbed.extra
           ? { extra: failClosedValue(scrubbed.extra) as Record<string, unknown> }
           : {}),
@@ -2674,6 +2782,9 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
                 ...(b.data ? { data: failClosedValue(b.data) as Record<string, unknown> } : {}),
               })),
             }
+          : {}),
+        ...(Array.isArray(scrubbed.spans)
+          ? { spans: scrubbed.spans.map((s) => failClosedSpan(s)) }
           : {}),
       };
     },
@@ -2707,6 +2818,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       return {
         ...scrubbed,
         ...(scrubbed.description !== undefined ? { description: "[REDACTED]" } : {}),
+        ...(scrubbed.name !== undefined ? { name: "[REDACTED]" } : {}),
         ...(scrubbed.data
           ? { data: failClosedValue(scrubbed.data) as Record<string, unknown> }
           : {}),

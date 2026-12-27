@@ -62,16 +62,24 @@ function sendProductionTelemetry(payload: {
   }
 }
 
-function scrubStackLinesPreservingPositions(stackText: string): string {
+function scrubStackLinesPreservingPositions(
+  stackText: string,
+  context?: Record<string, unknown>,
+): string {
+  const scrubLine = (text: string): string =>
+    context
+      ? (scrubSentryEvent({ message: text, extra: context }).message ??
+        scrubSensitiveText(scrubTelemetryTextWithUrls(text)))
+      : scrubSensitiveText(scrubTelemetryTextWithUrls(text));
   return stackText
     .split("\n")
     .map((line) => {
       const posMatch = /(:[1-9]\d{0,7}(?::[1-9]\d{0,7})?\)?\s*)$/.exec(line);
       if (!posMatch?.[1]) {
-        return scrubSensitiveText(scrubTelemetryTextWithUrls(line));
+        return scrubLine(line);
       }
       const prefix = line.slice(0, line.length - posMatch[1].length);
-      return `${scrubSensitiveText(scrubTelemetryTextWithUrls(prefix))}${posMatch[1]}`;
+      return `${scrubLine(prefix)}${posMatch[1]}`;
     })
     .join("\n");
 }
@@ -110,9 +118,9 @@ export function captureException(error: unknown, context?: Record<string, unknow
         scrubbedError.stack =
           newlineIdx === -1
             ? `${safeName}: ${message}`
-            : `${safeName}: ${message}${scrubStackLinesPreservingPositions(error.stack.slice(newlineIdx))}`;
+            : `${safeName}: ${message}${scrubStackLinesPreservingPositions(error.stack.slice(newlineIdx), context)}`;
       } else {
-        scrubbedError.stack = scrubStackLinesPreservingPositions(error.stack);
+        scrubbedError.stack = scrubStackLinesPreservingPositions(error.stack, context);
       }
     }
   }

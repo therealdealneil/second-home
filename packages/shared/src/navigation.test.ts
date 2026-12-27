@@ -2045,5 +2045,38 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { cache: { transaction: "safe" } },
     });
     expect(dynamicSchemaKeyEvent.extra).toEqual({ cache: { "[REDACTED]": "safe" } });
+
+    // Inline single-quoted JSON-like objects must fail closed while preserving brace diagnostics
+    const inlineSingleQuoteEvent = scrubSentryEvent({
+      message: "Payload {'token':'opaqueInlineSingle'}",
+    });
+    expect(inlineSingleQuoteEvent.message).toBe("Payload [REDACTED]");
+
+    // Overflow fallback must cover exception, transaction, logentry, request, spans, debug_meta, and span.name
+    const overflowAllEvent = overflowScrubbers.scrubEvent({
+      transaction: "credentialOmega",
+      logentry: {
+        message: "credentialOmega",
+        formatted: "credentialOmega",
+        params: ["credentialOmega"],
+      },
+      exception: {
+        values: [
+          {
+            value: "credentialOmega",
+            stacktrace: { frames: [{ filename: "credentialOmega", lineno: 10 }] },
+          },
+        ],
+      },
+      request: { url: "https://example.test/credentialOmega", data: "credentialOmega" },
+      spans: [{ name: "credentialOmega", description: "credentialOmega" }],
+      debug_meta: { images: [{ code_file: "credentialOmega" }] },
+    });
+    expect(JSON.stringify(overflowAllEvent)).not.toContain("credentialOmega");
+    const overflowSpan = overflowScrubbers.scrubSpan({
+      name: "credentialOmega",
+      description: "credentialOmega",
+    });
+    expect(overflowSpan.name).toBe("[REDACTED]");
   });
 });
