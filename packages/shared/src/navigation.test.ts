@@ -1273,5 +1273,52 @@ describe("mobile safety & telemetry helpers", () => {
       message: '{"token":"secret.token","copy":"secret.token"}',
     });
     expect(jsonTokenBeforeCopyLog.message).toBe('{"token":"[REDACTED]","copy":"[REDACTED]"}');
+
+    const errorTypeEvent = scrubSentryEvent({
+      exception: {
+        values: [
+          {
+            type: "AuthError(token=secret.token)",
+            value: "Failed",
+            stacktrace: {
+              frames: [{ filename: "https://example.com/bundle.js?token=secret.token" }],
+            },
+          },
+        ],
+      },
+    });
+    expect(errorTypeEvent.exception?.values?.[0]?.type).toBe("AuthError(token=[REDACTED])");
+    expect(errorTypeEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]?.filename).toBe(
+      "https://example.com/bundle.js?token=%5BREDACTED%5D",
+    );
+
+    const escapedJsonCopyEvent = scrubSentryEvent({
+      message: JSON.stringify({ copy: 'a"b\\c', password: 'a"b\\c' }),
+    });
+    expect(escapedJsonCopyEvent.message).toBe('{"copy":"[REDACTED]","password":"[REDACTED]"}');
+
+    expect(scrubUrlOrQueryString("https://example.com/?token=secret.token&note=secret.token")).toBe(
+      "https://example.com/?token=%5BREDACTED%5D&note=%5BREDACTED%5D",
+    );
+    expect(
+      scrubUrlOrQueryString("https://example.com/?note=secret.token&token=secret.token&page=1"),
+    ).toBe("https://example.com/?note=%5BREDACTED%5D&token=%5BREDACTED%5D&page=1");
+
+    const embeddedCorrelatedParamLog = scrubSentryLog({
+      message: "Bearer secret.token; detail secret.token; token=abc123",
+      attributes: {
+        "sentry.message.parameter.0": "detail secret.token",
+        "sentry.message.parameter.1": "abc123-user",
+      },
+    });
+    expect(embeddedCorrelatedParamLog.message).toBe(
+      "Bearer [REDACTED]; detail [REDACTED]; token=[REDACTED]",
+    );
+    expect(embeddedCorrelatedParamLog.attributes?.["sentry.message.parameter.0"]).toBe(
+      "detail [REDACTED]",
+    );
+    expect(embeddedCorrelatedParamLog.attributes?.["sentry.message.parameter.1"]).toBe(
+      "abc123-user",
+    );
   });
 });

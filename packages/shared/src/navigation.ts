@@ -950,6 +950,28 @@ function sanitizePathSegments(rawPath: string, tracker?: TelemetryRedactionTrack
     .join("/");
 }
 
+function redactQueryParametersByTracker(encodedQuery: string, removed: Set<string>): string {
+  if (!encodedQuery || removed.size === 0) {
+    return encodedQuery;
+  }
+  return encodedQuery
+    .split("&")
+    .map((part) => {
+      const eqIdx = part.indexOf("=");
+      if (eqIdx === -1) {
+        const decoded = safeDecodeComponent(part, true);
+        const redacted = redactCorrelatedValue(decoded, removed) as string;
+        return redacted === decoded ? part : safeEncodeComponent(redacted);
+      }
+      const rawKey = part.slice(0, eqIdx);
+      const rawVal = part.slice(eqIdx + 1);
+      const decodedVal = safeDecodeComponent(rawVal, true);
+      const redactedVal = redactCorrelatedValue(decodedVal, removed) as string;
+      return redactedVal === decodedVal ? part : `${rawKey}=${safeEncodeComponent(redactedVal)}`;
+    })
+    .join("&");
+}
+
 /**
  * Scrubs sensitive query parameters and encoded coordinates/phones/tokens from URLs or query strings.
  */
@@ -962,15 +984,24 @@ export function scrubUrlOrQueryString(
   if (!trimmed) {
     return input;
   }
+  const activeTracker = tracker ?? createRedactionTracker();
 
   const httpMethodMatch = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)$/i.exec(trimmed);
   if (httpMethodMatch) {
     const [, method, target] = httpMethodMatch;
-    return `${method} ${scrubUrlOrQueryString(target!, depth, tracker)}`;
+    return `${method} ${scrubUrlOrQueryString(target!, depth, activeTracker)}`;
   }
 
   if (trimmed.startsWith("#")) {
-    return sanitizeFragment(trimmed.slice(1), depth, tracker);
+    const safeFrag = sanitizeFragment(trimmed.slice(1), depth, activeTracker);
+    if (depth === 0 && activeTracker.removed.size > 0 && safeFrag.includes("=")) {
+      const qIdx = safeFrag.indexOf("?");
+      if (qIdx !== -1) {
+        return `${safeFrag.slice(0, qIdx + 1)}${redactQueryParametersByTracker(safeFrag.slice(qIdx + 1), activeTracker.removed)}`;
+      }
+      return `#${redactQueryParametersByTracker(safeFrag.slice(1), activeTracker.removed)}`;
+    }
+    return safeFrag;
   }
 
   if (isUrlLikeString(trimmed)) {
@@ -989,39 +1020,55 @@ export function scrubUrlOrQueryString(
       const rawAuthority =
         pathStart === -1 ? basePart.slice(schemeEnd) : basePart.slice(schemeEnd, pathStart);
       const atIdx = rawAuthority.lastIndexOf("@");
-      if (atIdx !== -1 && tracker) {
+      if (atIdx !== -1) {
         const userInfo = rawAuthority.slice(0, atIdx);
-        recordRemovedSecret(tracker, userInfo);
+        recordRemovedSecret(activeTracker, userInfo);
         const colonIdx = userInfo.indexOf(":");
         if (colonIdx !== -1) {
           const rawPassword = userInfo.slice(colonIdx + 1);
-          recordRemovedSecret(tracker, rawPassword);
+          recordRemovedSecret(activeTracker, rawPassword);
           const decodedPassword = safeDecodeComponent(rawPassword);
           if (decodedPassword !== rawPassword) {
-            recordRemovedSecret(tracker, decodedPassword);
+            recordRemovedSecret(activeTracker, decodedPassword);
           }
         }
       }
       const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
       const safePath =
-        pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart), tracker);
+        pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart), activeTracker);
       safeBase = `${scheme}${safeAuthority}${safePath}`;
     } else {
-      safeBase = sanitizePathSegments(basePart, tracker);
+      safeBase = sanitizePathSegments(basePart, activeTracker);
     }
 
-    const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth, tracker)}` : "";
-    const safeHash = sanitizeFragment(rawHash, depth, tracker);
+    let safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth, activeTracker)}` : "";
+    let safeHash = sanitizeFragment(rawHash, depth, activeTracker);
+    if (depth === 0 && activeTracker.removed.size > 0) {
+      if (safeQuery) {
+        safeQuery = `?${redactQueryParametersByTracker(safeQuery.slice(1), activeTracker.removed)}`;
+      }
+      if (safeHash.includes("=")) {
+        const hqIdx = safeHash.indexOf("?");
+        if (hqIdx !== -1) {
+          safeHash = `${safeHash.slice(0, hqIdx + 1)}${redactQueryParametersByTracker(safeHash.slice(hqIdx + 1), activeTracker.removed)}`;
+        } else if (!/\s/.test(safeHash.slice(1).split("=")[0] ?? "")) {
+          safeHash = `#${redactQueryParametersByTracker(safeHash.slice(1), activeTracker.removed)}`;
+        }
+      }
+    }
     return `${safeBase}${safeQuery}${safeHash}`;
   }
 
   if (trimmed.includes("=") && !/\s/.test(trimmed.split("=")[0] ?? "")) {
     const rawQuery = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
-    const serialized = sanitizeQuerySegment(rawQuery, depth, tracker);
+    let serialized = sanitizeQuerySegment(rawQuery, depth, activeTracker);
+    if (depth === 0 && activeTracker.removed.size > 0) {
+      serialized = redactQueryParametersByTracker(serialized, activeTracker.removed);
+    }
     return trimmed.startsWith("?") ? `?${serialized}` : serialized;
   }
 
-  return scrubTelemetryTextWithRemoved(input, depth, tracker).text;
+  return scrubTelemetryTextWithRemoved(input, depth, activeTracker).text;
 }
 
 function asStringValue(value: unknown): string | undefined {
@@ -1056,13 +1103,17 @@ function scrubSerializedJsonIfApplicable(
 ): string | null {
   const trimmed = value.trim();
   if (isJsonShapedString(trimmed)) {
+    const activeTracker = tracker ?? createRedactionTracker();
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      return JSON.stringify(sanitizeTelemetryContext(parsed, undefined, 0, tracker));
+      const sanitized = sanitizeTelemetryContext(parsed, undefined, 0, activeTracker);
+      const finalized =
+        activeTracker.removed.size > 0
+          ? redactCorrelatedValue(sanitized, activeTracker.removed)
+          : sanitized;
+      return JSON.stringify(finalized);
     } catch {
-      if (tracker) {
-        tracker.wholeValueRedacted = true;
-      }
+      activeTracker.wholeValueRedacted = true;
       return "[REDACTED]";
     }
   }
@@ -1196,13 +1247,13 @@ export function sanitizeTelemetryContext(
 
 function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): unknown {
   const strVal = asStringValue(item);
-  const text =
-    strVal !== undefined
-      ? strVal
-      : typeof item === "number" && Number.isFinite(item)
-        ? String(item)
-        : null;
-  if (text !== null && removed.has(text)) {
+  if (strVal !== undefined) {
+    if (removed.has(strVal)) {
+      return "[REDACTED]";
+    }
+    return replaceRepeatedSecrets(strVal, removed);
+  }
+  if (typeof item === "number" && Number.isFinite(item) && removed.has(String(item))) {
     return "[REDACTED]";
   }
   if (item === null || typeof item !== "object") {
@@ -1363,6 +1414,7 @@ export function scrubSentryEvent<
     };
     exception?: {
       values?: Array<{
+        type?: string | { valueOf(): string };
         value?: string | { valueOf(): string };
         stacktrace?: { frames?: SentryStackFrameLike[] };
       }>;
@@ -1441,9 +1493,13 @@ export function scrubSentryEvent<
           exception: {
             ...event.exception,
             values: event.exception.values.map((v) => {
+              const rawExceptionType = asStringValue(v.type);
               const rawExceptionValue = asStringValue(v.value);
               return {
                 ...v,
+                ...(rawExceptionType !== undefined
+                  ? { type: scrubTelemetryTextWithUrls(rawExceptionType) }
+                  : {}),
                 ...(rawExceptionValue !== undefined
                   ? { value: scrubTelemetryTextWithUrls(rawExceptionValue) }
                   : {}),
