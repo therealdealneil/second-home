@@ -2638,5 +2638,41 @@ describe("mobile safety & telemetry helpers", () => {
     const slashStart = Date.now();
     expect(scrubUrlOrQueryString(`${"a/".repeat(200)}'`)).toBe(`${"a/".repeat(200)}'`);
     expect(Date.now() - slashStart).toBeLessThan(100);
+
+    // Padded and plus-prefixed coordinate strings must normalize numeric copies
+    const paddedCoordEvent = scrubSentryEvent({
+      extra: {
+        lat: " 29.50 ",
+        lng: "+29.75",
+        copy1: 29.5,
+        copy2: 29.75,
+      },
+    });
+    expect(paddedCoordEvent.extra).toEqual({
+      lat: "[REDACTED]",
+      lng: "[REDACTED]",
+      copy1: "[REDACTED]",
+      copy2: "[REDACTED]",
+    });
+
+    // Embedded URL regex must remain linear on 50k slash segments ending in %zz
+    const longSlashStart = Date.now();
+    const longSlashMsg = `Navigating ${"a/".repeat(50_000)}%zz`;
+    expect(scrubSentryBreadcrumb({ message: longSlashMsg }).message).toBe(longSlashMsg);
+    expect(Date.now() - longSlashStart).toBeLessThan(1000);
+
+    // Correlation IDs matching a known secret must not be preserved
+    const secretCorrelationIdEvent = scrubSentryEvent({
+      extra: {
+        token: "abcdef1234567890",
+        trace_id: "abcdef1234567890",
+        span_id: "1234567890abcdef",
+      },
+    });
+    expect(secretCorrelationIdEvent.extra).toEqual({
+      token: "[REDACTED]",
+      trace_id: "[REDACTED]",
+      span_id: "1234567890abcdef",
+    });
   });
 });

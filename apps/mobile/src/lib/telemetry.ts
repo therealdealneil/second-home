@@ -65,10 +65,15 @@ function sendProductionTelemetry(payload: {
 function scrubStackLinesPreservingPositions(
   stackText: string,
   context?: Record<string, unknown>,
+  rawErrorMessage?: string,
 ): string {
+  const correlationExtra =
+    context || rawErrorMessage
+      ? { ...(context ?? {}), ...(rawErrorMessage ? { __errorMessage: rawErrorMessage } : {}) }
+      : undefined;
   const scrubLine = (text: string): string =>
-    context
-      ? (scrubSentryEvent({ message: text, extra: context }).message ??
+    correlationExtra
+      ? (scrubSentryEvent({ message: text, extra: correlationExtra }).message ??
         scrubSensitiveText(scrubTelemetryTextWithUrls(text)))
       : scrubSensitiveText(scrubTelemetryTextWithUrls(text));
   return stackText
@@ -132,9 +137,9 @@ export function captureException(error: unknown, context?: Record<string, unknow
         scrubbedError.stack =
           newlineIdx === -1
             ? `${safeName}: ${message}`
-            : `${safeName}: ${message}${scrubStackLinesPreservingPositions(error.stack.slice(newlineIdx), context)}`;
+            : `${safeName}: ${message}${scrubStackLinesPreservingPositions(error.stack.slice(newlineIdx), context, rawMessage)}`;
       } else {
-        scrubbedError.stack = scrubStackLinesPreservingPositions(error.stack, context);
+        scrubbedError.stack = scrubStackLinesPreservingPositions(error.stack, context, rawMessage);
       }
     } else {
       scrubbedError.stack = `${safeName}: ${message}`;

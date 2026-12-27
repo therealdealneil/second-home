@@ -412,7 +412,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:(?:https?|wss?):\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
+  /(?:(?:https?|wss?):\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>/]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
 
 type TelemetryRedactionTracker = {
   removed: Set<string>;
@@ -600,8 +600,9 @@ function recordRemovedSecret(
   }
   tracker.removed.add(raw);
   tracker.matched?.add(raw);
-  if (/^-?\d{1,3}\.\d+$/.test(raw)) {
-    recordCoordMatch(tracker, raw);
+  const trimmedCoord = raw.trim();
+  if (/^[+-]?\d{1,3}\.\d+$/.test(trimmedCoord)) {
+    recordCoordMatch(tracker, trimmedCoord);
   }
   const digits = raw.replace(/\D/g, "");
   if (digits.length >= 7 && digits.length <= 15 && digits !== raw && /^[+\d().\s-]+$/.test(raw)) {
@@ -1652,7 +1653,8 @@ export function sanitizeTelemetryContext(
     key &&
     CORRELATION_ID_KEY_PATTERN.test(key) &&
     typeof value === "string" &&
-    VALID_CORRELATION_ID_PATTERN.test(value)
+    VALID_CORRELATION_ID_PATTERN.test(value) &&
+    !(tracker && tracker.removed.has(value))
   ) {
     return value;
   }
