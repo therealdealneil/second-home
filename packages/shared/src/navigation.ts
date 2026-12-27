@@ -784,6 +784,38 @@ function replaceRepeatedSecrets(
   return result;
 }
 
+function normalizeCookieHeaderKind(key: string): "cookie" | "set-cookie" | null {
+  const baseKey = key.trim().replace(/\[[^\][\s]{0,64}\]$/g, "");
+  const normalized = baseKey
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/-/g, "_");
+  if (/(?:^|[._])set_cookies?$/.test(normalized)) {
+    return "set-cookie";
+  }
+  if (/(?:^|[._])cookies?$/.test(normalized)) {
+    return "cookie";
+  }
+  return null;
+}
+
+function collectCookieValuesFromHeader(
+  tracker: TelemetryRedactionTracker,
+  isSetCookie: boolean,
+  rawHeaderValue: string,
+): void {
+  const segments = isSetCookie ? [rawHeaderValue.split(";")[0] ?? ""] : rawHeaderValue.split(";");
+  for (const part of segments) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx !== -1) {
+      const cookieVal = part.slice(eqIdx + 1).trim();
+      if (cookieVal) {
+        recordRemovedSecret(tracker, cookieVal);
+      }
+    }
+  }
+}
+
 function scrubTelemetryTextWithRemoved(
   input: string,
   depth = 0,
@@ -892,11 +924,15 @@ function runScrubTelemetryTextBody(
   });
   const withScrubbedStructured = scrubSensitiveStructuredAssignments(withScrubbedUrls, tracker);
   const cookieHeaderRegex =
-    /(?<![A-Za-z0-9_.-])((?:set-)?cookie(?:\[[^\][\s]{0,64}\])*)[ \t]*([:=])[ \t]*([^\r\n]+)/gi;
+    /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]*cookie[A-Za-z0-9_.-]*(?:\[[^\][\s]{0,64}\])*)[ \t]*([:=])[ \t]*([^\r\n]+)/gi;
   const withScrubbedCookies = /cookie/i.test(withScrubbedStructured)
     ? withScrubbedStructured.replace(
         cookieHeaderRegex,
         (match, k: string, sep: string, v: string) => {
+          const cookieKind = normalizeCookieHeaderKind(k);
+          if (!cookieKind) {
+            return match;
+          }
           if (
             v === "[REDACTED]" ||
             v === "%5BREDACTED%5D" ||
@@ -906,15 +942,7 @@ function runScrubTelemetryTextBody(
             return match;
           }
           recordRemovedSecret(tracker, v);
-          for (const part of v.split(";")) {
-            const eqIdx = part.indexOf("=");
-            if (eqIdx !== -1) {
-              const cookieVal = part.slice(eqIdx + 1).trim();
-              if (cookieVal) {
-                recordRemovedSecret(tracker, cookieVal);
-              }
-            }
-          }
+          collectCookieValuesFromHeader(tracker, cookieKind === "set-cookie", v);
           return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
         },
       )
@@ -1054,7 +1082,12 @@ function runScrubTelemetryTextBody(
  * Scrubs embedded URLs and sensitive tokens, phone numbers, and coordinates from telemetry messages.
  */
 export function scrubTelemetryTextWithUrls(input: string, depth = 0): string {
-  return scrubTelemetryTextWithRemoved(input, depth).text;
+  const tracker = createRedactionTracker();
+  const firstPass = scrubTelemetryTextWithRemoved(input, depth, tracker);
+  if (tracker.removed.size === 0 && !tracker.wholeValueRedacted) {
+    return firstPass.text;
+  }
+  return scrubTelemetryTextWithRemoved(input, depth, tracker).text;
 }
 
 function safeEncodeComponent(value: string): string {
@@ -1593,29 +1626,16 @@ export function sanitizeTelemetryContext(
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
       collectSensitiveScalars(value, tracker);
-      const normalizedCookieKey = key
-        .trim()
-        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-        .toLowerCase()
-        .replace(/-/g, "_");
-      if (/(?:^|[._])(?:set_)?cookies?$/.test(normalizedCookieKey)) {
-        const isSetCookie = /(?:^|[._])set_cookies?$/.test(normalizedCookieKey);
+      const cookieKind = normalizeCookieHeaderKind(key);
+      if (cookieKind) {
+        const isSetCookie = cookieKind === "set-cookie";
         const cookieEntries = Array.isArray(value) ? value : [value];
         for (const entry of cookieEntries) {
           const entryStr = asStringValue(entry);
           if (entryStr === undefined) {
             continue;
           }
-          const segments = isSetCookie ? [entryStr.split(";")[0] ?? ""] : entryStr.split(";");
-          for (const part of segments) {
-            const eqIdx = part.indexOf("=");
-            if (eqIdx !== -1) {
-              const cookieVal = part.slice(eqIdx + 1).trim();
-              if (cookieVal) {
-                recordRemovedSecret(tracker, cookieVal);
-              }
-            }
-          }
+          collectCookieValuesFromHeader(tracker, isSetCookie, entryStr);
         }
       }
     }

@@ -2525,5 +2525,28 @@ describe("mobile safety & telemetry helpers", () => {
       },
     });
     expect(JSON.stringify(labelMaskingEvent)).not.toContain("opaqueCredential");
+
+    // Free-text cookie headers must normalize camelCase, dotted, and underscore-separated names
+    const freeTextCookieEvent = scrubSentryEvent({
+      message:
+        "setCookie: sid=opaqueCamelSession; pref=dark\nhttp_request_header_cookie: sid=opaqueUnderSession\nhttp.response.header.set_cookie: sid=opaqueDotSession; Path=/",
+      extra: {
+        copy1: "opaqueCamelSession",
+        copy2: "opaqueUnderSession",
+        copy3: "opaqueDotSession",
+        ok: "safe",
+      },
+    });
+    expect(freeTextCookieEvent.extra).toEqual({
+      copy1: "[REDACTED]",
+      copy2: "[REDACTED]",
+      copy3: "[REDACTED]",
+      ok: "safe",
+    });
+
+    // Direct scrubTelemetryTextWithUrls calls must perform two-pass correlation for late-discovered secrets
+    expect(
+      scrubTelemetryTextWithUrls('{"token":"alpha","copy":"alpha omega","password":"alpha omega"}'),
+    ).toBe('{"token":"[REDACTED]","copy":"[REDACTED]","password":"[REDACTED]"}');
   });
 });
