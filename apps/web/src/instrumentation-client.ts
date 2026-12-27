@@ -45,6 +45,68 @@ function seedFromHint(hint?: Sentry.BreadcrumbHint): void {
   }
 }
 
+function stripUrlQueryAndHash(url: string): string {
+  const qIdx = url.indexOf("?");
+  const hIdx = url.indexOf("#");
+  const cut = qIdx !== -1 && hIdx !== -1 ? Math.min(qIdx, hIdx) : qIdx !== -1 ? qIdx : hIdx;
+  return cut === -1 ? url : url.slice(0, cut);
+}
+
+function getPathnameKey(url: string): string | undefined {
+  try {
+    const base = typeof window !== "undefined" ? window.location.origin : "https://example.invalid";
+    return new URL(url, base).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+function seedOrSanitizeResourceSpan(span: object): void {
+  const op = (span as { op?: unknown }).op;
+  if (typeof op !== "string" || !op.startsWith("resource.")) {
+    return;
+  }
+  const data =
+    (span as { data?: Record<string, unknown>; attributes?: Record<string, unknown> }).data ??
+    (span as { attributes?: Record<string, unknown> }).attributes;
+  const candidateUrl =
+    (typeof data?.["url.full"] === "string" ? data["url.full"] : undefined) ??
+    (typeof data?.["http.url"] === "string" ? data["http.url"] : undefined) ??
+    (typeof (span as { description?: unknown }).description === "string"
+      ? (span as { description: string }).description
+      : undefined);
+  const targetPath = candidateUrl ? getPathnameKey(candidateUrl) : undefined;
+  let matchedRawResource = false;
+  if (
+    targetPath &&
+    typeof performance !== "undefined" &&
+    typeof performance.getEntriesByType === "function"
+  ) {
+    for (const entry of performance.getEntriesByType("resource")) {
+      if (typeof entry.name === "string" && getPathnameKey(entry.name) === targetPath) {
+        seedUrl(entry.name);
+        matchedRawResource = true;
+      }
+    }
+  }
+  if (!matchedRawResource) {
+    const desc = (span as { description?: unknown }).description;
+    if (typeof desc === "string") {
+      (span as { description: string }).description = stripUrlQueryAndHash(desc);
+    }
+    if (data) {
+      for (const key of ["url.full", "http.url"] as const) {
+        if (typeof data[key] === "string") {
+          data[key] = stripUrlQueryAndHash(data[key]);
+        }
+      }
+      if ("url.query" in data) {
+        delete data["url.query"];
+      }
+    }
+  }
+}
+
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.NODE_ENV,
@@ -64,6 +126,7 @@ Sentry.init({
   },
   beforeSendSpan: (span) => {
     seedFromHint();
+    seedOrSanitizeResourceSpan(span);
     return scrubSpan(span);
   },
   beforeSendLog: (log) => scrubSentryLog(log),

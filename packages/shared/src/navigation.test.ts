@@ -1776,5 +1776,29 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { detail: "opaque/credential" },
     });
     expect(encodedRetainedEvent.extra).toEqual({ detail: "[REDACTED]" });
+
+    // Short (< 4 char) secrets must redact exact whole-value copies without corrupting substrings
+    const shortSecretEvent = scrubSentryEvent({
+      extra: {
+        token: "abc",
+        copy: "abc",
+        unrelated: "abc-user",
+      },
+    });
+    expect(shortSecretEvent.extra).toEqual({
+      token: "[REDACTED]",
+      copy: "[REDACTED]",
+      unrelated: "abc-user",
+    });
+
+    // Encoded URLs inside breadcrumb messages with whitespace must match & refresh retained secrets
+    const encodedMsgRetention = createScopedSentryScrubbers(2);
+    encodedMsgRetention.scrubBreadcrumb({ data: { token: "opaque/credential" } });
+    encodedMsgRetention.scrubBreadcrumb({ message: "GET /map?note=opaque%2Fcredential" });
+    encodedMsgRetention.scrubBreadcrumb({ message: "harmless" });
+    const encodedMsgEvent = encodedMsgRetention.scrubEvent({
+      extra: { detail: "opaque/credential" },
+    });
+    expect(encodedMsgEvent.extra).toEqual({ detail: "[REDACTED]" });
   });
 });

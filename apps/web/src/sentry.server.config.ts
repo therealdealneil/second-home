@@ -22,7 +22,7 @@ function bindSpanScrubbers(
   spanId: string,
   scrubbers: ReturnType<typeof createScopedSentryScrubbers>,
 ): void {
-  if (!spanIdScrubbers.has(spanId) && spanIdScrubbers.size >= 500) {
+  if (!spanIdScrubbers.has(spanId) && spanIdScrubbers.size >= 10000) {
     const oldestKey = spanIdScrubbers.keys().next().value;
     if (oldestKey !== undefined) {
       spanIdScrubbers.delete(oldestKey);

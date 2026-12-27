@@ -692,6 +692,10 @@ function replaceRepeatedSecrets(
   if (removed.size === 0) {
     return text;
   }
+  if (!skipFormattedPatterns && text.length < 4 && removed.has(text)) {
+    matchedOut?.add(text);
+    return "[REDACTED]";
+  }
   let result = text;
   const candidates = Array.from(removed)
     .filter((s) => {
@@ -1542,7 +1546,17 @@ function redactCorrelatedValue(
       };
       return scrubSerializedJsonIfApplicable(strVal, jsonTracker) ?? "[REDACTED]";
     }
-    return replaceRepeatedSecrets(strVal, removed, false, matchedOut);
+    const withEmbeddedUrls =
+      strVal.includes("?") || strVal.includes("#") || strVal.includes("//")
+        ? strVal.replace(EMBEDDED_URL_PATTERN, (match) =>
+            scrubUrlOrQueryString(match, 0, {
+              removed,
+              wholeValueRedacted: false,
+              matched: matchedOut,
+            }),
+          )
+        : strVal;
+    return replaceRepeatedSecrets(withEmbeddedUrls, removed, false, matchedOut);
   }
   if (typeof item === "number" && Number.isFinite(item) && removed.has(String(item))) {
     matchedOut?.add(String(item));
