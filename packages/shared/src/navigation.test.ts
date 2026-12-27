@@ -1320,5 +1320,48 @@ describe("mobile safety & telemetry helpers", () => {
     expect(embeddedCorrelatedParamLog.attributes?.["sentry.message.parameter.1"]).toBe(
       "abc123-user",
     );
+
+    const embeddedEncodedUrlEvent = scrubSentryEvent({
+      message: "Failed /map?token=opaque%2fcredential&note=opaque%2fcredential",
+    });
+    expect(embeddedEncodedUrlEvent.message).toBe(
+      "Failed /map?token=%5BREDACTED%5D&note=%5BREDACTED%5D",
+    );
+
+    const escapedSecret = 'a"b\\c';
+    const splitInlineJsonEvent = scrubSentryEvent({
+      message: `Copy ${JSON.stringify({ copy: escapedSecret })} Auth ${JSON.stringify({ password: escapedSecret })}`,
+    });
+    expect(splitInlineJsonEvent.message).toBe(
+      'Copy {"copy":"[REDACTED]"} Auth {"password":"[REDACTED]"}',
+    );
+
+    const crossFieldEvent = scrubSentryEvent({
+      message: "Bearer opaqueCredential",
+      extra: { detail: "opaqueCredential", ok: "safe" },
+      request: {
+        query_string: [
+          ["token", "tupleSecret"],
+          ["note", "tupleSecret"],
+        ],
+      },
+    });
+    expect(crossFieldEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
+    expect(crossFieldEvent.request?.query_string).toEqual([
+      ["token", "[REDACTED]"],
+      ["note", "[REDACTED]"],
+    ]);
+
+    const crossFieldLog = scrubSentryLog({
+      message: "Bearer logSecret",
+      attributes: { detail: "logSecret", ok: "safe" },
+    });
+    expect(crossFieldLog.attributes).toEqual({ detail: "[REDACTED]", ok: "safe" });
+
+    const crossFieldSpan = scrubSentrySpan({
+      name: "GET /map?token=spanSecret",
+      attributes: { detail: "spanSecret", ok: "safe" },
+    });
+    expect(crossFieldSpan.attributes).toEqual({ detail: "[REDACTED]", ok: "safe" });
   });
 });

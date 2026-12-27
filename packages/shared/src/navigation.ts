@@ -438,21 +438,21 @@ function scrubInlineJsonObjects(
   depth = 0,
   tracker?: TelemetryRedactionTracker,
 ): string {
-  let result = "";
+  const activeTracker = tracker ?? createRedactionTracker();
+  const parts: Array<{ text: string; jsonValue?: unknown }> = [];
+  let plain = "";
   let i = 0;
   let totalScanned = 0;
   const maxTotalScan = 32768;
   while (i < input.length) {
     if (input[i] !== "{" || !isJsonShapedString(input.slice(i, Math.min(input.length, i + 64)))) {
-      result += input[i];
+      plain += input[i];
       i++;
       continue;
     }
     if (totalScanned >= maxTotalScan) {
-      if (tracker) {
-        tracker.wholeValueRedacted = true;
-      }
-      result += "[REDACTED]";
+      activeTracker.wholeValueRedacted = true;
+      plain += "[REDACTED]";
       break;
     }
     let braceDepth = 0;
@@ -488,36 +488,49 @@ function scrubInlineJsonObjects(
     if (end !== -1) {
       const candidate = input.slice(i, end + 1);
       if (candidate.includes('"') && candidate.includes(":")) {
+        if (plain) {
+          parts.push({ text: plain });
+          plain = "";
+        }
         if (depth >= 2) {
-          if (tracker) {
-            tracker.wholeValueRedacted = true;
-          }
-          result += "[REDACTED]";
+          activeTracker.wholeValueRedacted = true;
+          parts.push({ text: "[REDACTED]" });
         } else {
-          const scrubbedCandidate = scrubSerializedJsonIfApplicable(candidate, tracker);
-          if (scrubbedCandidate === null || scrubbedCandidate === "[REDACTED]") {
-            if (tracker) {
-              tracker.wholeValueRedacted = true;
-            }
-            result += "[REDACTED]";
-          } else {
-            result += scrubbedCandidate;
+          try {
+            const parsed: unknown = JSON.parse(candidate);
+            const sanitized = sanitizeTelemetryContext(parsed, undefined, 0, activeTracker);
+            parts.push({ text: "", jsonValue: sanitized });
+          } catch {
+            activeTracker.wholeValueRedacted = true;
+            parts.push({ text: "[REDACTED]" });
           }
         }
         i = end + 1;
         continue;
       }
     } else if (isJsonShapedString(input.slice(i))) {
-      if (tracker) {
-        tracker.wholeValueRedacted = true;
-      }
-      result += "[REDACTED]";
+      activeTracker.wholeValueRedacted = true;
+      plain += "[REDACTED]";
       break;
     }
-    result += input[i];
+    plain += input[i];
     i++;
   }
-  return result;
+  if (plain) {
+    parts.push({ text: plain });
+  }
+  return parts
+    .map((part) => {
+      if (part.jsonValue !== undefined) {
+        const finalized =
+          activeTracker.removed.size > 0
+            ? redactCorrelatedValue(part.jsonValue, activeTracker.removed)
+            : part.jsonValue;
+        return JSON.stringify(finalized);
+      }
+      return part.text;
+    })
+    .join("");
 }
 
 function recordRemovedSecret(
@@ -994,7 +1007,7 @@ export function scrubUrlOrQueryString(
 
   if (trimmed.startsWith("#")) {
     const safeFrag = sanitizeFragment(trimmed.slice(1), depth, activeTracker);
-    if (depth === 0 && activeTracker.removed.size > 0 && safeFrag.includes("=")) {
+    if (activeTracker.removed.size > 0 && safeFrag.includes("=")) {
       const qIdx = safeFrag.indexOf("?");
       if (qIdx !== -1) {
         return `${safeFrag.slice(0, qIdx + 1)}${redactQueryParametersByTracker(safeFrag.slice(qIdx + 1), activeTracker.removed)}`;
@@ -1043,7 +1056,7 @@ export function scrubUrlOrQueryString(
 
     let safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth, activeTracker)}` : "";
     let safeHash = sanitizeFragment(rawHash, depth, activeTracker);
-    if (depth === 0 && activeTracker.removed.size > 0) {
+    if (activeTracker.removed.size > 0) {
       if (safeQuery) {
         safeQuery = `?${redactQueryParametersByTracker(safeQuery.slice(1), activeTracker.removed)}`;
       }
@@ -1062,7 +1075,7 @@ export function scrubUrlOrQueryString(
   if (trimmed.includes("=") && !/\s/.test(trimmed.split("=")[0] ?? "")) {
     const rawQuery = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
     let serialized = sanitizeQuerySegment(rawQuery, depth, activeTracker);
-    if (depth === 0 && activeTracker.removed.size > 0) {
+    if (activeTracker.removed.size > 0) {
       serialized = redactQueryParametersByTracker(serialized, activeTracker.removed);
     }
     return trimmed.startsWith("?") ? `?${serialized}` : serialized;
@@ -1259,7 +1272,7 @@ function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): 
   if (item === null || typeof item !== "object") {
     return item;
   }
-  if (depth >= 4) {
+  if (depth >= 12) {
     return "[TRUNCATED]";
   }
   if (Array.isArray(item)) {
@@ -1278,12 +1291,14 @@ function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): 
  */
 export function scrubSentryBreadcrumb<
   T extends { message?: string; data?: Record<string, unknown> },
->(breadcrumb: T): T {
+>(breadcrumb: T, sharedTracker?: TelemetryRedactionTracker): T {
+  const tracker = sharedTracker ?? createRedactionTracker();
   const rawMessage = asStringValue(breadcrumb.message);
-  const rawResult = rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage) : null;
+  const rawResult =
+    rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage, 0, tracker) : null;
   let scrubbedMessage = rawResult?.text;
   let scrubbedData = breadcrumb.data
-    ? (sanitizeTelemetryContext(breadcrumb.data) as Record<string, unknown>)
+    ? (sanitizeTelemetryContext(breadcrumb.data, undefined, 0, tracker) as Record<string, unknown>)
     : undefined;
 
   const rawArgs = Array.isArray(breadcrumb.data?.arguments) ? breadcrumb.data.arguments : null;
@@ -1294,7 +1309,7 @@ export function scrubSentryBreadcrumb<
     /%[csdifoO]/.test(rawArgs[0])
   ) {
     const resolvedFromArgs = formatLogEntryTemplate(rawArgs[0], rawArgs.slice(1));
-    const argsResult = scrubTelemetryTextWithRemoved(resolvedFromArgs);
+    const argsResult = scrubTelemetryTextWithRemoved(resolvedFromArgs, 0, tracker);
     if (argsResult.text !== resolvedFromArgs) {
       scrubbedMessage = argsResult.text;
       if (scrubbedData && Array.isArray(scrubbedData.arguments)) {
@@ -1303,25 +1318,30 @@ export function scrubSentryBreadcrumb<
           arguments: scrubbedData.arguments.map((arg) =>
             argsResult.wholeValueRedacted
               ? "[REDACTED]"
-              : redactCorrelatedValue(arg, argsResult.removed),
+              : redactCorrelatedValue(arg, tracker.removed),
           ),
         };
       }
     }
   }
 
-  if (
-    rawResult &&
-    (rawResult.removed.size > 0 || rawResult.wholeValueRedacted) &&
-    scrubbedData &&
-    Array.isArray(scrubbedData.arguments)
-  ) {
-    scrubbedData = {
-      ...scrubbedData,
-      arguments: scrubbedData.arguments.map((arg) =>
-        rawResult.wholeValueRedacted ? "[REDACTED]" : redactCorrelatedValue(arg, rawResult.removed),
-      ),
-    };
+  if ((tracker.removed.size > 0 || tracker.wholeValueRedacted) && scrubbedData) {
+    if (tracker.wholeValueRedacted && Array.isArray(scrubbedData.arguments)) {
+      scrubbedData = {
+        ...scrubbedData,
+        arguments: scrubbedData.arguments.map(() => "[REDACTED]"),
+      };
+    }
+    if (tracker.removed.size > 0) {
+      scrubbedData = redactCorrelatedValue(scrubbedData, tracker.removed) as Record<
+        string,
+        unknown
+      >;
+    }
+  }
+
+  if (scrubbedMessage !== undefined && tracker.removed.size > 0) {
+    scrubbedMessage = redactCorrelatedValue(scrubbedMessage, tracker.removed) as string;
   }
 
   return {
@@ -1434,21 +1454,18 @@ export function scrubSentryEvent<
     };
   },
 >(event: T): T {
+  const tracker = createRedactionTracker();
   const rawEventMessage = asStringValue(event.message);
-  return {
+  const scrubbed: Record<string, unknown> = {
     ...event,
     ...(rawEventMessage !== undefined
-      ? { message: scrubTelemetryTextWithUrls(rawEventMessage) }
+      ? { message: scrubTelemetryTextWithRemoved(rawEventMessage, 0, tracker).text }
       : {}),
     ...(typeof event.transaction === "string"
-      ? { transaction: scrubUrlOrQueryString(event.transaction) }
+      ? { transaction: scrubUrlOrQueryString(event.transaction, 0, tracker) }
       : {}),
-    ...(event.user
-      ? { user: sanitizeTelemetryContext(event.user) as Record<string, unknown> }
-      : {}),
-    ...(event.tags
-      ? { tags: sanitizeTelemetryContext(event.tags) as Record<string, unknown> }
-      : {}),
+    ...(event.user ? { user: sanitizeTelemetryContext(event.user, undefined, 0, tracker) } : {}),
+    ...(event.tags ? { tags: sanitizeTelemetryContext(event.tags, undefined, 0, tracker) } : {}),
     ...(event.logentry
       ? (() => {
           const rawLogEntryMsg =
@@ -1458,10 +1475,10 @@ export function scrubSentryEvent<
               : event.logentry.message);
           const logEntryResult =
             typeof rawLogEntryMsg === "string"
-              ? scrubTelemetryTextWithRemoved(rawLogEntryMsg)
+              ? scrubTelemetryTextWithRemoved(rawLogEntryMsg, 0, tracker)
               : null;
           let scrubbedParams = Array.isArray(event.logentry.params)
-            ? (sanitizeTelemetryContext(event.logentry.params) as unknown[])
+            ? (sanitizeTelemetryContext(event.logentry.params, undefined, 0, tracker) as unknown[])
             : undefined;
           if (
             scrubbedParams &&
@@ -1471,17 +1488,22 @@ export function scrubSentryEvent<
             scrubbedParams = scrubbedParams.map((param) =>
               logEntryResult.wholeValueRedacted
                 ? "[REDACTED]"
-                : redactCorrelatedValue(param, logEntryResult.removed),
+                : redactCorrelatedValue(param, tracker.removed),
             );
           }
           return {
             logentry: {
               ...event.logentry,
               ...(typeof event.logentry.message === "string"
-                ? { message: scrubTelemetryTextWithUrls(event.logentry.message) }
+                ? {
+                    message: scrubTelemetryTextWithRemoved(event.logentry.message, 0, tracker).text,
+                  }
                 : {}),
               ...(typeof event.logentry.formatted === "string"
-                ? { formatted: scrubTelemetryTextWithUrls(event.logentry.formatted) }
+                ? {
+                    formatted: scrubTelemetryTextWithRemoved(event.logentry.formatted, 0, tracker)
+                      .text,
+                  }
                 : {}),
               ...(scrubbedParams ? { params: scrubbedParams } : {}),
             },
@@ -1498,10 +1520,10 @@ export function scrubSentryEvent<
               return {
                 ...v,
                 ...(rawExceptionType !== undefined
-                  ? { type: scrubTelemetryTextWithUrls(rawExceptionType) }
+                  ? { type: scrubTelemetryTextWithRemoved(rawExceptionType, 0, tracker).text }
                   : {}),
                 ...(rawExceptionValue !== undefined
-                  ? { value: scrubTelemetryTextWithUrls(rawExceptionValue) }
+                  ? { value: scrubTelemetryTextWithRemoved(rawExceptionValue, 0, tracker).text }
                   : {}),
                 ...(v.stacktrace?.frames
                   ? {
@@ -1510,23 +1532,37 @@ export function scrubSentryEvent<
                         frames: v.stacktrace.frames.map((frame) => ({
                           ...frame,
                           ...(typeof frame.filename === "string"
-                            ? { filename: scrubTelemetryTextWithUrls(frame.filename) }
+                            ? {
+                                filename: scrubTelemetryTextWithRemoved(frame.filename, 0, tracker)
+                                  .text,
+                              }
                             : {}),
                           ...(typeof frame.abs_path === "string"
-                            ? { abs_path: scrubTelemetryTextWithUrls(frame.abs_path) }
+                            ? {
+                                abs_path: scrubTelemetryTextWithRemoved(frame.abs_path, 0, tracker)
+                                  .text,
+                              }
                             : {}),
                           ...(typeof frame.module === "string"
-                            ? { module: scrubTelemetryTextWithUrls(frame.module) }
+                            ? {
+                                module: scrubTelemetryTextWithRemoved(frame.module, 0, tracker)
+                                  .text,
+                              }
                             : {}),
                           ...(typeof frame.function === "string"
-                            ? { function: scrubTelemetryTextWithUrls(frame.function) }
+                            ? {
+                                function: scrubTelemetryTextWithRemoved(frame.function, 0, tracker)
+                                  .text,
+                              }
                             : {}),
                           ...(frame.vars
                             ? {
-                                vars: sanitizeTelemetryContext(frame.vars) as Record<
-                                  string,
-                                  unknown
-                                >,
+                                vars: sanitizeTelemetryContext(
+                                  frame.vars,
+                                  undefined,
+                                  0,
+                                  tracker,
+                                ) as Record<string, unknown>,
                               }
                             : {}),
                         })),
@@ -1539,7 +1575,7 @@ export function scrubSentryEvent<
         }
       : {}),
     ...(event.breadcrumbs
-      ? { breadcrumbs: event.breadcrumbs.map((b) => scrubSentryBreadcrumb(b)) }
+      ? { breadcrumbs: event.breadcrumbs.map((b) => scrubSentryBreadcrumb(b, tracker)) }
       : {}),
     ...(event.debug_meta?.images
       ? {
@@ -1548,73 +1584,161 @@ export function scrubSentryEvent<
             images: event.debug_meta.images.map((img) => ({
               ...img,
               ...(typeof img.code_file === "string"
-                ? { code_file: scrubTelemetryTextWithUrls(img.code_file) }
+                ? { code_file: scrubTelemetryTextWithRemoved(img.code_file, 0, tracker).text }
                 : {}),
             })),
           },
         }
       : {}),
-    ...(event.extra
-      ? { extra: sanitizeTelemetryContext(event.extra) as Record<string, unknown> }
-      : {}),
+    ...(event.extra ? { extra: sanitizeTelemetryContext(event.extra, undefined, 0, tracker) } : {}),
     ...(event.contexts
-      ? { contexts: sanitizeTelemetryContext(event.contexts) as Record<string, unknown> }
+      ? { contexts: sanitizeTelemetryContext(event.contexts, undefined, 0, tracker) }
       : {}),
     ...(event.request
       ? {
           request: {
             ...event.request,
             ...(typeof event.request.url === "string"
-              ? { url: scrubUrlOrQueryString(event.request.url) }
+              ? { url: scrubUrlOrQueryString(event.request.url, 0, tracker) }
               : {}),
             ...(event.request.query_string !== undefined && event.request.query_string !== null
               ? {
                   query_string:
                     typeof event.request.query_string === "string"
-                      ? scrubUrlOrQueryString(event.request.query_string)
+                      ? scrubUrlOrQueryString(event.request.query_string, 0, tracker)
                       : Array.isArray(event.request.query_string)
                         ? event.request.query_string.map((entry) =>
                             Array.isArray(entry) && entry.length >= 2
                               ? [
-                                  scrubSensitiveText(String(entry[0])),
+                                  scrubSensitiveText(String(entry[0]), tracker),
                                   isSensitiveTelemetryKey(String(entry[0]))
-                                    ? "[REDACTED]"
-                                    : sanitizeTelemetryContext(entry[1]),
+                                    ? (() => {
+                                        collectSensitiveScalars(entry[1], tracker);
+                                        return "[REDACTED]";
+                                      })()
+                                    : sanitizeTelemetryContext(entry[1], undefined, 0, tracker),
                                 ]
-                              : sanitizeTelemetryContext(entry),
+                              : sanitizeTelemetryContext(entry, undefined, 0, tracker),
                           )
                         : typeof event.request.query_string === "object"
                           ? Object.fromEntries(
                               Object.entries(
                                 event.request.query_string as Record<string, unknown>,
                               ).map(([k, v]) => [
-                                scrubSensitiveText(k),
+                                scrubSensitiveText(k, tracker),
                                 isSensitiveTelemetryKey(k)
-                                  ? "[REDACTED]"
-                                  : sanitizeTelemetryContext(v),
+                                  ? (() => {
+                                      collectSensitiveScalars(v, tracker);
+                                      return "[REDACTED]";
+                                    })()
+                                  : sanitizeTelemetryContext(v, k, 0, tracker),
                               ]),
                             )
-                          : sanitizeTelemetryContext(event.request.query_string),
+                          : sanitizeTelemetryContext(
+                              event.request.query_string,
+                              undefined,
+                              0,
+                              tracker,
+                            ),
                 }
               : {}),
             ...(event.request.headers
-              ? {
-                  headers: sanitizeTelemetryContext(event.request.headers) as Record<
-                    string,
-                    unknown
-                  >,
-                }
+              ? { headers: sanitizeTelemetryContext(event.request.headers, undefined, 0, tracker) }
               : {}),
             ...(event.request.cookies !== undefined
-              ? { cookies: sanitizeTelemetryContext(event.request.cookies) }
+              ? { cookies: sanitizeTelemetryContext(event.request.cookies, undefined, 0, tracker) }
               : {}),
             ...(event.request.data !== undefined
-              ? { data: sanitizeTelemetryContext(event.request.data) }
+              ? { data: sanitizeTelemetryContext(event.request.data, undefined, 0, tracker) }
               : {}),
           },
         }
       : {}),
   };
+
+  if (tracker.removed.size === 0) {
+    return scrubbed as T;
+  }
+
+  return {
+    ...scrubbed,
+    ...(typeof scrubbed.message === "string"
+      ? { message: redactCorrelatedValue(scrubbed.message, tracker.removed) }
+      : {}),
+    ...(typeof scrubbed.transaction === "string"
+      ? { transaction: scrubUrlOrQueryString(scrubbed.transaction, 0, tracker) }
+      : {}),
+    ...(scrubbed.user ? { user: redactCorrelatedValue(scrubbed.user, tracker.removed) } : {}),
+    ...(scrubbed.tags ? { tags: redactCorrelatedValue(scrubbed.tags, tracker.removed) } : {}),
+    ...(scrubbed.logentry
+      ? { logentry: redactCorrelatedValue(scrubbed.logentry, tracker.removed) }
+      : {}),
+    ...(scrubbed.exception
+      ? { exception: redactCorrelatedValue(scrubbed.exception, tracker.removed) }
+      : {}),
+    ...(scrubbed.breadcrumbs
+      ? { breadcrumbs: redactCorrelatedValue(scrubbed.breadcrumbs, tracker.removed) }
+      : {}),
+    ...(scrubbed.debug_meta
+      ? { debug_meta: redactCorrelatedValue(scrubbed.debug_meta, tracker.removed) }
+      : {}),
+    ...(scrubbed.extra ? { extra: redactCorrelatedValue(scrubbed.extra, tracker.removed) } : {}),
+    ...(scrubbed.contexts
+      ? { contexts: redactCorrelatedValue(scrubbed.contexts, tracker.removed) }
+      : {}),
+    ...(scrubbed.request
+      ? {
+          request: {
+            ...(scrubbed.request as Record<string, unknown>),
+            ...(typeof (scrubbed.request as { url?: unknown }).url === "string"
+              ? {
+                  url: scrubUrlOrQueryString((scrubbed.request as { url: string }).url, 0, tracker),
+                }
+              : {}),
+            ...((scrubbed.request as { query_string?: unknown }).query_string !== undefined
+              ? {
+                  query_string:
+                    typeof (scrubbed.request as { query_string?: unknown }).query_string ===
+                    "string"
+                      ? scrubUrlOrQueryString(
+                          (scrubbed.request as { query_string: string }).query_string,
+                          0,
+                          tracker,
+                        )
+                      : redactCorrelatedValue(
+                          (scrubbed.request as { query_string?: unknown }).query_string,
+                          tracker.removed,
+                        ),
+                }
+              : {}),
+            ...((scrubbed.request as { headers?: unknown }).headers
+              ? {
+                  headers: redactCorrelatedValue(
+                    (scrubbed.request as { headers: unknown }).headers,
+                    tracker.removed,
+                  ),
+                }
+              : {}),
+            ...((scrubbed.request as { cookies?: unknown }).cookies !== undefined
+              ? {
+                  cookies: redactCorrelatedValue(
+                    (scrubbed.request as { cookies: unknown }).cookies,
+                    tracker.removed,
+                  ),
+                }
+              : {}),
+            ...((scrubbed.request as { data?: unknown }).data !== undefined
+              ? {
+                  data: redactCorrelatedValue(
+                    (scrubbed.request as { data: unknown }).data,
+                    tracker.removed,
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
+  } as T;
 }
 
 /**
@@ -1628,15 +1752,56 @@ export function scrubSentrySpan<
     attributes?: Record<string, unknown>;
   },
 >(span: T): T {
+  const tracker = createRedactionTracker();
+  const scrubbedDescription =
+    typeof span.description === "string"
+      ? scrubUrlOrQueryString(span.description, 0, tracker)
+      : undefined;
+  const scrubbedData = span.data
+    ? (sanitizeTelemetryContext(span.data, undefined, 0, tracker) as Record<string, unknown>)
+    : undefined;
+  const scrubbedName =
+    typeof span.name === "string" ? scrubUrlOrQueryString(span.name, 0, tracker) : undefined;
+  const scrubbedAttributes = span.attributes
+    ? (sanitizeTelemetryContext(span.attributes, undefined, 0, tracker) as Record<string, unknown>)
+    : undefined;
+
   return {
     ...span,
-    ...(typeof span.description === "string"
-      ? { description: scrubUrlOrQueryString(span.description) }
+    ...(scrubbedDescription !== undefined
+      ? {
+          description:
+            tracker.removed.size > 0
+              ? scrubUrlOrQueryString(scrubbedDescription, 0, tracker)
+              : scrubbedDescription,
+        }
       : {}),
-    ...(span.data ? { data: sanitizeTelemetryContext(span.data) as Record<string, unknown> } : {}),
-    ...(typeof span.name === "string" ? { name: scrubUrlOrQueryString(span.name) } : {}),
-    ...(span.attributes
-      ? { attributes: sanitizeTelemetryContext(span.attributes) as Record<string, unknown> }
+    ...(scrubbedData
+      ? {
+          data:
+            tracker.removed.size > 0
+              ? (redactCorrelatedValue(scrubbedData, tracker.removed) as Record<string, unknown>)
+              : scrubbedData,
+        }
+      : {}),
+    ...(scrubbedName !== undefined
+      ? {
+          name:
+            tracker.removed.size > 0
+              ? scrubUrlOrQueryString(scrubbedName, 0, tracker)
+              : scrubbedName,
+        }
+      : {}),
+    ...(scrubbedAttributes
+      ? {
+          attributes:
+            tracker.removed.size > 0
+              ? (redactCorrelatedValue(scrubbedAttributes, tracker.removed) as Record<
+                  string,
+                  unknown
+                >)
+              : scrubbedAttributes,
+        }
       : {}),
   };
 }
@@ -1650,35 +1815,33 @@ export function scrubSentryLog<
     attributes?: Record<string, unknown>;
   },
 >(log: T): T {
+  const tracker = createRedactionTracker();
   const rawMessage = asStringValue(log.message);
-  const logResult = rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage) : null;
+  const logResult =
+    rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage, 0, tracker) : null;
+  let scrubbedMessage = logResult?.text;
   let scrubbedAttributes = log.attributes
-    ? (sanitizeTelemetryContext(log.attributes) as Record<string, unknown>)
+    ? (sanitizeTelemetryContext(log.attributes, undefined, 0, tracker) as Record<string, unknown>)
     : undefined;
 
-  if (
-    logResult &&
-    (logResult.removed.size > 0 || logResult.wholeValueRedacted) &&
-    scrubbedAttributes
-  ) {
+  if ((tracker.removed.size > 0 || tracker.wholeValueRedacted) && scrubbedAttributes) {
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
-        if (attrKey.startsWith("sentry.message.parameter.")) {
-          return [
-            attrKey,
-            logResult.wholeValueRedacted
-              ? "[REDACTED]"
-              : redactCorrelatedValue(attrValue, logResult.removed),
-          ];
+        if (attrKey.startsWith("sentry.message.parameter.") && tracker.wholeValueRedacted) {
+          return [attrKey, "[REDACTED]"];
         }
-        return [attrKey, attrValue];
+        return [attrKey, redactCorrelatedValue(attrValue, tracker.removed)];
       }),
     );
   }
 
+  if (scrubbedMessage !== undefined && tracker.removed.size > 0) {
+    scrubbedMessage = redactCorrelatedValue(scrubbedMessage, tracker.removed) as string;
+  }
+
   return {
     ...log,
-    ...(logResult !== null ? { message: logResult.text } : {}),
+    ...(scrubbedMessage !== undefined ? { message: scrubbedMessage } : {}),
     ...(scrubbedAttributes ? { attributes: scrubbedAttributes } : {}),
   };
 }
