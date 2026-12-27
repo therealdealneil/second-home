@@ -2865,6 +2865,26 @@ describe("mobile safety & telemetry helpers", () => {
     expect(cleanFollowUp.message).toBe("Normal diagnostic event");
     expect(cleanFollowUp.extra).toEqual({ leaked: "[REDACTED]" });
 
+    // Depth-truncated context must mark incomplete secret collection so correlated copies fail closed
+    const truncatedContextEvent = scrubSentryEvent({
+      extra: {
+        a: { b: { c: { d: { token: "deepContextSecret" } } } },
+        copy: "deepContextSecret",
+      },
+    });
+    expect(truncatedContextEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
+
+    // Matching a retained secret during an active overflow window must renew its retention
+    const renewDuringOverflow = createScopedSentryScrubbers(2);
+    renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });
+    renewDuringOverflow.scrubBreadcrumb({ message: '{"a":1' });
+    renewDuringOverflow.scrubBreadcrumb({ message: "secretAlpha" });
+    renewDuringOverflow.scrubBreadcrumb({ message: "harmless breadcrumb" });
+    const renewedFollowUp = renewDuringOverflow.scrubEvent({
+      extra: { copy: "secretAlpha" },
+    });
+    expect(renewedFollowUp.extra).toEqual({ copy: "[REDACTED]" });
+
     // 100 normal map coordinate breadcrumbs must not trigger false 512-secret overflow
     const mapUsageScrubbers = createScopedSentryScrubbers(100);
     for (let i = 0; i < 100; i++) {
