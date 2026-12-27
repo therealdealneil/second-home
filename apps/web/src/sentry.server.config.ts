@@ -6,6 +6,7 @@ import {
 import * as Sentry from "@sentry/nextjs";
 
 const scopeScrubbers = new WeakMap<object, ReturnType<typeof createScopedSentryScrubbers>>();
+const traceScrubbers = new Map<string, ReturnType<typeof createScopedSentryScrubbers>>();
 
 function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
   const scope = Sentry.getIsolationScope();
@@ -14,6 +15,16 @@ function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
     scrubbers = createScopedSentryScrubbers(1000);
     scopeScrubbers.set(scope, scrubbers);
   }
+  const traceId = Sentry.getActiveSpan()?.spanContext().traceId;
+  if (traceId && !traceScrubbers.has(traceId)) {
+    if (traceScrubbers.size >= 500) {
+      const oldestKey = traceScrubbers.keys().next().value;
+      if (oldestKey !== undefined) {
+        traceScrubbers.delete(oldestKey);
+      }
+    }
+    traceScrubbers.set(traceId, scrubbers);
+  }
   return scrubbers;
 }
 
@@ -21,23 +32,42 @@ export function seedRequestCorrelationUrl(url: string): void {
   getRequestScrubbers().seedUrl(url);
 }
 
+function extractServerUrlCandidate(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof URL !== "undefined" && value instanceof URL) {
+    return value.href;
+  }
+  if (Array.isArray(value) && value.length > 0) {
+    return extractServerUrlCandidate(value[0]);
+  }
+  if (value && typeof value === "object") {
+    const obj = value as { url?: unknown; origin?: unknown; path?: unknown };
+    if (typeof obj.url === "string") {
+      return obj.url;
+    }
+    if (typeof obj.origin === "string" && typeof obj.path === "string") {
+      return `${obj.origin}${obj.path}`;
+    }
+    if (typeof obj.path === "string") {
+      return obj.path;
+    }
+  }
+  return undefined;
+}
+
 function seedFromServerHint(hint?: Sentry.BreadcrumbHint): void {
   if (!hint || typeof hint !== "object") {
     return;
   }
   const scrubbers = getRequestScrubbers();
-  const input = (hint as { input?: unknown }).input;
-  if (typeof input === "string") {
-    scrubbers.seedUrl(input);
-  } else if (
-    input &&
-    typeof input === "object" &&
-    typeof (input as { url?: unknown }).url === "string"
-  ) {
-    scrubbers.seedUrl((input as { url: string }).url);
+  const inputUrl = extractServerUrlCandidate((hint as { input?: unknown }).input);
+  if (inputUrl) {
+    scrubbers.seedUrl(inputUrl);
   }
-  const reqUrl = (hint as { request?: { url?: unknown } }).request?.url;
-  if (typeof reqUrl === "string") {
+  const reqUrl = extractServerUrlCandidate((hint as { request?: unknown }).request);
+  if (reqUrl) {
     scrubbers.seedUrl(reqUrl);
   }
   const responseUrl = (hint as { response?: { url?: unknown } }).response?.url;
@@ -57,6 +87,10 @@ Sentry.init({
     seedFromServerHint(hint);
     return getRequestScrubbers().scrubBreadcrumb(breadcrumb);
   },
-  beforeSendSpan: (span) => getRequestScrubbers().scrubSpan(span),
+  beforeSendSpan: (span) => {
+    const traceId = (span as { trace_id?: string }).trace_id;
+    const scrubbers = (traceId ? traceScrubbers.get(traceId) : undefined) ?? getRequestScrubbers();
+    return scrubbers.scrubSpan(span);
+  },
   beforeSendLog: (log) => scrubSentryLog(log),
 });

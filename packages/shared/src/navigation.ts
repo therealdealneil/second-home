@@ -686,6 +686,7 @@ function replaceRepeatedSecrets(
   text: string,
   removed: Set<string>,
   skipFormattedPatterns = false,
+  matchedOut?: Set<string>,
 ): string {
   if (removed.size === 0) {
     return text;
@@ -710,7 +711,11 @@ function replaceRepeatedSecrets(
   for (const secret of candidates) {
     const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const repeatedRegex = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "g");
-    result = result.replace(repeatedRegex, "[REDACTED]");
+    const next = result.replace(repeatedRegex, "[REDACTED]");
+    if (next !== result) {
+      matchedOut?.add(secret);
+      result = next;
+    }
   }
   return result;
 }
@@ -1327,6 +1332,17 @@ export function sanitizeTelemetryContext(
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
       collectSensitiveScalars(value, tracker);
+      if (/^(?:set-)?cookies?$/i.test(key.trim()) && typeof value === "string") {
+        for (const part of value.split(";")) {
+          const eqIdx = part.indexOf("=");
+          if (eqIdx !== -1) {
+            const cookieVal = part.slice(eqIdx + 1).trim();
+            if (cookieVal) {
+              recordRemovedSecret(tracker, cookieVal);
+            }
+          }
+        }
+      }
     }
     return "[REDACTED]";
   }
@@ -1441,6 +1457,7 @@ function redactCorrelatedValue(
   removed: Set<string>,
   depth = 0,
   parentKey?: string,
+  matchedOut?: Set<string>,
 ): unknown {
   if (typeof item === "number" && parentKey && SENTRY_NUMERIC_KEYS.has(parentKey)) {
     return item;
@@ -1448,21 +1465,38 @@ function redactCorrelatedValue(
   const strVal = asStringValue(item);
   if (strVal !== undefined) {
     if (removed.has(strVal)) {
+      matchedOut?.add(strVal);
       return "[REDACTED]";
     }
     const trimmed = strVal.trim();
     if (trimmed && !/\s/.test(trimmed) && isUrlLikeString(trimmed)) {
-      return scrubUrlOrQueryString(strVal, 0, { removed, wholeValueRedacted: false });
+      const urlTracker = { removed, wholeValueRedacted: false };
+      const scrubbedUrl = scrubUrlOrQueryString(strVal, 0, urlTracker);
+      if (matchedOut && scrubbedUrl !== strVal) {
+        for (const secret of removed) {
+          if (strVal.includes(secret) && !scrubbedUrl.includes(secret)) {
+            matchedOut.add(secret);
+          }
+        }
+      }
+      return scrubbedUrl;
     }
     if (trimmed && isJsonShapedString(trimmed)) {
-      return (
-        scrubSerializedJsonIfApplicable(strVal, { removed, wholeValueRedacted: false }) ??
-        "[REDACTED]"
-      );
+      const jsonTracker = { removed, wholeValueRedacted: false };
+      const scrubbedJson = scrubSerializedJsonIfApplicable(strVal, jsonTracker) ?? "[REDACTED]";
+      if (matchedOut && scrubbedJson !== strVal) {
+        for (const secret of removed) {
+          if (strVal.includes(secret) && !scrubbedJson.includes(secret)) {
+            matchedOut.add(secret);
+          }
+        }
+      }
+      return scrubbedJson;
     }
-    return replaceRepeatedSecrets(strVal, removed);
+    return replaceRepeatedSecrets(strVal, removed, false, matchedOut);
   }
   if (typeof item === "number" && Number.isFinite(item) && removed.has(String(item))) {
+    matchedOut?.add(String(item));
     return "[REDACTED]";
   }
   if (item === null || typeof item !== "object") {
@@ -1472,12 +1506,14 @@ function redactCorrelatedValue(
     return "[TRUNCATED]";
   }
   if (Array.isArray(item)) {
-    return item.map((el) => redactCorrelatedValue(el, removed, depth + 1));
+    return item.map((el) => redactCorrelatedValue(el, removed, depth + 1, undefined, matchedOut));
   }
   return Object.fromEntries(
     Object.entries(item as Record<string, unknown>).map(([k, v]) => [
-      SENTRY_SCHEMA_KEYS.has(k) ? k : (redactCorrelatedValue(k, removed, depth + 1) as string),
-      redactCorrelatedValue(v, removed, depth + 1, k),
+      SENTRY_SCHEMA_KEYS.has(k)
+        ? k
+        : (redactCorrelatedValue(k, removed, depth + 1, undefined, matchedOut) as string),
+      redactCorrelatedValue(v, removed, depth + 1, k, matchedOut),
     ]),
   );
 }
@@ -2192,7 +2228,17 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       const currentTracker = createRedactionTracker();
       let result = scrubSentryBreadcrumb(breadcrumb, currentTracker);
       if (retained.size > 0) {
-        result = redactCorrelatedValue(result, retained) as typeof result;
+        const matchedRetained = new Set<string>();
+        result = redactCorrelatedValue(
+          result,
+          retained,
+          0,
+          undefined,
+          matchedRetained,
+        ) as typeof result;
+        for (const matched of matchedRetained) {
+          currentTracker.removed.add(matched);
+        }
       }
       if (sharedTracker) {
         for (const secret of retained) {

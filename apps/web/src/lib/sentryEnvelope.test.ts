@@ -6,8 +6,24 @@ import {
 import * as Sentry from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
 
+function extractFetchUrl(input: unknown): string | undefined {
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  if (Array.isArray(input) && input.length > 0) {
+    return extractFetchUrl(input[0]);
+  }
+  if (input && typeof input === "object" && typeof (input as { url?: unknown }).url === "string") {
+    return (input as { url: string }).url;
+  }
+  return undefined;
+}
+
 describe("Sentry web SDK envelope scrubbing", () => {
-  it("redacts correlated query parameter secrets even when SDK pre-filters token to [Filtered]", async () => {
+  it("redacts correlated query parameter secrets from fetch argument arrays when fetch rejects without a response", async () => {
     const capturedEnvelopes: string[] = [];
     const { seedUrl, scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
 
@@ -19,9 +35,9 @@ describe("Sentry web SDK envelope scrubbing", () => {
       beforeSend: (event) => scrubEvent(event),
       beforeSendTransaction: (event) => scrubEvent(event),
       beforeBreadcrumb: (breadcrumb, hint) => {
-        const input = (hint as { input?: unknown } | undefined)?.input;
-        if (typeof input === "string") {
-          seedUrl(input);
+        const inputUrl = extractFetchUrl((hint as { input?: unknown } | undefined)?.input);
+        if (inputUrl) {
+          seedUrl(inputUrl);
         }
         return scrubBreadcrumb(breadcrumb);
       },
@@ -36,7 +52,7 @@ describe("Sentry web SDK envelope scrubbing", () => {
       }),
     });
 
-    // Simulate SDK pre-filtering token=[Filtered] while original URL in hint had opaqueCredential
+    // Simulate SDK fetch breadcrumb when fetch rejects (no response.url) with hint.input as [url, init]
     Sentry.addBreadcrumb(
       {
         category: "fetch",
@@ -44,11 +60,16 @@ describe("Sentry web SDK envelope scrubbing", () => {
           url: "https://example.test/?token=[Filtered]&note=opaqueCredential",
         },
       },
-      { input: "https://example.test/?token=opaqueCredential&note=opaqueCredential" },
+      {
+        input: [
+          "https://example.test/?token=opaqueCredential&note=opaqueCredential",
+          { method: "GET" },
+        ],
+      },
     );
 
     Sentry.captureEvent({
-      message: "Client error on page",
+      message: "Fetch rejected",
       request: {
         url: "https://example.test/?token=[Filtered]&note=opaqueCredential",
       },

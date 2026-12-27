@@ -7,6 +7,22 @@ import * as Sentry from "@sentry/nextjs";
 
 const { seedUrl, scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
 
+function extractUrlCandidate(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof URL !== "undefined" && value instanceof URL) {
+    return value.href;
+  }
+  if (Array.isArray(value) && value.length > 0) {
+    return extractUrlCandidate(value[0]);
+  }
+  if (value && typeof value === "object" && typeof (value as { url?: unknown }).url === "string") {
+    return (value as { url: string }).url;
+  }
+  return undefined;
+}
+
 function seedFromHint(hint?: Sentry.BreadcrumbHint): void {
   if (typeof window !== "undefined" && typeof window.location?.href === "string") {
     seedUrl(window.location.href);
@@ -14,15 +30,9 @@ function seedFromHint(hint?: Sentry.BreadcrumbHint): void {
   if (!hint || typeof hint !== "object") {
     return;
   }
-  const input = (hint as { input?: unknown }).input;
-  if (typeof input === "string") {
-    seedUrl(input);
-  } else if (
-    input &&
-    typeof input === "object" &&
-    typeof (input as { url?: unknown }).url === "string"
-  ) {
-    seedUrl((input as { url: string }).url);
+  const inputUrl = extractUrlCandidate((hint as { input?: unknown }).input);
+  if (inputUrl) {
+    seedUrl(inputUrl);
   }
   const responseUrl = (hint as { response?: { url?: unknown } }).response?.url;
   if (typeof responseUrl === "string") {

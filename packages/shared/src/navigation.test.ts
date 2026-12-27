@@ -1685,5 +1685,36 @@ describe("mobile safety & telemetry helpers", () => {
       attributes: { copy: "alpha omega", password: "alpha omega" },
     });
     expect(partialShadowLog.attributes).toEqual({ copy: "[REDACTED]", password: "[REDACTED]" });
+
+    // Individual cookie values in request.headers.Cookie and string request.cookies must be tracked
+    const headerCookieStringEvent = scrubSentryEvent({
+      request: {
+        headers: { Cookie: "theme=light; sid=opaque-session-value" },
+        cookies: "pref=dark; auth=opaque-cookie-secret",
+      },
+      extra: {
+        copyHeader: "opaque-session-value",
+        copyCookie: "opaque-cookie-secret",
+      },
+    });
+    expect(headerCookieStringEvent.request?.headers).toEqual({ Cookie: "[REDACTED]" });
+    expect(headerCookieStringEvent.request?.cookies).toBe("[REDACTED]");
+    expect(headerCookieStringEvent.extra).toEqual({
+      copyHeader: "[REDACTED]",
+      copyCookie: "[REDACTED]",
+    });
+
+    // Matched correlated breadcrumbs must extend secret retention while unrelated secrets expire
+    const scopedRetention = createScopedSentryScrubbers(100);
+    scopedRetention.scrubBreadcrumb({ message: "Bearer opaqueCredential" });
+    for (let i = 0; i < 98; i++) {
+      scopedRetention.scrubBreadcrumb({ message: `harmless-${i}` });
+    }
+    scopedRetention.scrubBreadcrumb({ message: "opaqueCredential" });
+    scopedRetention.scrubBreadcrumb({ message: "harmless-tail" });
+    const retainedEvent = scopedRetention.scrubEvent({
+      extra: { detail: "opaqueCredential" },
+    });
+    expect(retainedEvent.extra).toEqual({ detail: "[REDACTED]" });
   });
 });
