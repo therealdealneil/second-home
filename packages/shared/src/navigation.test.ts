@@ -2602,5 +2602,41 @@ describe("mobile safety & telemetry helpers", () => {
       copy: "[REDACTED]",
       ok: "safe",
     });
+
+    // Bare query strings containing '/' in request.query_string and form-encoded request.data
+    const bareQuerySlashEvent = scrubSentryEvent({
+      request: {
+        query_string: "token=opaque/credential&ok=safe",
+        data: "token=opaque/credential2&ok=safe",
+      },
+      extra: {
+        url: "api/map?token=secret.token",
+      },
+    });
+    expect(bareQuerySlashEvent.request?.query_string).toBe("token=%5BREDACTED%5D&ok=safe");
+    expect(bareQuerySlashEvent.request?.data).toBe("token=%5BREDACTED%5D&ok=safe");
+    expect(bareQuerySlashEvent.extra?.url).toBe("api/map?token=%5BREDACTED%5D");
+
+    // Single-quoted array-like values in sensitive fields and seedUrl must fail closed while keeping [map]
+    const singleQuotedArrayFieldEvent = scrubSentryEvent({
+      message: "[map] Tile failed",
+      extra: {
+        session: "['opaqueArraySecret']",
+        copy: "opaqueArraySecret",
+      },
+    });
+    expect(JSON.stringify(singleQuotedArrayFieldEvent)).not.toContain("opaqueArraySecret");
+    expect(scrubTelemetryTextWithUrls("[map] Tile failed")).toBe("[map] Tile failed");
+
+    const singleQuotedArraySeeded = createScopedSentryScrubbers();
+    singleQuotedArraySeeded.seedUrl(`/auth?session=${encodeURIComponent("['opaqueArraySeed']")}`);
+    expect(
+      JSON.stringify(singleQuotedArraySeeded.scrubEvent({ extra: { copy: "opaqueArraySeed" } })),
+    ).not.toContain("opaqueArraySeed");
+
+    // Linear-time path check must not backtrack on repeated slash segments
+    const slashStart = Date.now();
+    expect(scrubUrlOrQueryString(`${"a/".repeat(200)}'`)).toBe(`${"a/".repeat(200)}'`);
+    expect(Date.now() - slashStart).toBeLessThan(100);
   });
 });

@@ -1104,11 +1104,15 @@ function safeEncodeComponent(value: string): string {
 }
 
 function isUrlLikeString(value: string): boolean {
+  const slashIdx = value.indexOf("/");
   return (
     /^(?:https?|wss?):\/\//i.test(value) ||
     value.startsWith("/") ||
     /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value) ||
-    /^[^\s"'<>]+(?:\/[^\s"'<>]+)+$/.test(value)
+    (slashIdx > 0 &&
+      slashIdx < value.length - 1 &&
+      !/[\s"'<>]/.test(value) &&
+      !value.slice(0, slashIdx).includes("="))
   );
 }
 
@@ -1456,7 +1460,7 @@ function isJsonShapedString(trimmed: string): boolean {
     if (/^\[\d+\]\s+\S/.test(trimmed)) {
       return false;
     }
-    return /^\[(?:\s*(?:[[{"-]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:\s*(?:,|\]|$))|true\b|false\b|null\b)|\s*\])/.test(
+    return /^\[(?:\s*(?:[[{"']|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:\s*(?:,|\]|$))|true\b|false\b|null\b)|\s*\])/.test(
       trimmed,
     );
   }
