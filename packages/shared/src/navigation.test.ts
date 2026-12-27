@@ -726,14 +726,17 @@ describe("mobile safety & telemetry helpers", () => {
       exception: {
         values: [{ value: new String("Auth Bearer secret.token failed") }],
       },
-      extra: {
-        truncatedArray: '[{"token":"secret.token"}',
-      },
     });
     expect(bracketEvent.message).toBe("[map] Tile request failed");
     expect(bracketEvent.logentry?.params).toEqual(["[PHONE_REDACTED]", "mobile"]);
     expect(bracketEvent.exception?.values?.[0]?.value).toBe("Auth Bearer [REDACTED] failed");
-    expect(bracketEvent.extra?.truncatedArray).toBe("[REDACTED]");
+
+    const truncatedArrayEvent = scrubSentryEvent({
+      extra: {
+        truncatedArray: '[{"token":"secret.token"}',
+      },
+    });
+    expect(truncatedArrayEvent.extra?.truncatedArray).toBe("[REDACTED]");
 
     const boxedLog = scrubSentryLog({
       message: new String("Bearer secret.token for user alice"),
@@ -1859,5 +1862,22 @@ describe("mobile safety & telemetry helpers", () => {
       data: { copy: "alpha omega" },
     });
     expect(preRetainedSecond.data).toEqual({ copy: "[REDACTED]" });
+
+    // Malformed request data with unrelated log parameter must redact logentry.params
+    const unrelatedLogParamEvent = scrubSentryEvent({
+      logentry: { message: "Failure", params: ["opaqueArg"] },
+      request: { data: '{"token":"[REDACTED]"' },
+    });
+    expect(unrelatedLogParamEvent.logentry?.params).toEqual(["[REDACTED]"]);
+
+    // Repeated sensitive breadcrumb must refresh retention in the ring
+    const repeatedSensitiveScrubbers = createScopedSentryScrubbers(2);
+    repeatedSensitiveScrubbers.scrubBreadcrumb({ data: { token: "opaqueRepeatedSecret" } });
+    repeatedSensitiveScrubbers.scrubBreadcrumb({ data: { token: "opaqueRepeatedSecret" } });
+    repeatedSensitiveScrubbers.scrubBreadcrumb({ message: "harmless" });
+    const repeatedRetainedEvent = repeatedSensitiveScrubbers.scrubEvent({
+      extra: { copy: "opaqueRepeatedSecret" },
+    });
+    expect(repeatedRetainedEvent.extra).toEqual({ copy: "[REDACTED]" });
   });
 });

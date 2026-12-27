@@ -5,8 +5,13 @@ import {
 } from "@second-home/shared";
 import * as Sentry from "@sentry/nextjs";
 
+type PendingSpanScrubber = {
+  scrubbers: ReturnType<typeof createScopedSentryScrubbers>;
+  extraUrls: string[];
+};
+
 const scopeScrubbers = new WeakMap<object, ReturnType<typeof createScopedSentryScrubbers>>();
-const spanIdScrubbers = new Map<string, ReturnType<typeof createScopedSentryScrubbers>>();
+const spanIdScrubbers = new Map<string, PendingSpanScrubber>();
 
 function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
   const scope = Sentry.getIsolationScope();
@@ -21,14 +26,20 @@ function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
 function bindSpanScrubbers(
   spanId: string,
   scrubbers: ReturnType<typeof createScopedSentryScrubbers>,
+  rawUrl?: string,
 ): void {
-  if (!spanIdScrubbers.has(spanId) && spanIdScrubbers.size >= 10000) {
+  const existing = spanIdScrubbers.get(spanId);
+  if (!existing && spanIdScrubbers.size >= 10000) {
     const oldestKey = spanIdScrubbers.keys().next().value;
     if (oldestKey !== undefined) {
       spanIdScrubbers.delete(oldestKey);
     }
   }
-  spanIdScrubbers.set(spanId, scrubbers);
+  const extraUrls = existing ? [...existing.extraUrls] : [];
+  if (rawUrl && !extraUrls.includes(rawUrl)) {
+    extraUrls.push(rawUrl);
+  }
+  spanIdScrubbers.set(spanId, { scrubbers, extraUrls });
 }
 
 export function seedRequestCorrelationUrl(url: string): void {
@@ -89,13 +100,13 @@ Sentry.init({
     Sentry.nativeNodeFetchIntegration({
       requestHook: (span, request) => {
         const scrubbers = getRequestScrubbers();
-        const spanId = span.spanContext().spanId;
-        if (spanId) {
-          bindSpanScrubbers(spanId, scrubbers);
-        }
         const rawUrl = extractServerUrlCandidate(request);
         if (rawUrl) {
           scrubbers.seedUrl(rawUrl);
+        }
+        const spanId = span.spanContext().spanId;
+        if (spanId && span.isRecording()) {
+          bindSpanScrubbers(spanId, scrubbers, rawUrl);
         }
       },
     }),
@@ -108,32 +119,35 @@ Sentry.init({
   },
   beforeSendSpan: (span) => {
     const spanId = (span as { span_id?: string }).span_id;
-    const scrubbers = (spanId ? spanIdScrubbers.get(spanId) : undefined) ?? getRequestScrubbers();
+    const pending = spanId ? spanIdScrubbers.get(spanId) : undefined;
     if (spanId) {
       spanIdScrubbers.delete(spanId);
     }
-    return scrubbers.scrubSpan(span);
+    const scrubbers = pending?.scrubbers ?? getRequestScrubbers();
+    return scrubbers.scrubSpan(span, undefined, pending?.extraUrls);
   },
   beforeSendLog: (log) => scrubSentryLog(log),
 });
 
 Sentry.getClient()?.on("spanStart", (span) => {
   const scrubbers = getRequestScrubbers();
-  const spanId = span.spanContext().spanId;
-  if (spanId) {
-    bindSpanScrubbers(spanId, scrubbers);
-  }
   const spanJson = Sentry.spanToJSON(span) as {
     data?: Record<string, unknown>;
     attributes?: Record<string, unknown>;
   };
   const data = spanJson.data ?? spanJson.attributes;
+  let firstSeededUrl: string | undefined;
   if (data) {
     for (const key of ["url.full", "http.url", "http.target", "url.query"] as const) {
       const val = data[key];
       if (typeof val === "string") {
         scrubbers.seedUrl(val);
+        firstSeededUrl ??= val;
       }
     }
+  }
+  const spanId = span.spanContext().spanId;
+  if (spanId && span.isRecording()) {
+    bindSpanScrubbers(spanId, scrubbers, firstSeededUrl);
   }
 });

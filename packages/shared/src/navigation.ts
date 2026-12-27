@@ -376,6 +376,7 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
     .replace(TELEMETRY_COORD_PATTERN, (match) => {
       if (tracker) {
         tracker.removed.add(match);
+        tracker.matched?.add(match);
       }
       return "[COORD_REDACTED]";
     });
@@ -567,6 +568,7 @@ function recordRemovedSecret(
     return;
   }
   tracker.removed.add(raw);
+  tracker.matched?.add(raw);
   const schemePattern = isAuthSchemeValue
     ? /^([A-Za-z0-9_-]+)\s+(.+)$/i
     : /^(Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\s+(.+)$/i;
@@ -914,12 +916,14 @@ function scrubTelemetryTextWithRemoved(
       const digitCount = match.replace(/\D/g, "").length;
       if (digitCount >= 7 && digitCount <= 15) {
         tracker.removed.add(match);
+        tracker.matched?.add(match);
         return "[PHONE_REDACTED]";
       }
       return match;
     })
     .replace(TELEMETRY_COORD_PATTERN, (match) => {
       tracker.removed.add(match);
+      tracker.matched?.add(match);
       return "[COORD_REDACTED]";
     });
 
@@ -1471,6 +1475,7 @@ export function sanitizeTelemetryContext(
     !(key && SENTRY_NUMERIC_KEYS.has(key)) &&
     tracker.removed.has(String(value))
   ) {
+    tracker.matched?.add(String(value));
     return "[REDACTED]";
   }
   if (value === null || typeof value !== "object") {
@@ -2123,7 +2128,11 @@ export function scrubSentryEvent<
   ) {
     return firstPass.scrubbed;
   }
-  return runScrubSentryEventPass(event, tracker, firstPass.logEntryWholeValueRedacted).scrubbed;
+  return runScrubSentryEventPass(
+    event,
+    tracker,
+    firstPass.logEntryWholeValueRedacted || tracker.wholeValueRedacted,
+  ).scrubbed;
 }
 
 /**

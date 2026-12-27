@@ -7,6 +7,10 @@ import * as Sentry from "@sentry/nextjs";
 
 const { seedUrl, scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
 
+if (typeof window !== "undefined" && typeof window.location?.href === "string") {
+  seedUrl(window.location.href);
+}
+
 function extractUrlCandidate(value: unknown): string | undefined {
   if (typeof value === "string") {
     return value;
