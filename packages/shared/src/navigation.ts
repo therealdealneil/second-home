@@ -344,6 +344,7 @@ const TELEMETRY_SENSITIVE_KEY_PATTERN =
 
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalized = key
+    .replace(/\[(?:PHONE_REDACTED|COORD_REDACTED|REDACTED)\]/g, "")
     .replace(/\[([^\][]*)\]/g, (_, inner: string) => (inner ? `_${inner}` : ""))
     .replace(/[.-]/g, "_")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
@@ -538,7 +539,7 @@ function recordRemovedSecret(
   raw: string,
   isAuthSchemeValue = false,
 ): void {
-  if (!raw || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
+  if (!raw || raw.length < 2 || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
     return;
   }
   tracker.removed.add(raw);
@@ -1008,9 +1009,16 @@ function redactQueryParametersByTracker(encodedQuery: string, removed: Set<strin
       }
       const rawKey = part.slice(0, eqIdx);
       const rawVal = part.slice(eqIdx + 1);
+      const decodedKey = safeDecodeComponent(rawKey, true);
       const decodedVal = safeDecodeComponent(rawVal, true);
+      const redactedKey = redactCorrelatedValue(decodedKey, removed) as string;
       const redactedVal = redactCorrelatedValue(decodedVal, removed) as string;
-      return redactedVal === decodedVal ? part : `${rawKey}=${safeEncodeComponent(redactedVal)}`;
+      if (redactedKey === decodedKey && redactedVal === decodedVal) {
+        return part;
+      }
+      const nextKey = redactedKey === decodedKey ? rawKey : safeEncodeComponent(redactedKey);
+      const nextVal = redactedVal === decodedVal ? rawVal : safeEncodeComponent(redactedVal);
+      return `${nextKey}=${nextVal}`;
     })
     .join("&");
 }
@@ -1311,6 +1319,16 @@ function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): 
     if (removed.has(strVal)) {
       return "[REDACTED]";
     }
+    const trimmed = strVal.trim();
+    if (trimmed && !/\s/.test(trimmed) && isUrlLikeString(trimmed)) {
+      return scrubUrlOrQueryString(strVal, 0, { removed, wholeValueRedacted: false });
+    }
+    if (trimmed && isJsonShapedString(trimmed)) {
+      return (
+        scrubSerializedJsonIfApplicable(strVal, { removed, wholeValueRedacted: false }) ??
+        "[REDACTED]"
+      );
+    }
     return replaceRepeatedSecrets(strVal, removed);
   }
   if (typeof item === "number" && Number.isFinite(item) && removed.has(String(item))) {
@@ -1500,8 +1518,8 @@ export function scrubSentryEvent<
       data?: unknown;
     };
   },
->(event: T): T {
-  const tracker = createRedactionTracker();
+>(event: T, sharedTracker?: TelemetryRedactionTracker): T {
+  const tracker = sharedTracker ?? createRedactionTracker();
   let logEntryWholeValueRedacted = false;
   const rawEventMessage = asStringValue(event.message);
   const scrubbed: Record<string, unknown> = {
@@ -1796,10 +1814,25 @@ export function scrubSentryEvent<
                           0,
                           tracker,
                         )
-                      : redactCorrelatedValue(
-                          (scrubbed.request as { query_string?: unknown }).query_string,
-                          tracker.removed,
-                        ),
+                      : !Array.isArray(
+                            (scrubbed.request as { query_string?: unknown }).query_string,
+                          ) &&
+                          (scrubbed.request as { query_string?: unknown }).query_string !== null &&
+                          typeof (scrubbed.request as { query_string?: unknown }).query_string ===
+                            "object"
+                        ? Object.fromEntries(
+                            Object.entries(
+                              (scrubbed.request as { query_string: Record<string, unknown> })
+                                .query_string,
+                            ).map(([k, v]) => [
+                              redactCorrelatedValue(k, tracker.removed) as string,
+                              redactCorrelatedValue(v, tracker.removed),
+                            ]),
+                          )
+                        : redactCorrelatedValue(
+                            (scrubbed.request as { query_string?: unknown }).query_string,
+                            tracker.removed,
+                          ),
                 }
               : {}),
             ...((scrubbed.request as { headers?: unknown }).headers
@@ -1934,5 +1967,46 @@ export function scrubSentryLog<
     ...log,
     ...(scrubbedMessage !== undefined ? { message: scrubbedMessage } : {}),
     ...(scrubbedAttributes ? { attributes: scrubbedAttributes } : {}),
+  };
+}
+
+/**
+ * Creates paired Sentry breadcrumb and event scrubbers that retain a bounded ring of removed
+ * breadcrumb secrets so later events correlate and redact copies without storing secrets in scope.
+ */
+export function createScopedSentryScrubbers(maxTrackedSecrets = 128): {
+  scrubBreadcrumb: typeof scrubSentryBreadcrumb;
+  scrubEvent: typeof scrubSentryEvent;
+} {
+  const recentRemoved: string[] = [];
+  const recordRecent = (removed: Set<string>): void => {
+    for (const secret of removed) {
+      if (secret.length < 4) {
+        continue;
+      }
+      const existingIdx = recentRemoved.indexOf(secret);
+      if (existingIdx !== -1) {
+        recentRemoved.splice(existingIdx, 1);
+      }
+      recentRemoved.push(secret);
+      if (recentRemoved.length > maxTrackedSecrets) {
+        recentRemoved.shift();
+      }
+    }
+  };
+  return {
+    scrubBreadcrumb: (breadcrumb, sharedTracker) => {
+      const tracker = sharedTracker ?? createRedactionTracker();
+      const result = scrubSentryBreadcrumb(breadcrumb, tracker);
+      recordRecent(tracker.removed);
+      return result;
+    },
+    scrubEvent: (event, sharedTracker) => {
+      const tracker = sharedTracker ?? {
+        removed: new Set(recentRemoved),
+        wholeValueRedacted: false,
+      };
+      return scrubSentryEvent(event, tracker);
+    },
   };
 }

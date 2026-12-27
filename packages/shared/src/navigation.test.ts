@@ -11,6 +11,7 @@ import {
   PersonalizationDraftSchema,
   buildHouseholdInviteUrl,
   buildOriginDeepLinkUrl,
+  createScopedSentryScrubbers,
   extractOAuthAvatarUrl,
   extractOwnedAvatarStoragePath,
   isSafeAvatarUrl,
@@ -1383,5 +1384,37 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(encodedMessageLaterTokenLog.message).toBe("GET /map?note=%5BREDACTED%5D");
     expect(encodedMessageLaterTokenLog.attributes).toEqual({ token: "[REDACTED]", ok: "safe" });
+
+    expect(scrubUrlOrQueryString("?token=opaqueCredential&opaqueCredential=1&page=2")).toBe(
+      "?token=%5BREDACTED%5D&%5BREDACTED%5D=1&page=2",
+    );
+
+    const objQueryKeyEvent = scrubSentryEvent({
+      request: {
+        query_string: {
+          token: "opaqueCredential",
+          opaqueCredential: "1",
+          page: "2",
+        },
+      },
+    });
+    expect(objQueryKeyEvent.request?.query_string).toEqual({
+      token: "[REDACTED]",
+      "[REDACTED]": "1",
+      page: "2",
+    });
+
+    const encodedBreadcrumbUrlEvent = scrubSentryEvent({
+      breadcrumbs: [{ data: { url: "/map?note=opaque%2Fcredential" } }],
+      extra: { token: "opaque/credential" },
+    });
+    expect(encodedBreadcrumbUrlEvent.breadcrumbs?.[0]?.data?.url).toBe("/map?note=%5BREDACTED%5D");
+
+    const scoped = createScopedSentryScrubbers();
+    scoped.scrubBreadcrumb({ message: "Bearer opaqueCredential" });
+    const laterScopedEvent = scoped.scrubEvent({
+      extra: { detail: "opaqueCredential", ok: "safe" },
+    });
+    expect(laterScopedEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
   });
 });
