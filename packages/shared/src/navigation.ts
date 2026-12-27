@@ -1531,7 +1531,7 @@ function collectSensitiveTemplateParamIndices(template: string, paramsLength: nu
     }
     const prefix = template.slice(0, match.index);
     const assignMatch =
-      /(?:^|[\s"'&,;({[])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*[:=][ \t]*["']?$/.exec(
+      /(?:^|[\s"'&,;({[?#])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*[:=][ \t]*["']?$/.exec(
         prefix,
       );
     const schemeMatch =
@@ -1628,7 +1628,7 @@ export function scrubSentryBreadcrumb<
   const tracker = sharedTracker ?? createRedactionTracker();
   const initialRemovedSize = tracker.removed.size;
   const initialWholeRedacted = tracker.wholeValueRedacted;
-  const firstPass = runScrubSentryBreadcrumbPass(breadcrumb, tracker, false);
+  const firstPass = runScrubSentryBreadcrumbPass(breadcrumb, tracker, initialWholeRedacted);
   if (
     tracker.removed.size === initialRemovedSize &&
     tracker.wholeValueRedacted === initialWholeRedacted
@@ -2033,8 +2033,13 @@ export function scrubSentryEvent<
 >(event: T, sharedTracker?: TelemetryRedactionTracker): T {
   const tracker = sharedTracker ?? createRedactionTracker();
   const initialRemovedSize = tracker.removed.size;
-  const firstPass = runScrubSentryEventPass(event, tracker, false);
-  if (tracker.removed.size === initialRemovedSize && !firstPass.logEntryWholeValueRedacted) {
+  const initialWholeRedacted = tracker.wholeValueRedacted;
+  const firstPass = runScrubSentryEventPass(event, tracker, initialWholeRedacted);
+  if (
+    tracker.removed.size === initialRemovedSize &&
+    tracker.wholeValueRedacted === initialWholeRedacted &&
+    !firstPass.logEntryWholeValueRedacted
+  ) {
     return firstPass.scrubbed;
   }
   return runScrubSentryEventPass(event, tracker, firstPass.logEntryWholeValueRedacted).scrubbed;

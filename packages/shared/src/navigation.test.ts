@@ -1716,5 +1716,30 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { detail: "opaqueCredential" },
     });
     expect(retainedEvent.extra).toEqual({ detail: "[REDACTED]" });
+
+    // Sensitive template assignments after URL ? / # delimiters must redact object params
+    const urlTemplateParamEvent = scrubSentryEvent({
+      logentry: {
+        message: "GET /login?token=%o",
+        params: [{ value: "opaqueSecret" }],
+      },
+      extra: { copy: "opaqueSecret" },
+    });
+    expect(urlTemplateParamEvent.logentry?.params).toEqual(["[REDACTED]"]);
+    expect(urlTemplateParamEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // Whole-value redaction triggered later in event must repeat pass to redact breadcrumb args
+    const lateWholeRedactionEvent = scrubSentryEvent({
+      breadcrumbs: [
+        {
+          message: "ok",
+          data: { arguments: ["opaqueArg"] },
+        },
+      ],
+      request: {
+        data: '{"token":"short"',
+      },
+    });
+    expect(lateWholeRedactionEvent.breadcrumbs?.[0]?.data?.arguments).toEqual(["[REDACTED]"]);
   });
 });

@@ -6,7 +6,7 @@ import {
 import * as Sentry from "@sentry/nextjs";
 
 const scopeScrubbers = new WeakMap<object, ReturnType<typeof createScopedSentryScrubbers>>();
-const traceScrubbers = new Map<string, ReturnType<typeof createScopedSentryScrubbers>>();
+const spanIdScrubbers = new Map<string, ReturnType<typeof createScopedSentryScrubbers>>();
 
 function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
   const scope = Sentry.getIsolationScope();
@@ -15,17 +15,20 @@ function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
     scrubbers = createScopedSentryScrubbers(1000);
     scopeScrubbers.set(scope, scrubbers);
   }
-  const traceId = Sentry.getActiveSpan()?.spanContext().traceId;
-  if (traceId && !traceScrubbers.has(traceId)) {
-    if (traceScrubbers.size >= 500) {
-      const oldestKey = traceScrubbers.keys().next().value;
-      if (oldestKey !== undefined) {
-        traceScrubbers.delete(oldestKey);
-      }
-    }
-    traceScrubbers.set(traceId, scrubbers);
-  }
   return scrubbers;
+}
+
+function bindSpanScrubbers(
+  spanId: string,
+  scrubbers: ReturnType<typeof createScopedSentryScrubbers>,
+): void {
+  if (!spanIdScrubbers.has(spanId) && spanIdScrubbers.size >= 500) {
+    const oldestKey = spanIdScrubbers.keys().next().value;
+    if (oldestKey !== undefined) {
+      spanIdScrubbers.delete(oldestKey);
+    }
+  }
+  spanIdScrubbers.set(spanId, scrubbers);
 }
 
 export function seedRequestCorrelationUrl(url: string): void {
@@ -88,9 +91,33 @@ Sentry.init({
     return getRequestScrubbers().scrubBreadcrumb(breadcrumb);
   },
   beforeSendSpan: (span) => {
-    const traceId = (span as { trace_id?: string }).trace_id;
-    const scrubbers = (traceId ? traceScrubbers.get(traceId) : undefined) ?? getRequestScrubbers();
+    const spanId = (span as { span_id?: string }).span_id;
+    const scrubbers = (spanId ? spanIdScrubbers.get(spanId) : undefined) ?? getRequestScrubbers();
+    if (spanId) {
+      spanIdScrubbers.delete(spanId);
+    }
     return scrubbers.scrubSpan(span);
   },
   beforeSendLog: (log) => scrubSentryLog(log),
+});
+
+Sentry.getClient()?.on("spanStart", (span) => {
+  const scrubbers = getRequestScrubbers();
+  const spanId = span.spanContext().spanId;
+  if (spanId) {
+    bindSpanScrubbers(spanId, scrubbers);
+  }
+  const spanJson = Sentry.spanToJSON(span) as {
+    data?: Record<string, unknown>;
+    attributes?: Record<string, unknown>;
+  };
+  const data = spanJson.data ?? spanJson.attributes;
+  if (data) {
+    for (const key of ["url.full", "http.url", "http.target", "url.query"] as const) {
+      const val = data[key];
+      if (typeof val === "string") {
+        scrubbers.seedUrl(val);
+      }
+    }
+  }
 });
