@@ -71,6 +71,41 @@ function getPathnameKey(url: string): string | undefined {
   }
 }
 
+let cachedResourceCount = -1;
+let cachedLastResourceName = "";
+let cachedResourcePathIndex = new Map<string, string[]>();
+
+function getResourceUrlsForPath(targetPath: string): string[] {
+  if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") {
+    return [];
+  }
+  const entries = performance.getEntriesByType("resource");
+  const lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
+  const lastName = typeof lastEntry?.name === "string" ? lastEntry.name : "";
+  if (entries.length !== cachedResourceCount || lastName !== cachedLastResourceName) {
+    const nextIndex = new Map<string, string[]>();
+    for (const entry of entries) {
+      if (typeof entry.name !== "string") {
+        continue;
+      }
+      const path = getPathnameKey(entry.name);
+      if (!path) {
+        continue;
+      }
+      const bucket = nextIndex.get(path);
+      if (bucket) {
+        bucket.push(entry.name);
+      } else {
+        nextIndex.set(path, [entry.name]);
+      }
+    }
+    cachedResourceCount = entries.length;
+    cachedLastResourceName = lastName;
+    cachedResourcePathIndex = nextIndex;
+  }
+  return cachedResourcePathIndex.get(targetPath) ?? [];
+}
+
 function seedOrSanitizeResourceSpan(span: object): string[] {
   const data =
     (span as { data?: Record<string, unknown>; attributes?: Record<string, unknown> }).data ??
@@ -88,18 +123,7 @@ function seedOrSanitizeResourceSpan(span: object): string[] {
       ? (span as { description: string }).description
       : undefined);
   const targetPath = candidateUrl ? getPathnameKey(candidateUrl) : undefined;
-  const matchedUrls: string[] = [];
-  if (
-    targetPath &&
-    typeof performance !== "undefined" &&
-    typeof performance.getEntriesByType === "function"
-  ) {
-    for (const entry of performance.getEntriesByType("resource")) {
-      if (typeof entry.name === "string" && getPathnameKey(entry.name) === targetPath) {
-        matchedUrls.push(entry.name);
-      }
-    }
-  }
+  const matchedUrls = targetPath ? getResourceUrlsForPath(targetPath) : [];
   if (matchedUrls.length === 0) {
     const desc = (span as { description?: unknown }).description;
     if (typeof desc === "string") {

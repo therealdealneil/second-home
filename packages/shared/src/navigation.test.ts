@@ -2078,5 +2078,39 @@ describe("mobile safety & telemetry helpers", () => {
       description: "credentialOmega",
     });
     expect(overflowSpan.name).toBe("[REDACTED]");
+
+    // Deep scalar collection overflow must fail closed on potential copies
+    const deepScalarEvent = scrubSentryEvent({
+      extra: {
+        session: { a: { b: { c: { d: { id: "opaqueDeepSecret" } } } } },
+        copy: "opaqueDeepSecret",
+      },
+    });
+    expect(JSON.stringify(deepScalarEvent)).not.toContain("opaqueDeepSecret");
+
+    // Numeric phone copies must match normalized phone digits while preserving status codes
+    const numericPhoneCopyEvent = scrubSentryEvent({
+      extra: {
+        phone_e164: "+12105550199",
+        copy: 12105550199,
+        status: 200,
+      },
+    });
+    expect(numericPhoneCopyEvent.extra).toEqual({
+      phone_e164: "[REDACTED]",
+      copy: "[REDACTED]",
+      status: 200,
+    });
+
+    // Escaped JSON scalar string copies must be scrubbed before re-encoding
+    const escapedScalarEvent = scrubSentryEvent({
+      extra: {
+        password: "line1\nsecret",
+        copy: JSON.stringify("line1\nsecret"),
+        safe: JSON.stringify("hello"),
+      },
+    });
+    expect(JSON.stringify(escapedScalarEvent.extra)).not.toContain("line1");
+    expect(escapedScalarEvent.extra?.safe).toBe(JSON.stringify("hello"));
   });
 });
