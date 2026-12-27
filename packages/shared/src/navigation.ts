@@ -1141,16 +1141,8 @@ function sanitizeQuerySegment(
       const looksLikeJson = isJsonShapedString(trimmedVal);
       if (isSensitiveTelemetryKey(decodedKey)) {
         if (tracker) {
-          recordRemovedSecret(tracker, decodedVal);
           recordRemovedSecret(tracker, rawVal);
-          if (looksLikeJson) {
-            try {
-              const parsed: unknown = JSON.parse(trimmedVal);
-              collectSensitiveScalars(parsed, tracker);
-            } catch {
-              markTrackerOverflow(tracker);
-            }
-          }
+          collectSensitiveScalars(decodedVal, tracker);
         }
         safeVal = "[REDACTED]";
       } else if (looksLikeJson) {
@@ -1612,6 +1604,9 @@ function collectSensitiveScalars(
   }
   for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
     scrubSensitiveText(childKey, tracker);
+    if (/^-?\d{1,3}\.\d+$/.test(childKey.trim())) {
+      recordCoordMatch(tracker, childKey.trim());
+    }
     collectSensitiveScalars(childValue, tracker, depth + 1);
   }
 }

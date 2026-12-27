@@ -119,6 +119,7 @@ export function captureException(error: unknown, context?: Record<string, unknow
   }
 
   const scrubbedError = new Error(message);
+  scrubbedError.stack = stack ?? `${scrubbedError.name}: ${message}`;
   if (error instanceof Error) {
     const safeName =
       correlated.exception?.values?.[0]?.type ?? scrubTelemetryTextWithUrls(error.name);
@@ -135,6 +136,8 @@ export function captureException(error: unknown, context?: Record<string, unknow
       } else {
         scrubbedError.stack = scrubStackLinesPreservingPositions(error.stack, context);
       }
+    } else {
+      scrubbedError.stack = `${safeName}: ${message}`;
     }
   }
 
@@ -151,7 +154,7 @@ export function captureException(error: unknown, context?: Record<string, unknow
 }
 
 export function captureMessage(message: string, level: "info" | "warn" = "info"): void {
-  const safe = scrubSensitiveText(message);
+  const safe = scrubTelemetryTextWithUrls(message);
   if (__DEV__) {
     console[level === "warn" ? "warn" : "info"]("[telemetry]", safe);
     return;

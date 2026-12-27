@@ -3,6 +3,9 @@ name: Sentry Release
 on:
   deployment_status:
 
+permissions:
+  contents: read
+
 jobs:
   release-web:
     if: ${{ github.event.deployment_status.state == 'success' && github.event.deployment_status.environment == 'Production' }}

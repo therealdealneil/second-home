@@ -2572,5 +2572,35 @@ describe("mobile safety & telemetry helpers", () => {
     expect(pathRelativePhoneBreadcrumb.message).toBe("Navigating to users/%5BPHONE_REDACTED%5D");
     expect(pathRelativePhoneBreadcrumb.data?.url).toBe("users/%5BPHONE_REDACTED%5D");
     expect(pathRelativePhoneBreadcrumb.data?.to).toBe("/users/%5BPHONE_REDACTED%5D");
+
+    // Quoted serialized JSON in sensitive query params must collect inner secrets for correlation
+    const quotedQueryScrubbers = createScopedSentryScrubbers();
+    quotedQueryScrubbers.seedUrl(
+      `/auth?session=${encodeURIComponent(JSON.stringify(JSON.stringify({ id: "opaqueQueryQuotedSecret" })))}`,
+    );
+    const quotedQueryEvent = quotedQueryScrubbers.scrubEvent({
+      extra: {
+        copy: "opaqueQueryQuotedSecret",
+        ok: "safe",
+      },
+    });
+    expect(quotedQueryEvent.extra).toEqual({
+      copy: "[REDACTED]",
+      ok: "safe",
+    });
+
+    // Lower-precision decimal object keys inside sensitive objects must normalize numeric copies
+    const lowPrecisionCoordKeyEvent = scrubSentryEvent({
+      extra: {
+        coord_cache: { "29.50": true },
+        copy: 29.5,
+        ok: "safe",
+      },
+    });
+    expect(lowPrecisionCoordKeyEvent.extra).toEqual({
+      coord_cache: "[REDACTED]",
+      copy: "[REDACTED]",
+      ok: "safe",
+    });
   });
 });
