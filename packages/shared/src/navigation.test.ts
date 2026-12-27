@@ -1176,7 +1176,7 @@ describe("mobile safety & telemetry helpers", () => {
         arguments: ["GET /map?session=%7B%22id%22%3A%22abc123%22%7D", "abc123", "safe"],
       },
     });
-    expect(queryNestedJsonBreadcrumb.message).toBe("GET /map?session=%5BREDACTED%5D abc123");
+    expect(queryNestedJsonBreadcrumb.message).toBe("GET /map?session=%5BREDACTED%5D [REDACTED]");
     expect(queryNestedJsonBreadcrumb.data?.arguments).toEqual([
       "GET /map?session=%5BREDACTED%5D",
       "[REDACTED]",
@@ -1204,5 +1204,48 @@ describe("mobile safety & telemetry helpers", () => {
     expect(unterminatedEvent.message).toBe("Request failed token=[REDACTED]");
     expect(unterminatedEvent.logentry?.message).toBe("Authorization: [REDACTED]");
     expect(unterminatedEvent.logentry?.params).toEqual(["[REDACTED]"]);
+
+    const stackFrameEvent = scrubSentryEvent({
+      exception: {
+        values: [
+          {
+            value: "Boom",
+            stacktrace: {
+              frames: [
+                {
+                  filename: "https://example.com/app.js?token=secret.token",
+                  function: "handleRequest(token=secret.token)",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(stackFrameEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]).toEqual({
+      filename: "https://example.com/app.js?token=%5BREDACTED%5D",
+      function: "handleRequest(token=[REDACTED])",
+    });
+
+    const doubleJsonEvent = scrubSentryEvent({
+      message: JSON.stringify(JSON.stringify({ token: "secret.token", ok: true })),
+    });
+    expect(doubleJsonEvent.message).toBe(
+      JSON.stringify(JSON.stringify({ token: "[REDACTED]", ok: true })),
+    );
+
+    const nestedBodyAssignmentEvent = scrubSentryEvent({
+      message: "Login failed body=access_token=opaqueCredential&expires_in=3600 status=failed",
+    });
+    expect(nestedBodyAssignmentEvent.message).toBe(
+      "Login failed body=access_token=[REDACTED]&expires_in=3600 status=failed",
+    );
+
+    const repeatedSecretLog = scrubSentryLog({
+      message: "Bearer secret.token secret.token safe token=abc123 abc123-user",
+    });
+    expect(repeatedSecretLog.message).toBe(
+      "Bearer [REDACTED] [REDACTED] safe token=[REDACTED] abc123-user",
+    );
   });
 });

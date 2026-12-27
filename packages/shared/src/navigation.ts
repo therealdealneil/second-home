@@ -721,14 +721,19 @@ function scrubTelemetryTextWithRemoved(
   const withScrubbedEquals = withScrubbedAuth.includes("=")
     ? withScrubbedAuth.replace(keyEqualsRegex, (match, k: string, v: string) => {
         if (
-          isSensitiveTelemetryKey(k) &&
-          v !== "[REDACTED]" &&
-          v !== "%5BREDACTED%5D" &&
-          v !== "[PHONE_REDACTED]" &&
-          v !== "[COORD_REDACTED]"
+          v === "[REDACTED]" ||
+          v === "%5BREDACTED%5D" ||
+          v === "[PHONE_REDACTED]" ||
+          v === "[COORD_REDACTED]"
         ) {
+          return match;
+        }
+        if (isSensitiveTelemetryKey(k)) {
           recordRemovedSecret(tracker, v);
           return `${k}=[REDACTED]`;
+        }
+        if (depth < 2 && !isUrlLikeString(v) && (v.includes("=") || v.includes(":"))) {
+          return `${k}=${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
         }
         return match;
       })
@@ -736,20 +741,31 @@ function scrubTelemetryTextWithRemoved(
   const withScrubbedKeyValues = withScrubbedEquals.includes(":")
     ? withScrubbedEquals.replace(keyColonRegex, (match, k: string, v: string) => {
         if (
-          isSensitiveTelemetryKey(k) &&
-          v !== "[REDACTED]" &&
-          v !== "%5BREDACTED%5D" &&
-          v !== "[PHONE_REDACTED]" &&
-          v !== "[COORD_REDACTED]"
+          v === "[REDACTED]" ||
+          v === "%5BREDACTED%5D" ||
+          v === "[PHONE_REDACTED]" ||
+          v === "[COORD_REDACTED]" ||
+          (/^(?:https?|wss?|file)$/i.test(k) && v.startsWith("//"))
         ) {
+          return match;
+        }
+        if (isSensitiveTelemetryKey(k)) {
           recordRemovedSecret(tracker, v);
           return `${k}: [REDACTED]`;
+        }
+        if (
+          depth < 2 &&
+          !isUrlLikeString(v) &&
+          !/^\d+$/.test(k) &&
+          /[A-Za-z_.-][A-Za-z0-9_.-]*[ \t]*:[ \t]*\S/.test(v)
+        ) {
+          return `${k}: ${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
         }
         return match;
       })
     : withScrubbedEquals;
 
-  const finalText = withScrubbedKeyValues
+  let finalText = withScrubbedKeyValues
     .replace(TELEMETRY_BEARER_PATTERN, (match) => {
       recordRemovedSecret(tracker, match);
       return "Bearer [REDACTED]";
@@ -766,6 +782,17 @@ function scrubTelemetryTextWithRemoved(
       tracker.removed.add(match);
       return "[COORD_REDACTED]";
     });
+
+  if (depth === 0 && tracker.removed.size > 0) {
+    const candidates = Array.from(tracker.removed)
+      .filter((s) => s.length >= 4 && finalText.includes(s))
+      .sort((a, b) => b.length - a.length);
+    for (const secret of candidates) {
+      const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const repeatedRegex = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "g");
+      finalText = finalText.replace(repeatedRegex, "[REDACTED]");
+    }
+  }
 
   return {
     text: finalText,
@@ -994,6 +1021,7 @@ function isJsonShapedString(trimmed: string): boolean {
 function scrubSerializedJsonIfApplicable(
   value: string,
   tracker?: TelemetryRedactionTracker,
+  jsonDepth = 0,
 ): string | null {
   const trimmed = value.trim();
   if (isJsonShapedString(trimmed)) {
@@ -1005,6 +1033,19 @@ function scrubSerializedJsonIfApplicable(
         tracker.wholeValueRedacted = true;
       }
       return "[REDACTED]";
+    }
+  }
+  if (jsonDepth < 3 && trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    try {
+      const unwrapped: unknown = JSON.parse(trimmed);
+      if (typeof unwrapped === "string") {
+        const innerScrubbed = scrubSerializedJsonIfApplicable(unwrapped, tracker, jsonDepth + 1);
+        if (innerScrubbed !== null) {
+          return JSON.stringify(innerScrubbed);
+        }
+      }
+    } catch {
+      // Ordinary quoted non-JSON text continues on the existing text path.
     }
   }
   return null;
