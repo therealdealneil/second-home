@@ -677,7 +677,7 @@ describe("mobile safety & telemetry helpers", () => {
 
     // Regression: truncated JSON in message query value, form-encoded data inside query value
     expect(scrubUrlOrQueryString("/map?payload=%7B%22token%22%3A%22secret.token%22")).toBe(
-      "/map?payload=%5BREDACTED%5D",
+      "[REDACTED]",
     );
     const pass10TruncatedEvent = scrubSentryEvent({
       message: "Failed /map?payload=%7B%22token%22%3A%22secret.token%22",
@@ -2714,5 +2714,50 @@ describe("mobile safety & telemetry helpers", () => {
     expect(scrubTelemetryTextWithUrls('Copy opaqueSecret Auth {"token":"opaqueSecret"')).toBe(
       "[REDACTED]",
     );
+
+    // Plus-prefixed coordinate keys in sensitive objects must normalize numeric copies
+    const plusCoordKeyEvent = scrubSentryEvent({
+      extra: {
+        coord_cache: { "+29.50": true },
+        copy: 29.5,
+      },
+    });
+    expect(plusCoordKeyEvent.extra).toEqual({
+      coord_cache: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Standalone scrubUrlOrQueryString must fail closed on overflow (including query & fragment paths)
+    const overflowUrlParams = Array.from({ length: 512 }, (_, i) => `token_${i}=val_${i}`).join(
+      "&",
+    );
+    expect(
+      scrubUrlOrQueryString(
+        `https://getsecondhome.com/?${overflowUrlParams}&token_last=overflowCred&note=overflowCred`,
+      ),
+    ).toBe("[REDACTED]");
+    expect(
+      scrubUrlOrQueryString(`?${overflowUrlParams}&token_last=overflowCred&note=overflowCred`),
+    ).toBe("[REDACTED]");
+    expect(
+      scrubUrlOrQueryString(`#${overflowUrlParams}&token_last=overflowCred&note=overflowCred`),
+    ).toBe("[REDACTED]");
+
+    // Breadcrumb ring must advance during overflow so clean breadcrumbs restore normal scrubbing
+    const ringExpiryScrubbers = createScopedSentryScrubbers(2);
+    expect(ringExpiryScrubbers.scrubBreadcrumb({ message: '{"a":1' }).message).toBe("[REDACTED]");
+    expect(ringExpiryScrubbers.scrubBreadcrumb({ message: "clean 1" }).message).toBe("[REDACTED]");
+    expect(ringExpiryScrubbers.scrubBreadcrumb({ message: "clean 2" }).message).toBe("[REDACTED]");
+    expect(ringExpiryScrubbers.scrubBreadcrumb({ message: "clean 3" }).message).toBe("clean 3");
+    expect(ringExpiryScrubbers.scrubEvent({ message: "clean event" }).message).toBe("clean event");
+
+    // Preloaded retained secrets must not be renewed by unrelated breadcrumbs
+    const nonRenewingScrubbers = createScopedSentryScrubbers(2);
+    nonRenewingScrubbers.scrubBreadcrumb({ message: "token=secretAlpha" });
+    nonRenewingScrubbers.scrubBreadcrumb({ message: "unrelated 1" });
+    nonRenewingScrubbers.scrubBreadcrumb({ message: "unrelated 2" });
+    expect(nonRenewingScrubbers.scrubEvent({ extra: { note: "secretAlpha" } }).extra).toEqual({
+      note: "secretAlpha",
+    });
   });
 });

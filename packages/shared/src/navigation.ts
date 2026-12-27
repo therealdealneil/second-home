@@ -1325,7 +1325,16 @@ export function scrubUrlOrQueryString(
     return input;
   }
   const activeTracker = tracker ?? createRedactionTracker();
+  const result = runScrubUrlOrQueryStringBody(input, trimmed, depth, activeTracker);
+  return activeTracker.collectionOverflowed ? "[REDACTED]" : result;
+}
 
+function runScrubUrlOrQueryStringBody(
+  input: string,
+  trimmed: string,
+  depth: number,
+  activeTracker: TelemetryRedactionTracker,
+): string {
   const httpMethodMatch = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)$/i.exec(trimmed);
   if (httpMethodMatch) {
     const [, method, target] = httpMethodMatch;
@@ -1643,7 +1652,7 @@ function collectSensitiveScalars(
       return;
     }
     scrubSensitiveText(childKey, tracker);
-    if (/^-?\d{1,3}\.\d+$/.test(childKey.trim())) {
+    if (/^[+-]?\d{1,3}\.\d+$/.test(childKey.trim())) {
       recordCoordMatch(tracker, childKey.trim());
     }
     collectSensitiveScalars(childValue, tracker, depth + 1);
@@ -2977,9 +2986,6 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       }
     },
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
-      if (hasRetentionOverflow()) {
-        return failClosedSentryBreadcrumb(breadcrumb);
-      }
       const retained = collectRetainedSecrets();
       const validShared =
         sharedTracker &&
@@ -2997,8 +3003,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         wholeValueRedacted: validShared?.wholeValueRedacted ?? false,
         collectionOverflowed: validShared?.collectionOverflowed ?? false,
       };
-      if (currentTracker.collectionOverflowed) {
-        recordBreadcrumbSecrets(currentTracker.removed, true);
+      if (currentTracker.collectionOverflowed || hasRetentionOverflow()) {
+        recordBreadcrumbSecrets(
+          currentTracker.removed,
+          Boolean(currentTracker.collectionOverflowed),
+        );
         return failClosedSentryBreadcrumb(breadcrumb);
       }
       let result: typeof breadcrumb;
@@ -3023,6 +3032,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
             }
           }
         }
+        localMatchedRetained.clear();
         if (preTracker.collectionOverflowed) {
           recordBreadcrumbSecrets(currentTracker.removed, true);
           return failClosedSentryBreadcrumb(breadcrumb);
