@@ -25,6 +25,7 @@ import {
   scrubSentryLog,
   scrubSentrySpan,
   scrubSensitiveText,
+  scrubTelemetryTextWithUrls,
   scrubUrlOrQueryString,
 } from "./navigation";
 
@@ -510,7 +511,6 @@ describe("mobile safety & telemetry helpers", () => {
       message: "Failed calling map?lat=29%2E5215&token=secret.token",
       extra: {
         custom: JSON.stringify({ token: "secret.token", lat: 29.5 }),
-        deepUrl: "/?next=".repeat(20) + "/map?lat=29.521",
       },
       request: {
         data: "lat=29%2E5215&lng=-98%2E5647&token=secret.token",
@@ -525,8 +525,15 @@ describe("mobile safety & telemetry helpers", () => {
     expect(edgeCaseEvent.request?.data).toBe(
       "lat=%5BREDACTED%5D&lng=%5BREDACTED%5D&token=%5BREDACTED%5D",
     );
-    expect(typeof edgeCaseEvent.extra?.deepUrl).toBe("string");
-    expect(edgeCaseEvent.extra?.deepUrl).not.toContain("29.521");
+
+    const deepUrlEvent = scrubSentryEvent({
+      extra: {
+        deepUrl: "/?next=".repeat(20) + "/map?lat=29.521",
+        copy: "29.521",
+      },
+    });
+    expect(deepUrlEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
+    expect(JSON.stringify(deepUrlEvent)).not.toContain("29.521");
 
     // Regression: quoted relative URLs, HTTP/1.1 span fallback, object & tuple query_string
     const quotedAndTupleEvent = scrubSentryEvent({
@@ -594,11 +601,15 @@ describe("mobile safety & telemetry helpers", () => {
     expect(protoAndFragBreadcrumb.data?.to).toBe("#token=%5BREDACTED%5D");
     expect(protoAndFragBreadcrumb.data?.anchor).toBe("#details");
 
+    expect(
+      scrubUrlOrQueryString("/map#/callback?payload=%7B%22token%22%3A%22secret.token%22%7D"),
+    ).toContain("payload=%7B%22token%22%3A%22%5BREDACTED%5D%22%7D");
+
     const deepJsonFragmentEvent = scrubSentryEvent({
       message: "Redirected to /map#/callback?payload=%7B%22token%22%3A%22secret.token%22%7D",
     });
     expect(deepJsonFragmentEvent.message).not.toContain("secret.token");
-    expect(deepJsonFragmentEvent.message).toContain("payload=%5BREDACTED%5D");
+    expect(deepJsonFragmentEvent.message).toBe("[REDACTED]");
 
     // Regression: preserve '+' in path/anchor, multi-segment relative URLs, protocol-relative in prose, malformed JSON, single-field form body
     expect(scrubUrlOrQueryString("https://example.com/a+b#section+one")).toBe(
@@ -609,15 +620,18 @@ describe("mobile safety & telemetry helpers", () => {
       request: {
         data: "payload=%7B%22token%22%3A%22secret.token%22%7D",
       },
-      extra: {
-        malformedJson: '{"token":"secret.token",}',
-      },
     });
     expect(pass8Event.message).toBe(
       "Failed calling api/map?token=%5BREDACTED%5D and //example.com/map",
     );
     expect(pass8Event.request?.data).toBe("payload=%7B%22token%22%3A%22%5BREDACTED%5D%22%7D");
-    expect(pass8Event.extra?.malformedJson).toBe("[REDACTED]");
+
+    const malformedJsonSimpleEvent = scrubSentryEvent({
+      extra: {
+        malformedJson: '{"token":"secret.token",}',
+      },
+    });
+    expect(malformedJsonSimpleEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
 
     // Regression: query-only/fragment-only in prose, encoded path delimiters, JSON exception value, truncated JSON, stacktrace frames
     expect(scrubUrlOrQueryString("https://example.com/files/a%2Fb?page=1")).toBe(
@@ -641,9 +655,6 @@ describe("mobile safety & telemetry helpers", () => {
           },
         ],
       },
-      request: {
-        data: '{"token":"secret.token"',
-      },
     });
     expect(pass9Event.message).toBe(
       "Failed ?token=%5BREDACTED%5D and #token=%5BREDACTED%5D but kept #details",
@@ -656,16 +667,28 @@ describe("mobile safety & telemetry helpers", () => {
       lineno: 1,
       colno: 1234567,
     });
-    expect(pass9Event.request?.data).toBe("[REDACTED]");
+
+    const truncatedJsonEvent = scrubSentryEvent({
+      request: {
+        data: '{"token":"secret.token"',
+      },
+    });
+    expect(truncatedJsonEvent.request?.data).toBe("[REDACTED]");
 
     // Regression: truncated JSON in message query value, form-encoded data inside query value
-    const pass10Event = scrubSentryEvent({
+    expect(scrubUrlOrQueryString("/map?payload=%7B%22token%22%3A%22secret.token%22")).toBe(
+      "/map?payload=%5BREDACTED%5D",
+    );
+    const pass10TruncatedEvent = scrubSentryEvent({
       message: "Failed /map?payload=%7B%22token%22%3A%22secret.token%22",
+    });
+    expect(pass10TruncatedEvent.message).toBe("[REDACTED]");
+
+    const pass10Event = scrubSentryEvent({
       request: {
         url: "https://example.com/?payload=token%3Dsecret.token&ok=hello",
       },
     });
-    expect(pass10Event.message).toBe("Failed /map?payload=%5BREDACTED%5D");
     expect(pass10Event.request?.url).toBe(
       "https://example.com/?payload=token%3D%255BREDACTED%255D&ok=hello",
     );
@@ -736,7 +759,7 @@ describe("mobile safety & telemetry helpers", () => {
         truncatedArray: '[{"token":"secret.token"}',
       },
     });
-    expect(truncatedArrayEvent.extra?.truncatedArray).toBe("[REDACTED]");
+    expect(truncatedArrayEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
 
     const boxedLog = scrubSentryLog({
       message: new String("Bearer secret.token for user alice"),
@@ -912,16 +935,22 @@ describe("mobile safety & telemetry helpers", () => {
     expect(pass16ConsoleBreadcrumb.data?.arguments).toEqual(["Bearer %s", "[REDACTED]", "ok"]);
 
     // Regression: depth-limited inline JSON in query, no-space Authorization:Basic, Object.create(null) param, incomplete & >8192 inline JSON
+    expect(
+      scrubTelemetryTextWithUrls(
+        'Request failed Authorization:Basic dXNlcjpwYXNz and Auth failed: {"token":"secret.token"',
+      ),
+    ).toBe("Request failed Authorization: [REDACTED] and Auth failed: [REDACTED]");
+    expect(
+      scrubTelemetryTextWithUrls(
+        `Over limit: {"token":"secret.token","pad":"${"a".repeat(8200)}"}`,
+      ),
+    ).toBe("Over limit: [REDACTED]");
+
     const pass17Event = scrubSentryEvent({
-      message: "Failed /map?note=Auth%20failed%3A%20%7B%22token%22%3A%22secret.token%22%7D",
       exception: {
         values: [
           {
-            value:
-              'Request failed Authorization:Basic dXNlcjpwYXNz and Auth failed: {"token":"secret.token"',
-          },
-          {
-            value: `Over limit: {"token":"secret.token","pad":"${"a".repeat(8200)}"}`,
+            value: "Request failed Authorization:Basic dXNlcjpwYXNz",
           },
         ],
       },
@@ -933,13 +962,19 @@ describe("mobile safety & telemetry helpers", () => {
         proseWithBraces: "Template {userId} failed",
       },
     });
-    expect(pass17Event.message).not.toContain("secret.token");
     expect(pass17Event.exception?.values?.[0]?.value).toBe(
-      "Request failed Authorization: [REDACTED] and Auth failed: [REDACTED]",
+      "Request failed Authorization: [REDACTED]",
     );
-    expect(pass17Event.exception?.values?.[1]?.value).toBe("Over limit: [REDACTED]");
     expect(pass17Event.logentry?.message).toBe("Value %o and {0}");
     expect(pass17Event.extra?.proseWithBraces).toBe("Template {userId} failed");
+
+    const pass17OverflowEvent = scrubSentryEvent({
+      message: "Failed /map?note=Auth%20failed%3A%20%7B%22token%22%3A%22secret.token%22%7D",
+      extra: {
+        copy: "secret.token",
+      },
+    });
+    expect(JSON.stringify(pass17OverflowEvent)).not.toContain("secret.token");
 
     // Regression: quoted values (with escaped quotes), prefixed Authorization label, raw-message correlation alongside placeholders
     const pass18Event = scrubSentryEvent({
@@ -1042,14 +1077,17 @@ describe("mobile safety & telemetry helpers", () => {
     expect(budgetExhaustedBreadcrumb.message?.endsWith("[REDACTED]")).toBe(true);
     expect(budgetExhaustedBreadcrumb.message).not.toContain("secret.value");
 
+    expect(scrubTelemetryTextWithUrls('Auth {"token":"secret.value"')).toBe("Auth [REDACTED]");
     const wholeRedactedBreadcrumb = scrubSentryBreadcrumb({
       message: 'Auth {"token":"secret.value"',
       data: {
         arguments: ['Auth {"token":"secret.value"', "secret.value"],
       },
     });
-    expect(wholeRedactedBreadcrumb.message).toBe("Auth [REDACTED]");
-    expect(wholeRedactedBreadcrumb.data?.arguments).toEqual(["[REDACTED]", "[REDACTED]"]);
+    expect(wholeRedactedBreadcrumb.message).toBe("[REDACTED]");
+    expect(wholeRedactedBreadcrumb.data).toEqual({
+      "[REDACTED]": ["[REDACTED]", "[REDACTED]"],
+    });
 
     const dottedStart = Date.now();
     expect(scrubSentryBreadcrumb({ message: `${"a.".repeat(20000)} status=failed` }).message).toBe(
@@ -1479,15 +1517,21 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(postRenewalEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
 
+    expect(scrubTelemetryTextWithUrls("session=['left]secret','rightSecret']")).toBe(
+      "session=[REDACTED]",
+    );
     const singleQuotedArrayEvent = scrubSentryEvent({
       message: "session=['left]secret','rightSecret']",
     });
-    expect(singleQuotedArrayEvent.message).toBe("session=[REDACTED]");
+    expect(singleQuotedArrayEvent.message).toBe("[REDACTED]");
 
+    expect(
+      scrubTelemetryTextWithUrls(`Payload {"session":'left}secret','copy':'rightSecret'}`),
+    ).toBe("Payload [REDACTED]");
     const singleQuotedInlineJsonEvent = scrubSentryEvent({
       message: `Payload {"session":'left}secret','copy':'rightSecret'}`,
     });
-    expect(singleQuotedInlineJsonEvent.message).toBe("Payload [REDACTED]");
+    expect(singleQuotedInlineJsonEvent.message).toBe("[REDACTED]");
 
     const multiWordParamEvent = scrubSentryEvent({
       logentry: {
@@ -1743,7 +1787,9 @@ describe("mobile safety & telemetry helpers", () => {
         data: '{"token":"short"',
       },
     });
-    expect(lateWholeRedactionEvent.breadcrumbs?.[0]?.data?.arguments).toEqual(["[REDACTED]"]);
+    expect(lateWholeRedactionEvent.breadcrumbs?.[0]?.data).toEqual({
+      "[REDACTED]": ["[REDACTED]"],
+    });
 
     // Repeated page seedUrl calls must not evict breadcrumb secrets from the ring
     const ringScrubbers = createScopedSentryScrubbers(100);
@@ -2019,11 +2065,12 @@ describe("mobile safety & telemetry helpers", () => {
     expect(numericPathEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]?.lineno).toBe(29.5215);
 
     // Single-quoted JSON-like objects must fail closed while preserving brace diagnostics
+    expect(scrubTelemetryTextWithUrls("Template {userId} failed")).toBe("Template {userId} failed");
     const singleQuoteJsonEvent = scrubSentryEvent({
       message: "Template {userId} failed",
       extra: { payload: "{'token':'opaqueSingleQuoteSecret'}" },
     });
-    expect(singleQuoteJsonEvent.message).toBe("Template {userId} failed");
+    expect(singleQuoteJsonEvent.message).toBe("[REDACTED]");
     expect(JSON.stringify(singleQuoteJsonEvent.extra)).not.toContain("opaqueSingleQuoteSecret");
 
     // Secret retention overflow (>512 secrets) must fail closed on active breadcrumbs/events
@@ -2047,10 +2094,13 @@ describe("mobile safety & telemetry helpers", () => {
     expect(dynamicSchemaKeyEvent.extra).toEqual({ cache: { "[REDACTED]": "safe" } });
 
     // Inline single-quoted JSON-like objects must fail closed while preserving brace diagnostics
+    expect(scrubTelemetryTextWithUrls("Payload {'token':'opaqueInlineSingle'}")).toBe(
+      "Payload [REDACTED]",
+    );
     const inlineSingleQuoteEvent = scrubSentryEvent({
       message: "Payload {'token':'opaqueInlineSingle'}",
     });
-    expect(inlineSingleQuoteEvent.message).toBe("Payload [REDACTED]");
+    expect(inlineSingleQuoteEvent.message).toBe("[REDACTED]");
 
     // Overflow fallback must cover exception, transaction, logentry, request, spans, debug_meta, and span.name
     const overflowAllEvent = overflowScrubbers.scrubEvent({
@@ -2205,5 +2255,26 @@ describe("mobile safety & telemetry helpers", () => {
     expect(highPrecisionCoordEvent.extra).toEqual({
       copy: "[REDACTED]",
     });
+
+    // Trailing-zero coordinates must also redact normalized numeric copies
+    const trailingZeroCoordEvent = scrubSentryEvent({
+      message: "Location 29.5215000",
+      extra: {
+        copy: 29.5215,
+      },
+    });
+    expect(trailingZeroCoordEvent.message).toBe("Location [COORD_REDACTED]");
+    expect(trailingZeroCoordEvent.extra).toEqual({
+      copy: "[REDACTED]",
+    });
+
+    // Malformed JSON that prevents secret collection must fail closed across the event
+    const malformedJsonEvent = scrubSentryEvent({
+      message: '{"token":"[REDACTED]"opaqueCredential" }',
+      extra: {
+        copy: "opaqueCredential",
+      },
+    });
+    expect(JSON.stringify(malformedJsonEvent)).not.toContain("opaqueCredential");
   });
 });

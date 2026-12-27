@@ -352,6 +352,27 @@ function isSensitiveTelemetryKey(key: string): boolean {
   return TELEMETRY_SENSITIVE_KEY_PATTERN.test(normalized);
 }
 
+function recordCoordMatch(tracker: TelemetryRedactionTracker | undefined, match: string): void {
+  if (!tracker) {
+    return;
+  }
+  tracker.removed.add(match);
+  tracker.matched?.add(match);
+  const numeric = Number(match);
+  if (Number.isFinite(numeric)) {
+    const normalized = String(numeric);
+    if (normalized !== match) {
+      tracker.removed.add(normalized);
+      tracker.matched?.add(normalized);
+    }
+  }
+}
+
+function markTrackerOverflow(tracker: TelemetryRedactionTracker): void {
+  tracker.wholeValueRedacted = true;
+  tracker.collectionOverflowed = true;
+}
+
 /**
  * Scrubs Bearer JWTs, phone numbers, and high-precision GPS coordinates from telemetry strings.
  */
@@ -364,10 +385,7 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
       return "Bearer [REDACTED]";
     })
     .replace(TELEMETRY_COORD_PATTERN, (match) => {
-      if (tracker) {
-        tracker.removed.add(match);
-        tracker.matched?.add(match);
-      }
+      recordCoordMatch(tracker, match);
       return "[COORD_REDACTED]";
     })
     .replace(TELEMETRY_PHONE_PATTERN, (match) => {
@@ -474,7 +492,7 @@ function scrubInlineJsonObjects(
       continue;
     }
     if (totalScanned >= maxTotalScan) {
-      activeTracker.wholeValueRedacted = true;
+      markTrackerOverflow(activeTracker);
       plain += "[REDACTED]";
       break;
     }
@@ -516,7 +534,7 @@ function scrubInlineJsonObjects(
           plain = "";
         }
         if (depth >= 2) {
-          activeTracker.wholeValueRedacted = true;
+          markTrackerOverflow(activeTracker);
           parts.push({ text: "[REDACTED]" });
         } else {
           try {
@@ -524,7 +542,7 @@ function scrubInlineJsonObjects(
             const sanitized = sanitizeTelemetryContext(parsed, undefined, 0, activeTracker);
             parts.push({ text: "", jsonValue: sanitized });
           } catch {
-            activeTracker.wholeValueRedacted = true;
+            markTrackerOverflow(activeTracker);
             parts.push({ text: "[REDACTED]" });
           }
         }
@@ -532,7 +550,7 @@ function scrubInlineJsonObjects(
         continue;
       }
     } else if (isJsonShapedString(input.slice(i))) {
-      activeTracker.wholeValueRedacted = true;
+      markTrackerOverflow(activeTracker);
       plain += "[REDACTED]";
       break;
     }
@@ -643,7 +661,7 @@ function scrubSensitiveStructuredAssignments(
     const braceStart = match.index + match[0].length - 1;
     const closeCh = openCh === "{" ? "}" : "]";
     if (totalScanned >= maxTotalScan) {
-      tracker.wholeValueRedacted = true;
+      markTrackerOverflow(tracker);
       result +=
         input.slice(lastCopy, match.index) +
         (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
@@ -685,7 +703,8 @@ function scrubSensitiveStructuredAssignments(
       if (
         structured === "[REDACTED]" ||
         structured === "[PHONE_REDACTED]" ||
-        structured === "[COORD_REDACTED]"
+        structured === "[COORD_REDACTED]" ||
+        /^\[object [A-Za-z0-9_]+\]$/.test(structured)
       ) {
         result += input.slice(lastCopy, end + 1);
         lastCopy = end + 1;
@@ -699,7 +718,7 @@ function scrubSensitiveStructuredAssignments(
         const parsed: unknown = JSON.parse(structured);
         collectSensitiveScalars(parsed, tracker);
       } catch {
-        tracker.wholeValueRedacted = true;
+        markTrackerOverflow(tracker);
       }
       lastCopy = end + 1;
       assignStartRegex.lastIndex = end + 1;
@@ -707,7 +726,7 @@ function scrubSensitiveStructuredAssignments(
       result +=
         input.slice(lastCopy, match.index) +
         (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
-      tracker.wholeValueRedacted = true;
+      markTrackerOverflow(tracker);
       lastCopy = input.length;
       break;
     }
@@ -987,8 +1006,7 @@ function scrubTelemetryTextWithRemoved(
       return "Bearer [REDACTED]";
     })
     .replace(TELEMETRY_COORD_PATTERN, (match) => {
-      tracker.removed.add(match);
-      tracker.matched?.add(match);
+      recordCoordMatch(tracker, match);
       return "[COORD_REDACTED]";
     })
     .replace(TELEMETRY_PHONE_PATTERN, (match) => {
@@ -1077,7 +1095,7 @@ function sanitizeQuerySegment(
               const parsed: unknown = JSON.parse(trimmedVal);
               collectSensitiveScalars(parsed, tracker);
             } catch {
-              tracker.wholeValueRedacted = true;
+              markTrackerOverflow(tracker);
             }
           }
         }
@@ -1086,7 +1104,7 @@ function sanitizeQuerySegment(
         if (depth >= 2) {
           if (tracker) {
             recordRemovedSecret(tracker, decodedVal);
-            tracker.wholeValueRedacted = true;
+            markTrackerOverflow(tracker);
           }
           safeVal = "[REDACTED]";
         } else {
@@ -1096,7 +1114,7 @@ function sanitizeQuerySegment(
         if (depth >= 2) {
           if (tracker) {
             recordRemovedSecret(tracker, decodedVal);
-            tracker.wholeValueRedacted = true;
+            markTrackerOverflow(tracker);
           }
           safeVal = "[REDACTED]";
         } else {
@@ -1106,7 +1124,7 @@ function sanitizeQuerySegment(
         if (depth >= 2) {
           if (tracker) {
             recordRemovedSecret(tracker, decodedVal);
-            tracker.wholeValueRedacted = true;
+            markTrackerOverflow(tracker);
           }
           safeVal = "[REDACTED]";
         } else {
@@ -1430,7 +1448,7 @@ function scrubSerializedJsonIfApplicable(
           recordRemovedSecret(activeTracker, kvMatch[2]);
         }
       }
-      activeTracker.wholeValueRedacted = true;
+      markTrackerOverflow(activeTracker);
       return "[REDACTED]";
     }
   }
@@ -1440,7 +1458,7 @@ function scrubSerializedJsonIfApplicable(
       if (typeof unwrapped === "string") {
         if (jsonDepth >= 3) {
           const activeTracker = tracker ?? createRedactionTracker();
-          activeTracker.wholeValueRedacted = true;
+          markTrackerOverflow(activeTracker);
           return "[REDACTED]";
         }
         const innerScrubbed = scrubSerializedJsonIfApplicable(unwrapped, tracker, jsonDepth + 1);
