@@ -26,6 +26,51 @@ function extractUrlCandidate(value: unknown): string | undefined {
   return undefined;
 }
 
+const pendingSpanUrls = new Map<string, string[]>();
+
+function extractHintUrls(hint?: Sentry.BreadcrumbHint): string[] {
+  if (!hint || typeof hint !== "object") {
+    return [];
+  }
+  const urls: string[] = [];
+  const addUrl = (candidate: string | undefined): void => {
+    if (candidate && !urls.includes(candidate)) {
+      urls.push(candidate);
+    }
+  };
+  addUrl(extractUrlCandidate((hint as { input?: unknown }).input));
+  const responseUrl = (hint as { response?: { url?: unknown } }).response?.url;
+  if (typeof responseUrl === "string") {
+    addUrl(responseUrl);
+  }
+  const xhrUrl = (hint as { xhr?: { __sentry_xhr_v3__?: { url?: unknown } } }).xhr
+    ?.__sentry_xhr_v3__?.url;
+  if (typeof xhrUrl === "string") {
+    addUrl(xhrUrl);
+  }
+  return urls;
+}
+
+function bindPendingSpanUrls(spanId: string, urls: string[]): void {
+  if (urls.length === 0) {
+    return;
+  }
+  const existing = pendingSpanUrls.get(spanId);
+  if (!existing && pendingSpanUrls.size >= 10000) {
+    const oldestKey = pendingSpanUrls.keys().next().value;
+    if (oldestKey !== undefined) {
+      pendingSpanUrls.delete(oldestKey);
+    }
+  }
+  const merged = existing ? [...existing] : [];
+  for (const url of urls) {
+    if (!merged.includes(url)) {
+      merged.push(url);
+    }
+  }
+  pendingSpanUrls.set(spanId, merged);
+}
+
 function seedFromHint(hint?: Sentry.BreadcrumbHint): void {
   if (typeof window !== "undefined" && typeof window.location?.href === "string") {
     seedUrl(window.location.href);
@@ -37,21 +82,8 @@ function seedFromHint(hint?: Sentry.BreadcrumbHint): void {
   ) {
     seedUrl(document.referrer);
   }
-  if (!hint || typeof hint !== "object") {
-    return;
-  }
-  const inputUrl = extractUrlCandidate((hint as { input?: unknown }).input);
-  if (inputUrl) {
-    seedUrl(inputUrl);
-  }
-  const responseUrl = (hint as { response?: { url?: unknown } }).response?.url;
-  if (typeof responseUrl === "string") {
-    seedUrl(responseUrl);
-  }
-  const xhrUrl = (hint as { xhr?: { __sentry_xhr_v3__?: { url?: unknown } } }).xhr
-    ?.__sentry_xhr_v3__?.url;
-  if (typeof xhrUrl === "string") {
-    seedUrl(xhrUrl);
+  for (const url of extractHintUrls(hint)) {
+    seedUrl(url);
   }
 }
 
@@ -162,8 +194,17 @@ Sentry.init({
   },
   beforeSendSpan: (span) => {
     seedFromHint();
+    const spanId = (span as { span_id?: string }).span_id;
+    const retainedSpanUrls = spanId ? pendingSpanUrls.get(spanId) : undefined;
+    if (spanId) {
+      pendingSpanUrls.delete(spanId);
+    }
     const resourceUrls = seedOrSanitizeResourceSpan(span);
-    return scrubSpan(span, undefined, resourceUrls);
+    const extraUrls =
+      retainedSpanUrls && retainedSpanUrls.length > 0
+        ? [...retainedSpanUrls, ...resourceUrls]
+        : resourceUrls;
+    return scrubSpan(span, undefined, extraUrls);
   },
   beforeSendLog: (log) => {
     seedFromHint();
@@ -171,8 +212,12 @@ Sentry.init({
   },
 });
 
-Sentry.getClient()?.on("beforeOutgoingRequestSpan", (_span, hint) => {
+Sentry.getClient()?.on("beforeOutgoingRequestSpan", (span, hint) => {
   seedFromHint(hint);
+  const spanId = span.spanContext().spanId;
+  if (spanId && span.isRecording()) {
+    bindPendingSpanUrls(spanId, extractHintUrls(hint));
+  }
 });
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

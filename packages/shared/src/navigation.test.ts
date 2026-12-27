@@ -2313,5 +2313,48 @@ describe("mobile safety & telemetry helpers", () => {
       copy3: "[REDACTED]",
       ok: "safe",
     });
+
+    // Sensitive object keys (phone/coord) must be collected for numeric correlation
+    const sensitiveObjectKeyEvent = scrubSentryEvent({
+      extra: {
+        phone_cache: { "+12105550199": true },
+        coord_cache: { "29.5215000": true },
+        copy: 12105550199,
+        coordCopy: 29.5215,
+        ok: "safe",
+      },
+    });
+    expect(sensitiveObjectKeyEvent.extra).toEqual({
+      phone_cache: "[REDACTED]",
+      coord_cache: "[REDACTED]",
+      copy: "[REDACTED]",
+      coordCopy: "[REDACTED]",
+      ok: "safe",
+    });
+
+    // Coordinate strings collected from sensitive fields and query params must normalize trailing zeros
+    const normalizedFieldCoordEvent = scrubSentryEvent({
+      extra: {
+        lat: "29.5215000",
+        copy: 29.5215,
+      },
+      request: {
+        query_string: { lng: "-98.5647000" },
+      },
+      breadcrumbs: [
+        {
+          data: {
+            lngCopy: -98.5647,
+          },
+        },
+      ],
+    });
+    expect(normalizedFieldCoordEvent.extra).toEqual({
+      lat: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+    expect(normalizedFieldCoordEvent.breadcrumbs?.[0]?.data).toEqual({
+      lngCopy: "[REDACTED]",
+    });
   });
 });

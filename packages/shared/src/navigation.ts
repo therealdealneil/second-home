@@ -600,6 +600,9 @@ function recordRemovedSecret(
   }
   tracker.removed.add(raw);
   tracker.matched?.add(raw);
+  if (/^-?\d{1,3}\.\d{4,}$/.test(raw)) {
+    recordCoordMatch(tracker, raw);
+  }
   const digits = raw.replace(/\D/g, "");
   if (digits.length >= 7 && digits.length <= 15 && digits !== raw && /^[+\d().\s-]+$/.test(raw)) {
     tracker.removed.add(digits);
@@ -1537,7 +1540,8 @@ function collectSensitiveScalars(
     }
     return;
   }
-  for (const childValue of Object.values(value as Record<string, unknown>)) {
+  for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+    scrubSensitiveText(childKey, tracker);
     collectSensitiveScalars(childValue, tracker, depth + 1);
   }
 }

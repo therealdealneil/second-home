@@ -124,6 +124,7 @@ Sentry.init({
       requestHook: bindOutgoingRequestSpan,
     }),
     Sentry.httpIntegration({
+      disableIncomingRequestSpans: true,
       outgoingRequestHook: bindOutgoingRequestSpan,
     }),
   ],
