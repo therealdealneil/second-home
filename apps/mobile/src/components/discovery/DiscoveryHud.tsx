@@ -2,6 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   CONNECTION_MAP_VIEW_LABELS,
   LIFE_STAGE_LABELS,
+  MAP_PIN_PALETTE,
+  MAX_MATCH_RESULTS,
   type ConnectionMapView,
   type DiscoveryFilters,
   type GujaratLocation,
@@ -11,7 +13,8 @@ import {
 } from "@second-home/shared";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { COLORS, FONTS, RADII } from "@/theme/tokens";
 
 type DiscoveryTopControlsProps = {
@@ -405,12 +408,20 @@ export function DiscoveryBottomTray({
         ? `${households.length} San Antonio neighbor${households.length !== 1 ? "s" : ""} in Gujarat`
         : `${households.length} household${households.length !== 1 ? "s" : ""} near ${neighborhoodLabel}`;
 
+  const isLimitReached = !isMyCircle && households.length >= MAX_MATCH_RESULTS;
+
   return (
     <View style={styles.trayCard}>
       <View style={styles.trayHeader}>
         <Text style={styles.trayTitle}>{trayTitle}</Text>
         {isGhostMode ? <Text style={styles.ghostHint}>Pin paused</Text> : null}
       </View>
+
+      {isLimitReached ? (
+        <Text style={styles.limitCueText}>
+          Showing {MAX_MATCH_RESULTS} nearest · Filter to narrow
+        </Text>
+      ) : null}
 
       {households.length === 0 ? (
         <View style={styles.emptyBox}>
@@ -440,12 +451,16 @@ export function DiscoveryBottomTray({
           </View>
         </View>
       ) : (
-        <ScrollView
+        <FlatList
           horizontal
+          data={households}
+          keyExtractor={(item) => item.householdId}
+          initialNumToRender={6}
+          maxToRenderPerBatch={8}
+          windowSize={5}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.cardsRow}
-        >
-          {households.map((item) => {
+          renderItem={({ item }) => {
             const originsSummary = Array.from(
               new Set(item.members.map((m) => m.hometownDistrict)),
             ).join(" & ");
@@ -456,7 +471,6 @@ export function DiscoveryBottomTray({
             const badgeConfig = badgeKey ? TRAY_BADGE_CONFIG[badgeKey] : null;
             return (
               <Pressable
-                key={item.householdId}
                 style={styles.householdCard}
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -505,9 +519,115 @@ export function DiscoveryBottomTray({
                 )}
               </Pressable>
             );
-          })}
-        </ScrollView>
+          }}
+        />
       )}
+    </View>
+  );
+}
+
+type ClusterHouseholdsCardProps = {
+  households: readonly MatchedHouseholdPin[];
+  mapRegion: MapRegion;
+  connectionBadgesByHouseholdId?: Readonly<Record<string, HouseholdConnectionBadge>>;
+  onSelectHousehold: (householdId: string) => void;
+  onClose: () => void;
+};
+
+export function ClusterHouseholdsCard({
+  households,
+  mapRegion,
+  connectionBadgesByHouseholdId,
+  onSelectHousehold,
+  onClose,
+}: ClusterHouseholdsCardProps) {
+  const isGujarat = mapRegion === "gujarat";
+
+  return (
+    <View style={styles.trayCard}>
+      <View style={styles.trayHeader}>
+        <Text style={styles.trayTitle}>
+          {households.length} {households.length === 1 ? "family" : "families"} in this spot
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close cluster list"
+          hitSlop={8}
+          style={styles.clusterCloseBtn}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onClose();
+          }}
+        >
+          <Ionicons name="close" size={18} color={COLORS.muted} />
+        </Pressable>
+      </View>
+
+      <FlatList
+        data={households}
+        keyExtractor={(item) => item.householdId}
+        style={styles.clusterList}
+        contentContainerStyle={styles.clusterListContent}
+        initialNumToRender={6}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item, index }) => {
+          const lead = item.members[0];
+          const originsSummary = Array.from(
+            new Set(item.members.map((m) => m.hometownDistrict)),
+          ).join(" & ");
+          const subtitle = isGujarat
+            ? `${originsSummary} · Near ${item.neighborhoodName}`
+            : `${item.neighborhoodName} · ~${item.distanceMiles.toFixed(1)} mi`;
+          const badgeKey = connectionBadgesByHouseholdId?.[item.householdId] ?? null;
+          const badgeConfig = badgeKey ? TRAY_BADGE_CONFIG[badgeKey] : null;
+          const avatarBg = MAP_PIN_PALETTE[index % MAP_PIN_PALETTE.length] ?? COLORS.primary;
+
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.displayLabel}, ${subtitle}`}
+              style={styles.clusterRow}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                onSelectHousehold(item.householdId);
+              }}
+            >
+              <MemberAvatar
+                firstName={lead?.firstName ?? item.displayLabel}
+                avatarUrl={lead?.avatarUrl ?? null}
+                size={34}
+                backgroundColor={avatarBg}
+              />
+              <View style={styles.clusterRowText}>
+                <View style={styles.cardTopRow}>
+                  <Text style={styles.householdTitle} numberOfLines={1}>
+                    {item.displayLabel}
+                  </Text>
+                  {badgeConfig ? (
+                    <View
+                      style={[
+                        styles.connBadgeChip,
+                        { backgroundColor: badgeConfig.bg, borderColor: badgeConfig.border },
+                      ]}
+                    >
+                      <Text style={[styles.connBadgeText, { color: badgeConfig.text }]}>
+                        {badgeConfig.label}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {item.isVerifiedLocal ? (
+                    <Ionicons name="shield-checkmark" size={14} color={COLORS.secondary} />
+                  ) : null}
+                </View>
+                <Text style={styles.clusterRowSub} numberOfLines={1}>
+                  {subtitle}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={COLORS.subtle} />
+            </Pressable>
+          );
+        }}
+      />
     </View>
   );
 }
@@ -819,5 +939,45 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: COLORS.ink,
+  },
+  limitCueText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: COLORS.subtle,
+    paddingHorizontal: 2,
+    marginTop: -4,
+  },
+  clusterCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfaceAlt,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  clusterList: {
+    maxHeight: 220,
+  },
+  clusterListContent: {
+    gap: 8,
+  },
+  clusterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.xl,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  clusterRowText: {
+    flex: 1,
+    gap: 2,
+  },
+  clusterRowSub: {
+    fontSize: 12,
+    color: COLORS.muted,
   },
 });

@@ -26,9 +26,10 @@ import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from "ex
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { MapCanvas, type MapSyncCamera } from "@/components/MapCanvas";
+import { MapCanvas, type MapClusterPressPayload, type MapSyncCamera } from "@/components/MapCanvas";
 import { StatusBanner } from "@/components/StatusBanner";
 import {
+  ClusterHouseholdsCard,
   DiscoveryBottomTray,
   DiscoveryHeaderActions,
   DiscoveryTopControls,
@@ -124,6 +125,10 @@ export default function MapHomeScreen() {
   const [isSubmittingVouch, setIsSubmittingVouch] = useState(false);
   const isSubmittingVouchRef = useRef(false);
   const [vouchError, setVouchError] = useState<string | null>(null);
+  const [activeCluster, setActiveCluster] = useState<{
+    householdIds: string[];
+    scopeKey: string;
+  } | null>(null);
 
   const moveCamera = useCallback(
     (center: { lat: number; lng: number }, zoomLevel: number) => {
@@ -338,6 +343,20 @@ export default function MapHomeScreen() {
     () => (isGujaratView ? projectGujaratDiscoveryPins(visibleDiscoveryHouseholds) : []),
     [isGujaratView, visibleDiscoveryHouseholds],
   );
+
+  const clusterScopeKey = `${state.phase}:${state.mapRegion}:${state.filters.connectionView}:${state.filters.originMode}:${state.filters.radiusMiles}:${state.filters.ageBrackets.join(",")}:${state.filters.lifeStages.join(",")}`;
+
+  const clusterHouseholds = useMemo(() => {
+    if (
+      !activeCluster ||
+      activeCluster.scopeKey !== clusterScopeKey ||
+      activeCluster.householdIds.length === 0
+    ) {
+      return [];
+    }
+    const idSet = new Set(activeCluster.householdIds);
+    return visibleDiscoveryHouseholds.filter((h) => idSet.has(h.householdId));
+  }, [activeCluster, clusterScopeKey, visibleDiscoveryHouseholds]);
 
   const syncCamera = useMemo<MapSyncCamera | null>(() => {
     if (!isHydrated || !state.confirmedNeighborhood) {
@@ -557,6 +576,7 @@ export default function MapHomeScreen() {
 
   const handlePressDiscoveryPin = useCallback(
     (householdId: string) => {
+      setActiveCluster(null);
       const target = { pathname: "/household/[id]" as const, params: { id: householdId } };
       if (pathname === `/household/${householdId}`) {
         return;
@@ -568,6 +588,13 @@ export default function MapHomeScreen() {
       router.push(target);
     },
     [pathname, router],
+  );
+
+  const handlePressCluster = useCallback(
+    (payload: MapClusterPressPayload) => {
+      setActiveCluster({ householdIds: payload.householdIds, scopeKey: clusterScopeKey });
+    },
+    [clusterScopeKey],
   );
 
   const handlePressCommunityPin = useCallback(
@@ -600,6 +627,7 @@ export default function MapHomeScreen() {
         connectionBadgesByHouseholdId={householdConnectionBadges}
         selectedHouseholdId={selectedHouseholdId}
         onPressDiscoveryPin={handlePressDiscoveryPin}
+        onPressCluster={handlePressCluster}
         communityPins={
           state.phase === "discovery" && !isGujaratView && showCommunityPins ? communityPins : []
         }
@@ -839,6 +867,14 @@ export default function MapHomeScreen() {
                         }
                       : undefined
                   }
+                />
+              ) : clusterHouseholds.length > 0 ? (
+                <ClusterHouseholdsCard
+                  households={clusterHouseholds}
+                  mapRegion={state.mapRegion}
+                  connectionBadgesByHouseholdId={householdConnectionBadges}
+                  onSelectHousehold={handlePressDiscoveryPin}
+                  onClose={() => setActiveCluster(null)}
                 />
               ) : (
                 <DiscoveryBottomTray
