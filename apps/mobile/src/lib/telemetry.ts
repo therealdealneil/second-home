@@ -67,24 +67,37 @@ function scrubStackLinesPreservingPositions(
   context?: Record<string, unknown>,
   rawErrorMessage?: string,
 ): string {
-  const correlationExtra =
-    context || rawErrorMessage
-      ? { ...(context ?? {}), ...(rawErrorMessage ? { __errorMessage: rawErrorMessage } : {}) }
-      : undefined;
-  const scrubLine = (text: string): string =>
-    correlationExtra
-      ? (scrubSentryEvent({ message: text, extra: correlationExtra }).message ??
-        scrubSensitiveText(scrubTelemetryTextWithUrls(text)))
-      : scrubSensitiveText(scrubTelemetryTextWithUrls(text));
-  return stackText
-    .split("\n")
-    .map((line) => {
-      const posMatch = /(:[1-9]\d{0,7}(?::[1-9]\d{0,7})?\)?\s*)$/.exec(line);
-      if (!posMatch?.[1]) {
-        return scrubLine(line);
-      }
-      const prefix = line.slice(0, line.length - posMatch[1].length);
-      return `${scrubLine(prefix)}${posMatch[1]}`;
+  const lineParts = stackText.split("\n").map((line) => {
+    const posMatch = /(:[1-9]\d{0,7}(?::[1-9]\d{0,7})?\)?\s*)$/.exec(line);
+    if (!posMatch?.[1]) {
+      return { prefix: line, suffix: "" };
+    }
+    return {
+      prefix: line.slice(0, line.length - posMatch[1].length),
+      suffix: posMatch[1],
+    };
+  });
+  const prefixes = lineParts.map((part) => part.prefix);
+  const correlated = scrubSentryEvent({
+    ...(rawErrorMessage !== undefined ? { message: rawErrorMessage } : {}),
+    extra: {
+      ...(context ?? {}),
+      __stackPrefixes: prefixes,
+    },
+  });
+  const scrubbedExtra = correlated.extra as Record<string, unknown> | undefined;
+  const scrubbedPrefixes = Array.isArray(scrubbedExtra?.__stackPrefixes)
+    ? scrubbedExtra.__stackPrefixes
+    : null;
+
+  return lineParts
+    .map((part, idx) => {
+      const candidate = scrubbedPrefixes?.[idx];
+      const safePrefix =
+        typeof candidate === "string"
+          ? candidate
+          : scrubSensitiveText(scrubTelemetryTextWithUrls(part.prefix));
+      return `${safePrefix}${part.suffix}`;
     })
     .join("\n");
 }

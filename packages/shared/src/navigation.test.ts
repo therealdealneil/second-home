@@ -2674,5 +2674,31 @@ describe("mobile safety & telemetry helpers", () => {
       trace_id: "[REDACTED]",
       span_id: "1234567890abcdef",
     });
+
+    // Phone-number suffixes on sentry.message.parameter.* must not be exempted
+    const phoneParamKeyLog = scrubSentryLog({
+      message: "User action",
+      attributes: {
+        "sentry.message.parameter.12105550199": "safe",
+        "sentry.message.parameter.0": "alice",
+      },
+    });
+    expect(phoneParamKeyLog.attributes).toEqual({
+      "sentry.message.parameter.[PHONE_REDACTED]": "safe",
+      "sentry.message.parameter.0": "alice",
+    });
+
+    // Direct scrubSentryBreadcrumb must enforce collection budget before quadratic correlation
+    const budgetSecrets = Array.from({ length: 5000 }, (_, i) => `budgetSecret_${i}_value`);
+    const budgetStart = Date.now();
+    const budgetBreadcrumb = scrubSentryBreadcrumb({
+      message: budgetSecrets.slice(0, 200).join(" "),
+      data: {
+        session: budgetSecrets,
+      },
+    });
+    expect(Date.now() - budgetStart).toBeLessThan(500);
+    expect(budgetBreadcrumb.message).toBe("[REDACTED]");
+    expect(budgetBreadcrumb.data).toEqual({ "[REDACTED]": "[REDACTED]" });
   });
 });

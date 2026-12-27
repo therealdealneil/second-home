@@ -352,18 +352,41 @@ function isSensitiveTelemetryKey(key: string): boolean {
   return TELEMETRY_SENSITIVE_KEY_PATTERN.test(normalized);
 }
 
+const MAX_TRACKED_SECRETS = 512;
+const MAX_TRACKED_SECRET_BYTES = 65536;
+
+function addTrackedSecret(tracker: TelemetryRedactionTracker | undefined, secret: string): boolean {
+  if (!tracker || !secret) {
+    return false;
+  }
+  if (tracker.removed.has(secret)) {
+    tracker.matched?.add(secret);
+    return true;
+  }
+  if (tracker.collectionOverflowed) {
+    return false;
+  }
+  const nextBytes = (tracker.totalSecretBytes ?? 0) + secret.length;
+  if (tracker.removed.size >= MAX_TRACKED_SECRETS || nextBytes > MAX_TRACKED_SECRET_BYTES) {
+    markTrackerOverflow(tracker);
+    return false;
+  }
+  tracker.removed.add(secret);
+  tracker.totalSecretBytes = nextBytes;
+  tracker.matched?.add(secret);
+  return true;
+}
+
 function recordCoordMatch(tracker: TelemetryRedactionTracker | undefined, match: string): void {
   if (!tracker) {
     return;
   }
-  tracker.removed.add(match);
-  tracker.matched?.add(match);
+  addTrackedSecret(tracker, match);
   const numeric = Number(match);
   if (Number.isFinite(numeric)) {
     const normalized = String(numeric);
     if (normalized !== match) {
-      tracker.removed.add(normalized);
-      tracker.matched?.add(normalized);
+      addTrackedSecret(tracker, normalized);
     }
   }
 }
@@ -392,11 +415,9 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
       const digits = match.replace(/\D/g, "");
       if (digits.length >= 7 && digits.length <= 15) {
         if (tracker) {
-          tracker.removed.add(match);
-          tracker.matched?.add(match);
+          addTrackedSecret(tracker, match);
           if (digits !== match) {
-            tracker.removed.add(digits);
-            tracker.matched?.add(digits);
+            addTrackedSecret(tracker, digits);
           }
         }
         return "[PHONE_REDACTED]";
@@ -418,6 +439,7 @@ type TelemetryRedactionTracker = {
   removed: Set<string>;
   wholeValueRedacted: boolean;
   collectionOverflowed?: boolean;
+  totalSecretBytes?: number;
   matched?: Set<string>;
 };
 
@@ -598,16 +620,14 @@ function recordRemovedSecret(
   ) {
     return;
   }
-  tracker.removed.add(raw);
-  tracker.matched?.add(raw);
+  addTrackedSecret(tracker, raw);
   const trimmedCoord = raw.trim();
   if (/^[+-]?\d{1,3}\.\d+$/.test(trimmedCoord)) {
     recordCoordMatch(tracker, trimmedCoord);
   }
   const digits = raw.replace(/\D/g, "");
   if (digits.length >= 7 && digits.length <= 15 && digits !== raw && /^[+\d().\s-]+$/.test(raw)) {
-    tracker.removed.add(digits);
-    tracker.matched?.add(digits);
+    addTrackedSecret(tracker, digits);
   }
   const schemePattern = isAuthSchemeValue
     ? /^([A-Za-z0-9_-]+)\s+(.+)$/i
@@ -841,8 +861,11 @@ function scrubTelemetryTextWithRemoved(
       wholeValueRedacted: tracker.wholeValueRedacted,
     };
   }
-  if (depth === 0 && tracker.removed.size > 0) {
+  if (depth === 0 && tracker.removed.size > 0 && !tracker.collectionOverflowed) {
     const originalResult = runScrubTelemetryTextBody(input, depth, tracker);
+    if (tracker.collectionOverflowed) {
+      return originalResult;
+    }
     const preReplaced = replaceRepeatedSecrets(input, tracker.removed, true, tracker.matched);
     if (preReplaced !== input) {
       return runScrubTelemetryTextBody(preReplaced, depth, tracker);
@@ -1058,18 +1081,16 @@ function runScrubTelemetryTextBody(
     .replace(TELEMETRY_PHONE_PATTERN, (match) => {
       const digits = match.replace(/\D/g, "");
       if (digits.length >= 7 && digits.length <= 15) {
-        tracker.removed.add(match);
-        tracker.matched?.add(match);
+        addTrackedSecret(tracker, match);
         if (digits !== match) {
-          tracker.removed.add(digits);
-          tracker.matched?.add(digits);
+          addTrackedSecret(tracker, digits);
         }
         return "[PHONE_REDACTED]";
       }
       return match;
     });
 
-  if (depth === 0 && tracker.removed.size > 0) {
+  if (depth === 0 && tracker.removed.size > 0 && !tracker.collectionOverflowed) {
     finalText = replaceRepeatedSecrets(finalText, tracker.removed, false, tracker.matched);
   }
 
@@ -1548,6 +1569,9 @@ function collectSensitiveScalars(
   tracker: TelemetryRedactionTracker,
   depth = 0,
 ): void {
+  if (tracker.collectionOverflowed) {
+    return;
+  }
   const strVal = asStringValue(value);
   if (strVal !== undefined) {
     recordRemovedSecret(tracker, strVal);
@@ -1603,11 +1627,17 @@ function collectSensitiveScalars(
   }
   if (Array.isArray(value)) {
     for (const item of value) {
+      if (tracker.collectionOverflowed) {
+        return;
+      }
       collectSensitiveScalars(item, tracker, depth + 1);
     }
     return;
   }
   for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+    if (tracker.collectionOverflowed) {
+      return;
+    }
     scrubSensitiveText(childKey, tracker);
     if (/^-?\d{1,3}\.\d+$/.test(childKey.trim())) {
       recordCoordMatch(tracker, childKey.trim());
@@ -1616,7 +1646,7 @@ function collectSensitiveScalars(
   }
 }
 
-const VALID_SENTRY_MESSAGE_PARAM_KEY = /^sentry\.message\.parameter\.(?:0|[1-9]\d*)$/;
+const VALID_SENTRY_MESSAGE_PARAM_KEY = /^sentry\.message\.parameter\.(?:0|[1-9]\d{0,2})$/;
 
 function isReservedSentryMessageAttrKey(key: string): boolean {
   return key === "sentry.message.template" || VALID_SENTRY_MESSAGE_PARAM_KEY.test(key);
