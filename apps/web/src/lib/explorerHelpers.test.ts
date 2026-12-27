@@ -5,7 +5,9 @@ import {
 } from "@second-home/shared";
 import { describe, expect, it } from "vitest";
 import {
+  aggregateNeighborhoodSummaries,
   formatHexClusterHeadline,
+  formatNeighborhoodHeadline,
   getPopularGujaratOrigins,
   POPULAR_GUJARAT_ORIGIN_IDS,
   summarizeVisibleClusters,
@@ -58,6 +60,17 @@ describe("explorerHelpers", () => {
     expect(formatHexClusterHeadline(multiDistrictCell, null)).toBe(
       "23 households from 3 Gujarat districts live near Medical Center",
     );
+
+    const mixedHiddenDistrictCell = makeCell({
+      lat: 29.5522,
+      lng: -98.2697,
+      neighborhoodName: "Schertz / Cibolo",
+      householdCount: 3,
+      districts: [],
+    });
+    expect(formatHexClusterHeadline(mixedHiddenDistrictCell, null)).toBe(
+      "3 households from multiple Gujarat districts live near Schertz / Cibolo",
+    );
   });
 
   it("summarizes visible clusters and ranks top neighborhoods descending", () => {
@@ -92,5 +105,61 @@ describe("explorerHelpers", () => {
       { name: "Medical Center", count: 23 },
       { name: "Stone Oak", count: 15 },
     ]);
+  });
+
+  it("aggregates H3 cells into neighborhood summaries with weighted centroids and headlines", () => {
+    const cells: AggregatedH3Cell[] = [
+      makeCell({
+        lat: 29.6472,
+        lng: -98.4864,
+        neighborhoodName: "Stone Oak",
+        householdCount: 10,
+        districts: ["Vadodara", "Ahmedabad"],
+      }),
+      makeCell({
+        lat: 29.628,
+        lng: -98.498,
+        neighborhoodName: "Stone Oak",
+        householdCount: 5,
+        districts: ["Surat"],
+      }),
+      makeCell({
+        lat: 29.5522,
+        lng: -98.2697,
+        neighborhoodName: "Schertz / Cibolo",
+        householdCount: 3,
+        districts: [],
+      }),
+    ];
+
+    const summaries = aggregateNeighborhoodSummaries(cells);
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0]?.name).toBe("Stone Oak");
+    expect(summaries[0]?.householdCount).toBe(15);
+    expect(summaries[0]?.hexCount).toBe(2);
+    expect(summaries[0]?.districts).toEqual(["Ahmedabad", "Surat", "Vadodara"]);
+    expect(formatNeighborhoodHeadline(summaries[0]!, null)).toBe(
+      "15 households from 3 Gujarat districts live near Stone Oak",
+    );
+
+    const vadodara = getGujaratLocationById("vadodara-alkapuri") ?? null;
+    expect(formatNeighborhoodHeadline(summaries[0]!, vadodara)).toBe(
+      "15 households from Vadodara live near Stone Oak",
+    );
+    expect(formatNeighborhoodHeadline(summaries[1]!, null)).toBe(
+      "3 households from multiple Gujarat districts live near Schertz / Cibolo",
+    );
+
+    const withInvalidCount = aggregateNeighborhoodSummaries([
+      ...cells,
+      makeCell({
+        lat: 29.44,
+        lng: -98.48,
+        neighborhoodName: "Downtown / Pearl",
+        householdCount: 0,
+        districts: [],
+      }),
+    ]);
+    expect(withInvalidCount).toHaveLength(2);
   });
 });

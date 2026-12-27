@@ -6,11 +6,16 @@ import {
   type GujaratLocation,
 } from "@second-home/shared";
 import Link from "next/link";
-import { formatHexClusterHeadline, summarizeVisibleClusters } from "@/lib/explorerHelpers";
+import {
+  formatNeighborhoodHeadline,
+  summarizeVisibleClusters,
+  type NeighborhoodSummary,
+} from "@/lib/explorerHelpers";
 
 type HexClusterDetailCardProps = {
   cells: readonly AggregatedH3Cell[];
-  selectedCell: AggregatedH3Cell | null;
+  neighborhoods: readonly NeighborhoodSummary[];
+  selectedNeighborhood: NeighborhoodSummary | null;
   selectedOrigin: GujaratLocation | null;
   source: "live" | "preview";
   isLoading: boolean;
@@ -23,7 +28,8 @@ type HexClusterDetailCardProps = {
 
 export function HexClusterDetailCard({
   cells,
-  selectedCell,
+  neighborhoods,
+  selectedNeighborhood,
   selectedOrigin,
   source,
   isLoading,
@@ -34,7 +40,8 @@ export function HexClusterDetailCard({
   onOpenWaitlist,
 }: HexClusterDetailCardProps) {
   const summary = summarizeVisibleClusters(cells);
-  const areaLabel = summary.clusterCount === 1 ? "area" : "areas";
+  const areaCount = neighborhoods.length;
+  const areaLabel = areaCount === 1 ? "neighborhood" : "neighborhoods";
   const homeLabel = summary.totalHouseholds === 1 ? "home" : "homes";
 
   return (
@@ -51,7 +58,7 @@ export function HexClusterDetailCard({
           <span className="font-mono text-mono-md tabular-nums text-light-on-surface-variant">
             {isLoading
               ? "Updating..."
-              : `${summary.clusterCount} ${areaLabel} · ${summary.totalHouseholds} ${homeLabel}`}
+              : `${areaCount} ${areaLabel} · ${summary.totalHouseholds} ${homeLabel}`}
           </span>
         </div>
 
@@ -83,21 +90,23 @@ export function HexClusterDetailCard({
           </div>
         ) : null}
 
-        {selectedCell ? (
+        {selectedNeighborhood ? (
           <article className="flex flex-col gap-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low p-4">
             <span className="font-label text-label-sm uppercase tracking-wider text-light-primary">
               Selected Neighborhood
             </span>
             <h3 className="font-headline text-title-lg leading-snug text-light-on-surface">
-              {formatHexClusterHeadline(selectedCell, selectedOrigin)}
+              {formatNeighborhoodHeadline(selectedNeighborhood, selectedOrigin)}
             </h3>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              Districts represented: {selectedCell.districts.join(", ")}
-            </p>
+            {selectedNeighborhood.districts.length > 0 ? (
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Districts represented: {selectedNeighborhood.districts.join(", ")}
+              </p>
+            ) : null}
           </article>
-        ) : cells.length > 0 ? (
+        ) : neighborhoods.length > 0 ? (
           <p className="rounded-md border border-light-outline-variant bg-light-surface-container-low p-4 font-body text-body-sm text-light-on-surface-variant">
-            Tap any shaded area on the map to see how many families live nearby.
+            Tap any neighborhood bubble on the map to see how many families live nearby.
           </p>
         ) : null}
 
@@ -108,7 +117,7 @@ export function HexClusterDetailCard({
             </h4>
             <div className="flex flex-col gap-1.5">
               {summary.topNeighborhoods.map((item) => {
-                const isSelectedArea = selectedCell?.neighborhoodName === item.name;
+                const isSelectedArea = selectedNeighborhood?.name === item.name;
                 return (
                   <button
                     key={item.name}
@@ -116,11 +125,15 @@ export function HexClusterDetailCard({
                     onClick={() => onSelectNeighborhood?.(item.name)}
                     className={`flex w-full items-center justify-between gap-4 rounded-md border px-4 py-2.5 text-left transition-colors duration-120 ${
                       isSelectedArea
-                        ? "border-light-primary bg-light-surface-container"
+                        ? "border-light-primary border-l-4 border-l-light-primary bg-light-primary/8 pl-3"
                         : "border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container"
                     }`}
                   >
-                    <span className="font-body text-title-md text-light-on-surface">
+                    <span
+                      className={`font-body text-title-md text-light-on-surface ${
+                        isSelectedArea ? "font-semibold" : ""
+                      }`}
+                    >
                       {item.name}
                     </span>
                     <span className="font-mono text-mono-md tabular-nums text-light-primary">
