@@ -344,7 +344,7 @@ const TELEMETRY_SENSITIVE_KEY_PATTERN =
 
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalized = key
-    .replace(/\[([^\]]*)\]/g, (_, inner: string) => (inner ? `_${inner}` : ""))
+    .replace(/\[([^\][]*)\]/g, (_, inner: string) => (inner ? `_${inner}` : ""))
     .replace(/[.-]/g, "_")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2");
@@ -504,17 +504,24 @@ function scrubInlineJsonObjects(
   return result;
 }
 
-function recordRemovedSecret(tracker: TelemetryRedactionTracker, raw: string): void {
+function recordRemovedSecret(
+  tracker: TelemetryRedactionTracker,
+  raw: string,
+  isAuthSchemeValue = false,
+): void {
   if (!raw || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
     return;
   }
   tracker.removed.add(raw);
-  const bearerInner = /^(?:Basic|Bearer|Digest|Token|ApiKey)\s+(.+)$/i.exec(raw);
-  if (bearerInner?.[1]) {
-    recordRemovedSecret(tracker, bearerInner[1]);
+  const schemePattern = isAuthSchemeValue
+    ? /^([A-Za-z0-9_-]+)\s+(.+)$/i
+    : /^(Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\s+(.+)$/i;
+  const schemeInner = schemePattern.exec(raw);
+  if (schemeInner?.[2]) {
+    recordRemovedSecret(tracker, schemeInner[2], isAuthSchemeValue);
   }
   if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
-    recordRemovedSecret(tracker, raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"));
+    recordRemovedSecret(tracker, raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"), isAuthSchemeValue);
   }
 }
 
@@ -554,16 +561,35 @@ function scrubTelemetryTextWithRemoved(
   });
   const valuePattern =
     `(?:\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|` +
-    `(?:Basic|Bearer|Digest|Token|ApiKey)\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
+    `(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
     `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
-  const keyEqualsRegex = new RegExp(`\\b(${keyPattern})=(${valuePattern})`, "gi");
-  const keyColonRegex = new RegExp(
-    `\\b(${keyPattern}):\\s*(?!${keyPattern}:(?:\\s|$))(${valuePattern})`,
+  const authHeaderRegex = new RegExp(
+    `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)([:=])\\s*` +
+      `("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[A-Za-z0-9_-]+\\s+[^\\s"'&,;)}\\]]+|[^\\s"'&,;)}\\]]+)`,
     "gi",
   );
-  const withScrubbedEquals = withScrubbedUrls.includes("=")
-    ? withScrubbedUrls.replace(keyEqualsRegex, (match, k: string, v: string) => {
+  const keyEqualsRegex = new RegExp(`(?<![A-Za-z0-9_.-])(${keyPattern})=(${valuePattern})`, "gi");
+  const keyColonRegex = new RegExp(
+    `(?<![A-Za-z0-9_.-])(${keyPattern}):\\s*(?!${keyPattern}:(?:\\s|$))(${valuePattern})`,
+    "gi",
+  );
+  const withScrubbedAuth = /authorization/i.test(withScrubbedUrls)
+    ? withScrubbedUrls.replace(authHeaderRegex, (match, k: string, sep: string, v: string) => {
+        if (
+          v !== "[REDACTED]" &&
+          v !== "%5BREDACTED%5D" &&
+          v !== "[PHONE_REDACTED]" &&
+          v !== "[COORD_REDACTED]"
+        ) {
+          recordRemovedSecret(tracker, v, true);
+          return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
+        }
+        return match;
+      })
+    : withScrubbedUrls;
+  const withScrubbedEquals = withScrubbedAuth.includes("=")
+    ? withScrubbedAuth.replace(keyEqualsRegex, (match, k: string, v: string) => {
         if (
           isSensitiveTelemetryKey(k) &&
           v !== "[REDACTED]" &&
@@ -576,7 +602,7 @@ function scrubTelemetryTextWithRemoved(
         }
         return match;
       })
-    : withScrubbedUrls;
+    : withScrubbedAuth;
   const withScrubbedKeyValues = withScrubbedEquals.includes(":")
     ? withScrubbedEquals.replace(keyColonRegex, (match, k: string, v: string) => {
         if (
@@ -853,6 +879,38 @@ function isFormEncodedBody(value: string): boolean {
   );
 }
 
+function collectSensitiveScalars(
+  value: unknown,
+  tracker: TelemetryRedactionTracker,
+  depth = 0,
+): void {
+  const strVal = asStringValue(value);
+  if (strVal !== undefined) {
+    recordRemovedSecret(tracker, strVal);
+    return;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    recordRemovedSecret(tracker, String(value));
+    return;
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (depth >= 4) {
+    tracker.wholeValueRedacted = true;
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectSensitiveScalars(item, tracker, depth + 1);
+    }
+    return;
+  }
+  for (const childValue of Object.values(value as Record<string, unknown>)) {
+    collectSensitiveScalars(childValue, tracker, depth + 1);
+  }
+}
+
 /**
  * Recursively redacts sensitive keys and text values from telemetry context objects.
  */
@@ -872,12 +930,7 @@ export function sanitizeTelemetryContext(
   }
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
-      const strVal = asStringValue(value);
-      if (strVal !== undefined) {
-        recordRemovedSecret(tracker, strVal);
-      } else if (typeof value === "number" && Number.isFinite(value)) {
-        recordRemovedSecret(tracker, String(value));
-      }
+      collectSensitiveScalars(value, tracker);
     }
     return "[REDACTED]";
   }
@@ -920,17 +973,32 @@ export function sanitizeTelemetryContext(
   );
 }
 
-function redactCorrelatedValue(item: unknown, removed: Set<string>): unknown {
+function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): unknown {
+  const strVal = asStringValue(item);
   const text =
-    typeof item === "string"
-      ? item
+    strVal !== undefined
+      ? strVal
       : typeof item === "number" && Number.isFinite(item)
         ? String(item)
         : null;
   if (text !== null && removed.has(text)) {
     return "[REDACTED]";
   }
-  return item;
+  if (item === null || typeof item !== "object") {
+    return item;
+  }
+  if (depth >= 4) {
+    return "[TRUNCATED]";
+  }
+  if (Array.isArray(item)) {
+    return item.map((el) => redactCorrelatedValue(el, removed, depth + 1));
+  }
+  return Object.fromEntries(
+    Object.entries(item as Record<string, unknown>).map(([k, v]) => [
+      k,
+      redactCorrelatedValue(v, removed, depth + 1),
+    ]),
+  );
 }
 
 /**

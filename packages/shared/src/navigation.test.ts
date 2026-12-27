@@ -1049,5 +1049,48 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(wholeRedactedBreadcrumb.message).toBe("Auth [REDACTED]");
     expect(wholeRedactedBreadcrumb.data?.arguments).toEqual(["[REDACTED]", "[REDACTED]"]);
+
+    const dottedStart = Date.now();
+    expect(scrubSentryBreadcrumb({ message: `${"a.".repeat(20000)} status=failed` }).message).toBe(
+      `${"a.".repeat(20000)} status=failed`,
+    );
+    expect(scrubSentryBreadcrumb({ message: `${"a.".repeat(20000)} status:failed` }).message).toBe(
+      `${"a.".repeat(20000)} status:failed`,
+    );
+    expect(scrubUrlOrQueryString(`/map?${"a[".repeat(50000)}=1`)).toContain("/map?");
+    expect(Date.now() - dottedStart).toBeLessThan(1000);
+
+    const nestedParamBreadcrumb = scrubSentryBreadcrumb({
+      message: "Bearer abc123 [object Object]",
+      data: {
+        arguments: ["Bearer abc123", { value: "abc123", safe: "ok" }],
+      },
+    });
+    expect(nestedParamBreadcrumb.data?.arguments).toEqual([
+      "Bearer [REDACTED]",
+      { value: "[REDACTED]", safe: "ok" },
+    ]);
+
+    const sensitiveObjectLog = scrubSentryLog({
+      message: 'Auth {"session":{"id":"abc123"}}',
+      attributes: {
+        "sentry.message.parameter.0": "abc123",
+        safe: "ok",
+      },
+    });
+    expect(sensitiveObjectLog.message).toBe('Auth {"session":"[REDACTED]"}');
+    expect(sensitiveObjectLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(sensitiveObjectLog.attributes?.safe).toBe("ok");
+
+    const negotiateAuthLog = scrubSentryLog({
+      message: "Authorization: Negotiate opaqueCredential",
+      attributes: {
+        "sentry.message.parameter.0": "opaqueCredential",
+        safe: "ok",
+      },
+    });
+    expect(negotiateAuthLog.message).toBe("Authorization: [REDACTED]");
+    expect(negotiateAuthLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(negotiateAuthLog.attributes?.safe).toBe("ok");
   });
 });
