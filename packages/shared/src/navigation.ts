@@ -1988,10 +1988,13 @@ export function scrubSentryLog<
   if ((tracker.removed.size > 0 || tracker.wholeValueRedacted) && scrubbedAttributes) {
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
+        const nextKey = SENTRY_SCHEMA_KEYS.has(attrKey)
+          ? attrKey
+          : (redactCorrelatedValue(attrKey, tracker.removed) as string);
         if (attrKey.startsWith("sentry.message.parameter.") && tracker.wholeValueRedacted) {
-          return [attrKey, "[REDACTED]"];
+          return [nextKey, "[REDACTED]"];
         }
-        return [attrKey, redactCorrelatedValue(attrValue, tracker.removed)];
+        return [nextKey, redactCorrelatedValue(attrValue, tracker.removed)];
       }),
     );
   }
@@ -2042,9 +2045,27 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   };
   return {
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
-      const tracker = sharedTracker ?? createRedactionTracker();
-      const result = scrubSentryBreadcrumb(breadcrumb, tracker);
-      recordBreadcrumbSecrets(tracker.removed);
+      const retained = collectRetainedSecrets();
+      const localTracker: TelemetryRedactionTracker = {
+        removed: new Set(retained),
+        wholeValueRedacted: false,
+      };
+      const result = scrubSentryBreadcrumb(breadcrumb, localTracker);
+      const newlyDiscovered = new Set<string>();
+      for (const secret of localTracker.removed) {
+        if (!retained.has(secret)) {
+          newlyDiscovered.add(secret);
+        }
+      }
+      if (sharedTracker) {
+        for (const secret of localTracker.removed) {
+          sharedTracker.removed.add(secret);
+        }
+        if (localTracker.wholeValueRedacted) {
+          sharedTracker.wholeValueRedacted = true;
+        }
+      }
+      recordBreadcrumbSecrets(newlyDiscovered);
       return result;
     },
     scrubEvent: (event, sharedTracker) => {

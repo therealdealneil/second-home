@@ -1439,5 +1439,26 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(dynamicKeyEvent.extra).toEqual({ cache: { "[REDACTED]": "safe" } });
     expect(dynamicKeyEvent.breadcrumbs?.[0]?.data).toEqual({ "[REDACTED]": "safe" });
+
+    const dynamicKeyLog = scrubSentryLog({
+      message: "Bearer opaqueCredential",
+      attributes: { opaqueCredential: "safe" },
+    });
+    expect(dynamicKeyLog.attributes).toEqual({ "[REDACTED]": "safe" });
+
+    const evictionBoundaryScoped = createScopedSentryScrubbers();
+    const keptBreadcrumbs = [
+      evictionBoundaryScoped.scrubBreadcrumb({ message: "Bearer credentialAlpha" }),
+      evictionBoundaryScoped.scrubBreadcrumb({ message: "credentialAlpha" }),
+    ];
+    for (let idx = 0; idx < 100; idx++) {
+      keptBreadcrumbs.push(
+        evictionBoundaryScoped.scrubBreadcrumb({ message: `harmless breadcrumb ${idx}` }),
+      );
+    }
+    const after100Event = evictionBoundaryScoped.scrubEvent({
+      breadcrumbs: keptBreadcrumbs.slice(1),
+    });
+    expect(after100Event.breadcrumbs?.[0]?.message).toBe("[REDACTED]");
   });
 });
