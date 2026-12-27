@@ -68,10 +68,10 @@ function scrubStackLinesPreservingPositions(stackText: string): string {
     .map((line) => {
       const posMatch = /(:[1-9]\d{0,7}(?::[1-9]\d{0,7})?\)?\s*)$/.exec(line);
       if (!posMatch?.[1]) {
-        return scrubTelemetryTextWithUrls(line);
+        return scrubSensitiveText(scrubTelemetryTextWithUrls(line));
       }
       const prefix = line.slice(0, line.length - posMatch[1].length);
-      return `${scrubTelemetryTextWithUrls(prefix)}${posMatch[1]}`;
+      return `${scrubSensitiveText(scrubTelemetryTextWithUrls(prefix))}${posMatch[1]}`;
     })
     .join("\n");
 }

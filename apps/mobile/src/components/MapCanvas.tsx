@@ -305,161 +305,165 @@ export function MapCanvas({
 
   if (!mapbox || !token) {
     return (
-      <View style={styles.fallbackContainer}>
-        <View style={styles.fallbackGrid} />
-        <View style={styles.fallbackCard}>
-          <Text style={styles.fallbackEyebrow}>
-            {mapRegion === "gujarat" ? "GUJARAT HOMETOWN MAP" : "SAN ANTONIO CORRIDOR MAP"}
-          </Text>
-          <Text style={styles.fallbackTitle}>
-            {hasNative ? "Mapbox Public Token Needed" : "Development Build Required for Mapbox"}
-          </Text>
-          <Text style={styles.fallbackBody}>
-            {hasNative && !token
-              ? "Set EXPO_PUBLIC_MAPBOX_TOKEN in apps/mobile/.env to render live Mapbox vector tiles."
-              : "Native Mapbox bindings are unavailable in this runtime (e.g., Expo Go). Run a Development Build (expo-dev-client) for interactive map rendering."}
-          </Text>
-          <Text style={styles.fallbackCoords}>
-            Focal Point: {displayFocus.center.lat.toFixed(4)}, {displayFocus.center.lng.toFixed(4)}{" "}
-            (z{displayFocus.zoomLevel})
-          </Text>
+      <Sentry.Mask style={styles.map}>
+        <View style={styles.fallbackContainer}>
+          <View style={styles.fallbackGrid} />
+          <View style={styles.fallbackCard}>
+            <Text style={styles.fallbackEyebrow}>
+              {mapRegion === "gujarat" ? "GUJARAT HOMETOWN MAP" : "SAN ANTONIO CORRIDOR MAP"}
+            </Text>
+            <Text style={styles.fallbackTitle}>
+              {hasNative ? "Mapbox Public Token Needed" : "Development Build Required for Mapbox"}
+            </Text>
+            <Text style={styles.fallbackBody}>
+              {hasNative && !token
+                ? "Set EXPO_PUBLIC_MAPBOX_TOKEN in apps/mobile/.env to render live Mapbox vector tiles."
+                : "Native Mapbox bindings are unavailable in this runtime (e.g., Expo Go). Run a Development Build (expo-dev-client) for interactive map rendering."}
+            </Text>
+            <Text style={styles.fallbackCoords}>
+              Focal Point: {displayFocus.center.lat.toFixed(4)},{" "}
+              {displayFocus.center.lng.toFixed(4)} (z{displayFocus.zoomLevel})
+            </Text>
 
-          {privacyRing ? (
-            <View style={styles.fallbackRingBadge}>
-              <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
-              <Text style={styles.fallbackRingText}>
-                ~{privacyRing.radiusMiles.toFixed(1)} mi privacy ring active (
-                {privacyRing.center.lat.toFixed(4)}, {privacyRing.center.lng.toFixed(4)})
-              </Text>
-            </View>
-          ) : null}
+            {privacyRing ? (
+              <View style={styles.fallbackRingBadge}>
+                <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+                <Text style={styles.fallbackRingText}>
+                  ~{privacyRing.radiusMiles.toFixed(1)} mi privacy ring active (
+                  {privacyRing.center.lat.toFixed(4)}, {privacyRing.center.lng.toFixed(4)})
+                </Text>
+              </View>
+            ) : null}
 
-          {blurredPins.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.fallbackPinsRow}
-            >
-              {blurredPins.slice(0, 8).map((pin, index) => (
-                <Pressable
-                  key={pin.householdId}
-                  style={styles.fallbackPinPill}
-                  onPress={() => handleBlurredPinPress(pin.householdId)}
-                >
-                  <View
-                    style={[
-                      styles.fallbackPinDot,
-                      { backgroundColor: PIN_PALETTE[index % PIN_PALETTE.length] },
-                    ]}
-                  />
-                  <Text style={styles.fallbackPinText}>
-                    {pin.distanceMiles.toFixed(1)} mi · {pin.members.length} member
-                    {pin.members.length !== 1 ? "s" : ""}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          ) : null}
-
-          {mapRegion === "gujarat" && gujaratPins.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.fallbackPinsRow}
-            >
-              {gujaratPins.slice(0, 8).map((pin, index) => {
-                const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
-                const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
-                return (
-                  <Pressable
-                    key={pin.pinId}
-                    style={[
-                      styles.fallbackPinPill,
-                      badgeVis && { borderColor: badgeVis.ringColor },
-                    ]}
-                    onPress={() => handleDiscoveryPinPress(pin.householdId)}
-                  >
-                    <View
-                      style={[
-                        styles.fallbackDiscoveryDot,
-                        {
-                          backgroundColor:
-                            badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
-                        },
-                      ]}
-                    />
-                    <Text style={styles.fallbackPinText}>
-                      {pin.displayLabel} · {pin.hometownDistrict}
-                      {badgeVis ? ` · ${badgeVis.label}` : ""}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
-
-          {mapRegion === "san_antonio" && discoveryPins.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.fallbackPinsRow}
-            >
-              {discoveryPins.slice(0, 8).map((pin, index) => {
-                const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
-                const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
-                return (
+            {blurredPins.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.fallbackPinsRow}
+              >
+                {blurredPins.slice(0, 8).map((pin, index) => (
                   <Pressable
                     key={pin.householdId}
-                    style={[
-                      styles.fallbackPinPill,
-                      badgeVis && { borderColor: badgeVis.ringColor },
-                    ]}
-                    onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                    style={styles.fallbackPinPill}
+                    onPress={() => handleBlurredPinPress(pin.householdId)}
                   >
                     <View
                       style={[
-                        styles.fallbackDiscoveryDot,
-                        {
-                          backgroundColor:
-                            badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
-                        },
+                        styles.fallbackPinDot,
+                        { backgroundColor: PIN_PALETTE[index % PIN_PALETTE.length] },
                       ]}
                     />
                     <Text style={styles.fallbackPinText}>
-                      {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
-                      {badgeVis ? ` · ${badgeVis.label}` : ""}
+                      {pin.distanceMiles.toFixed(1)} mi · {pin.members.length} member
+                      {pin.members.length !== 1 ? "s" : ""}
                     </Text>
                   </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
+                ))}
+              </ScrollView>
+            ) : null}
 
-          {mapRegion === "san_antonio" && communityPins.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.fallbackPinsRow}
-            >
-              {communityPins.slice(0, 8).map((pin) => {
-                const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
-                return (
-                  <Pressable
-                    key={pin.id}
-                    style={styles.fallbackPinPill}
-                    onPress={() => onPressCommunityPin?.(pin.id)}
-                  >
-                    <View style={[styles.fallbackDiscoveryDot, { backgroundColor: meta.color }]} />
-                    <Text style={styles.fallbackPinText}>
-                      {pin.name} · {meta.shortLabel}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
+            {mapRegion === "gujarat" && gujaratPins.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.fallbackPinsRow}
+              >
+                {gujaratPins.slice(0, 8).map((pin, index) => {
+                  const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+                  const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+                  return (
+                    <Pressable
+                      key={pin.pinId}
+                      style={[
+                        styles.fallbackPinPill,
+                        badgeVis && { borderColor: badgeVis.ringColor },
+                      ]}
+                      onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                    >
+                      <View
+                        style={[
+                          styles.fallbackDiscoveryDot,
+                          {
+                            backgroundColor:
+                              badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
+                          },
+                        ]}
+                      />
+                      <Text style={styles.fallbackPinText}>
+                        {pin.displayLabel} · {pin.hometownDistrict}
+                        {badgeVis ? ` · ${badgeVis.label}` : ""}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            {mapRegion === "san_antonio" && discoveryPins.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.fallbackPinsRow}
+              >
+                {discoveryPins.slice(0, 8).map((pin, index) => {
+                  const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+                  const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+                  return (
+                    <Pressable
+                      key={pin.householdId}
+                      style={[
+                        styles.fallbackPinPill,
+                        badgeVis && { borderColor: badgeVis.ringColor },
+                      ]}
+                      onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                    >
+                      <View
+                        style={[
+                          styles.fallbackDiscoveryDot,
+                          {
+                            backgroundColor:
+                              badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
+                          },
+                        ]}
+                      />
+                      <Text style={styles.fallbackPinText}>
+                        {pin.displayLabel} · {pin.distanceMiles.toFixed(1)} mi
+                        {badgeVis ? ` · ${badgeVis.label}` : ""}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            {mapRegion === "san_antonio" && communityPins.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.fallbackPinsRow}
+              >
+                {communityPins.slice(0, 8).map((pin) => {
+                  const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
+                  return (
+                    <Pressable
+                      key={pin.id}
+                      style={styles.fallbackPinPill}
+                      onPress={() => onPressCommunityPin?.(pin.id)}
+                    >
+                      <View
+                        style={[styles.fallbackDiscoveryDot, { backgroundColor: meta.color }]}
+                      />
+                      <Text style={styles.fallbackPinText}>
+                        {pin.name} · {meta.shortLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+          </View>
         </View>
-      </View>
+      </Sentry.Mask>
     );
   }
 

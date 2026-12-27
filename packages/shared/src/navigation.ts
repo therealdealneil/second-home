@@ -755,6 +755,34 @@ function scrubTelemetryTextWithRemoved(
     });
   });
   const withScrubbedStructured = scrubSensitiveStructuredAssignments(withScrubbedUrls, tracker);
+  const cookieHeaderRegex =
+    /(?<![A-Za-z0-9_.-])((?:set-)?cookie(?:\[[^\][\s]{0,64}\])*)[ \t]*([:=])[ \t]*([^\r\n]+)/gi;
+  const withScrubbedCookies = /cookie/i.test(withScrubbedStructured)
+    ? withScrubbedStructured.replace(
+        cookieHeaderRegex,
+        (match, k: string, sep: string, v: string) => {
+          if (
+            v === "[REDACTED]" ||
+            v === "%5BREDACTED%5D" ||
+            v === "[PHONE_REDACTED]" ||
+            v === "[COORD_REDACTED]"
+          ) {
+            return match;
+          }
+          recordRemovedSecret(tracker, v);
+          for (const part of v.split(";")) {
+            const eqIdx = part.indexOf("=");
+            if (eqIdx !== -1) {
+              const cookieVal = part.slice(eqIdx + 1).trim();
+              if (cookieVal) {
+                recordRemovedSecret(tracker, cookieVal);
+              }
+            }
+          }
+          return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
+        },
+      )
+    : withScrubbedStructured;
   const quotedOrUnterminated = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|"[^\\n]*$|'[^\\n]*$`;
   const digestParamValue = `(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)`;
   const digestParamsPattern =
@@ -782,23 +810,20 @@ function scrubTelemetryTextWithRemoved(
     `(?<![A-Za-z0-9_.-])(${keyPattern})[ \\t]*:[ \\t]*(?!${keyPattern}[ \\t]*:(?:\\s|$))(${valuePattern})`,
     "gi",
   );
-  const withScrubbedAuth = /authorization/i.test(withScrubbedStructured)
-    ? withScrubbedStructured.replace(
-        authHeaderRegex,
-        (match, k: string, sep: string, v: string) => {
-          if (
-            v !== "[REDACTED]" &&
-            v !== "%5BREDACTED%5D" &&
-            v !== "[PHONE_REDACTED]" &&
-            v !== "[COORD_REDACTED]"
-          ) {
-            recordRemovedSecret(tracker, v, true);
-            return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
-          }
-          return match;
-        },
-      )
-    : withScrubbedStructured;
+  const withScrubbedAuth = /authorization/i.test(withScrubbedCookies)
+    ? withScrubbedCookies.replace(authHeaderRegex, (match, k: string, sep: string, v: string) => {
+        if (
+          v !== "[REDACTED]" &&
+          v !== "%5BREDACTED%5D" &&
+          v !== "[PHONE_REDACTED]" &&
+          v !== "[COORD_REDACTED]"
+        ) {
+          recordRemovedSecret(tracker, v, true);
+          return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
+        }
+        return match;
+      })
+    : withScrubbedCookies;
   const withScrubbedEquals = withScrubbedAuth.includes("=")
     ? withScrubbedAuth.replace(keyEqualsRegex, (match, k: string, v: string) => {
         if (
@@ -1104,11 +1129,12 @@ export function scrubUrlOrQueryString(
     const basePart = queryIdx === -1 ? withoutHash : withoutHash.slice(0, queryIdx);
     const rawQuery = queryIdx === -1 ? "" : withoutHash.slice(queryIdx + 1);
 
-    let basePrefix = "";
+    let baseScheme = "";
+    let safeAuthority = "";
     let safePathPart = "";
     if (/^https?:\/\//i.test(basePart) || basePart.startsWith("//")) {
       const schemeEnd = basePart.startsWith("//") ? 2 : basePart.indexOf("://") + 3;
-      const scheme = basePart.slice(0, schemeEnd);
+      baseScheme = basePart.slice(0, schemeEnd);
       const pathStart = basePart.indexOf("/", schemeEnd);
       const rawAuthority =
         pathStart === -1 ? basePart.slice(schemeEnd) : basePart.slice(schemeEnd, pathStart);
@@ -1126,8 +1152,7 @@ export function scrubUrlOrQueryString(
           }
         }
       }
-      const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
-      basePrefix = `${scheme}${safeAuthority}`;
+      safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
       safePathPart =
         pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart), activeTracker);
     } else {
@@ -1137,6 +1162,9 @@ export function scrubUrlOrQueryString(
     let safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth, activeTracker)}` : "";
     let safeHash = sanitizeFragment(rawHash, depth, activeTracker);
     if (activeTracker.removed.size > 0) {
+      if (safeAuthority) {
+        safeAuthority = redactCorrelatedValue(safeAuthority, activeTracker.removed) as string;
+      }
       safePathPart = redactPathSegmentsByTracker(safePathPart, activeTracker.removed);
       if (safeQuery) {
         safeQuery = `?${redactQueryParametersByTracker(safeQuery.slice(1), activeTracker.removed)}`;
@@ -1158,7 +1186,7 @@ export function scrubUrlOrQueryString(
         safeHash = redactPlainFragmentByTracker(safeHash, activeTracker.removed);
       }
     }
-    return `${basePrefix}${safePathPart}${safeQuery}${safeHash}`;
+    return `${baseScheme}${safeAuthority}${safePathPart}${safeQuery}${safeHash}`;
   }
 
   if (trimmed.includes("=") && !/\s/.test(trimmed.split("=")[0] ?? "")) {

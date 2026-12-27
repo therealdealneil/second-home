@@ -1567,5 +1567,16 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(cookieEvent.request?.cookies).toBe("[REDACTED]");
     expect(cookieEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    expect(scrubUrlOrQueryString("https://opaque-secret.example.test/?token=opaque-secret")).toBe(
+      "https://[REDACTED].example.test/?token=%5BREDACTED%5D",
+    );
+
+    const cookieHeaderEvent = scrubSentryEvent({
+      message: "Cookie: theme=light; sid=opaque-session-value\nHost: example.com",
+      extra: { copy: "opaque-session-value", ok: "safe" },
+    });
+    expect(cookieHeaderEvent.message).toBe("Cookie: [REDACTED]\nHost: example.com");
+    expect(cookieHeaderEvent.extra).toEqual({ copy: "[REDACTED]", ok: "safe" });
   });
 });
