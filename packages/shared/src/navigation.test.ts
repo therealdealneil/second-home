@@ -1092,5 +1092,53 @@ describe("mobile safety & telemetry helpers", () => {
     expect(negotiateAuthLog.message).toBe("Authorization: [REDACTED]");
     expect(negotiateAuthLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
     expect(negotiateAuthLog.attributes?.safe).toBe("ok");
+
+    const trailingArgsBreadcrumb = scrubSentryBreadcrumb({
+      message: "Bearer secret.token secret.token safe",
+      data: {
+        arguments: ["Bearer %s", "secret.token", "secret.token", "safe"],
+      },
+    });
+    expect(trailingArgsBreadcrumb.data?.arguments).toEqual([
+      "Bearer %s",
+      "[REDACTED]",
+      "[REDACTED]",
+      "safe",
+    ]);
+
+    const quotedSchemeCredLog = scrubSentryLog({
+      message: `Authorization: Bearer "secret.token" and Authorization: Bearer 'other.secret'`,
+      attributes: {
+        "sentry.message.parameter.0": "secret.token",
+        "sentry.message.parameter.1": "other.secret",
+      },
+    });
+    expect(quotedSchemeCredLog.message).toBe(
+      "Authorization: [REDACTED] and Authorization: [REDACTED]",
+    );
+    expect(quotedSchemeCredLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(quotedSchemeCredLog.attributes?.["sentry.message.parameter.1"]).toBe("[REDACTED]");
+
+    const pathPhoneLog = scrubSentryLog({
+      message: "GET https://example.com/users/12105550199",
+      attributes: {
+        "sentry.message.parameter.0": 12105550199,
+      },
+    });
+    expect(pathPhoneLog.message).toBe("GET https://example.com/users/%5BPHONE_REDACTED%5D");
+    expect(pathPhoneLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+
+    const styledConsoleBreadcrumb = scrubSentryBreadcrumb({
+      message: "%cBearer %s color:red secret.token",
+      data: {
+        arguments: ["%cBearer %s", "color:red", "secret.token"],
+      },
+    });
+    expect(styledConsoleBreadcrumb.message).toBe("Bearer [REDACTED]");
+    expect(styledConsoleBreadcrumb.data?.arguments).toEqual([
+      "%cBearer %s",
+      "color:red",
+      "[REDACTED]",
+    ]);
   });
 });

@@ -354,14 +354,30 @@ function isSensitiveTelemetryKey(key: string): boolean {
 /**
  * Scrubs Bearer JWTs, phone numbers, and high-precision GPS coordinates from telemetry strings.
  */
-export function scrubSensitiveText(input: string): string {
+export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTracker): string {
   return input
-    .replace(TELEMETRY_BEARER_PATTERN, "Bearer [REDACTED]")
+    .replace(TELEMETRY_BEARER_PATTERN, (match) => {
+      if (tracker) {
+        recordRemovedSecret(tracker, match);
+      }
+      return "Bearer [REDACTED]";
+    })
     .replace(TELEMETRY_PHONE_PATTERN, (match) => {
       const digitCount = match.replace(/\D/g, "").length;
-      return digitCount >= 7 && digitCount <= 15 ? "[PHONE_REDACTED]" : match;
+      if (digitCount >= 7 && digitCount <= 15) {
+        if (tracker) {
+          tracker.removed.add(match);
+        }
+        return "[PHONE_REDACTED]";
+      }
+      return match;
     })
-    .replace(TELEMETRY_COORD_PATTERN, "[COORD_REDACTED]");
+    .replace(TELEMETRY_COORD_PATTERN, (match) => {
+      if (tracker) {
+        tracker.removed.add(match);
+      }
+      return "[COORD_REDACTED]";
+    });
 }
 
 const CORRELATION_ID_KEY_PATTERN = /(?:^|\.)(trace_?id|span_?id|parent_?span_?id|profile_?id)$/i;
@@ -566,7 +582,7 @@ function scrubTelemetryTextWithRemoved(
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
     `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)([:=])\\s*` +
-      `("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[A-Za-z0-9_-]+\\s+[^\\s"'&,;)}\\]]+|[^\\s"'&,;)}\\]]+)`,
+      `("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[A-Za-z0-9_-]+\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|[^\\s"'&,;)}\\]]+)`,
     "gi",
   );
   const keyEqualsRegex = new RegExp(`(?<![A-Za-z0-9_.-])(${keyPattern})=(${valuePattern})`, "gi");
@@ -735,12 +751,12 @@ function sanitizeQuerySegment(
       } else {
         safeVal = scrubTelemetryTextWithRemoved(decodedVal, depth + 1, tracker).text;
       }
-      return `${safeEncodeComponent(scrubSensitiveText(decodedKey))}=${safeEncodeComponent(safeVal)}`;
+      return `${safeEncodeComponent(scrubSensitiveText(decodedKey, tracker))}=${safeEncodeComponent(safeVal)}`;
     })
     .join("&");
 }
 
-function sanitizePathSegments(rawPath: string): string {
+function sanitizePathSegments(rawPath: string, tracker?: TelemetryRedactionTracker): string {
   return rawPath
     .split("/")
     .map((segment) => {
@@ -748,7 +764,7 @@ function sanitizePathSegments(rawPath: string): string {
         return segment;
       }
       const decoded = safeDecodeComponent(segment);
-      const scrubbed = scrubSensitiveText(decoded);
+      const scrubbed = scrubSensitiveText(decoded, tracker);
       return scrubbed === decoded ? segment : safeEncodeComponent(scrubbed);
     })
     .join("/");
@@ -797,10 +813,11 @@ export function scrubUrlOrQueryString(
         recordRemovedSecret(tracker, rawAuthority.slice(0, atIdx));
       }
       const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
-      const safePath = pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart));
+      const safePath =
+        pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart), tracker);
       safeBase = `${scheme}${safeAuthority}${safePath}`;
     } else {
-      safeBase = sanitizePathSegments(basePart);
+      safeBase = sanitizePathSegments(basePart, tracker);
     }
 
     const safeQuery = rawQuery ? `?${sanitizeQuerySegment(rawQuery, depth, tracker)}` : "";
@@ -1019,22 +1036,19 @@ export function scrubSentryBreadcrumb<
     rawArgs &&
     rawArgs.length > 0 &&
     typeof rawArgs[0] === "string" &&
-    /%[sdifoO]/.test(rawArgs[0])
+    /%[csdifoO]/.test(rawArgs[0])
   ) {
     const resolvedFromArgs = formatLogEntryTemplate(rawArgs[0], rawArgs.slice(1));
     const argsResult = scrubTelemetryTextWithRemoved(resolvedFromArgs);
     if (argsResult.text !== resolvedFromArgs) {
       scrubbedMessage = argsResult.text;
-      const placeholderCount = (rawArgs[0].match(/%[sdifoO]/g) ?? []).length;
       if (scrubbedData && Array.isArray(scrubbedData.arguments)) {
         scrubbedData = {
           ...scrubbedData,
-          arguments: scrubbedData.arguments.map((arg, idx) =>
-            idx >= 1 && idx <= placeholderCount
-              ? argsResult.wholeValueRedacted
-                ? "[REDACTED]"
-                : redactCorrelatedValue(arg, argsResult.removed)
-              : arg,
+          arguments: scrubbedData.arguments.map((arg) =>
+            argsResult.wholeValueRedacted
+              ? "[REDACTED]"
+              : redactCorrelatedValue(arg, argsResult.removed),
           ),
         };
       }
@@ -1116,8 +1130,11 @@ function safeParamString(val: unknown): string {
 function formatLogEntryTemplate(template: string, params: unknown[]): string {
   let idx = 0;
   return template
-    .replace(/%[sdifoO]/g, (spec) => {
+    .replace(/%[csdifoO]/g, (spec) => {
       const val = idx < params.length ? params[idx++] : undefined;
+      if (spec === "%c") {
+        return val !== undefined ? "" : spec;
+      }
       return val !== undefined ? safeParamString(val) : spec;
     })
     .replace(/\{(\d+)\}/g, (match, indexStr) => {
