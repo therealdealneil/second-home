@@ -738,7 +738,7 @@ function replaceRepeatedSecrets(
   for (const secret of candidates) {
     const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const repeatedRegex = new RegExp(
-      `(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-]${skipFormattedPatterns ? "|[ \\t]*[:=]" : ""})`,
+      `(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-]${skipFormattedPatterns ? "|[\"']?[ \\t]*[:=]" : ""})`,
       "g",
     );
     const next = result.replace(repeatedRegex, "[REDACTED]");
@@ -784,11 +784,31 @@ function scrubTelemetryTextWithRemoved(
       return token;
     }
     return token.replace(EMBEDDED_URL_PATTERN, (match) => {
+      let urlMatch = match;
+      let trailing = "";
+      while (urlMatch.length > 0) {
+        const lastCh = urlMatch[urlMatch.length - 1]!;
+        if (lastCh === ")" || lastCh === "]" || lastCh === "}") {
+          const openCh = lastCh === ")" ? "(" : lastCh === "]" ? "[" : "{";
+          const openCount = urlMatch.split(openCh).length - 1;
+          const closeCount = urlMatch.split(lastCh).length - 1;
+          if (closeCount > openCount) {
+            urlMatch = urlMatch.slice(0, -1);
+            trailing = lastCh + trailing;
+            continue;
+          }
+        } else if (/[.,;:!?]/.test(lastCh)) {
+          urlMatch = urlMatch.slice(0, -1);
+          trailing = lastCh + trailing;
+          continue;
+        }
+        break;
+      }
       if (depth >= 2) {
         tracker.wholeValueRedacted = true;
-        return "[REDACTED]";
+        return `[REDACTED]${trailing}`;
       }
-      return scrubUrlOrQueryString(match, depth + 1, tracker);
+      return `${scrubUrlOrQueryString(urlMatch, depth + 1, tracker)}${trailing}`;
     });
   });
   const withScrubbedStructured = scrubSensitiveStructuredAssignments(withScrubbedUrls, tracker);
@@ -1447,7 +1467,7 @@ export function sanitizeTelemetryContext(
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
       collectSensitiveScalars(value, tracker);
-      if (/^(?:set-)?cookies?$/i.test(key.trim()) && typeof value === "string") {
+      if (/(?:^|\.)(?:set-)?cookies?$/i.test(key.trim()) && typeof value === "string") {
         for (const part of value.split(";")) {
           const eqIdx = part.indexOf("=");
           if (eqIdx !== -1) {

@@ -1939,5 +1939,36 @@ describe("mobile safety & telemetry helpers", () => {
       },
     });
     expect(keyAsSecretEvent.exception?.values?.[0]?.value).not.toContain("opaqueCredential");
+
+    // Dotted cookie header keys in span/log attributes must track individual cookie values
+    const dottedCookieSpan = scrubSentrySpan({
+      attributes: {
+        "http.request.header.cookie": "theme=light; sid=opaque-dotted-cookie",
+        copy: "opaque-dotted-cookie",
+      },
+    });
+    expect(dottedCookieSpan.attributes).toEqual({
+      "http.request.header.cookie": "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Inline JSON keys must be preserved during preliminary correlated replacement
+    const inlineJsonKeySecretEvent = scrubSentryEvent({
+      message: "Bearer password",
+      exception: {
+        values: [{ value: 'Response: {"password":"opaqueCredential"}' }],
+      },
+    });
+    expect(inlineJsonKeySecretEvent.exception?.values?.[0]?.value).not.toContain(
+      "opaqueCredential",
+    );
+
+    // Enclosing prose parentheses around embedded URLs must be separated before query scrubbing
+    const proseParenEvent = scrubSentryEvent({
+      message: "Failed (https://example.test/?token=opaqueCredential)",
+      extra: { copy: "opaqueCredential" },
+    });
+    expect(proseParenEvent.message).toBe("Failed (https://example.test/?token=%5BREDACTED%5D)");
+    expect(proseParenEvent.extra).toEqual({ copy: "[REDACTED]" });
   });
 });
