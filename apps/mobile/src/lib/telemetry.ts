@@ -1,4 +1,8 @@
-import { sanitizeTelemetryContext, scrubSensitiveText } from "@second-home/shared";
+import {
+  sanitizeTelemetryContext,
+  scrubSensitiveText,
+  scrubTelemetryTextWithUrls,
+} from "@second-home/shared";
 import * as Sentry from "@sentry/react-native";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
@@ -77,7 +81,8 @@ export function captureException(error: unknown, context?: Record<string, unknow
 
   const scrubbedError = new Error(message);
   if (error instanceof Error) {
-    scrubbedError.name = error.name;
+    const safeName = scrubTelemetryTextWithUrls(error.name);
+    scrubbedError.name = safeName;
     if (typeof error.stack === "string") {
       const newlineIdx = error.stack.indexOf("\n");
       const firstLine = newlineIdx === -1 ? error.stack : error.stack.slice(0, newlineIdx);
@@ -85,10 +90,10 @@ export function captureException(error: unknown, context?: Record<string, unknow
       if (isHeaderLine) {
         scrubbedError.stack =
           newlineIdx === -1
-            ? `${error.name}: ${message}`
-            : `${error.name}: ${message}${error.stack.slice(newlineIdx)}`;
+            ? `${safeName}: ${message}`
+            : `${safeName}: ${message}${scrubTelemetryTextWithUrls(error.stack.slice(newlineIdx))}`;
       } else {
-        scrubbedError.stack = error.stack;
+        scrubbedError.stack = scrubTelemetryTextWithUrls(error.stack);
       }
     }
   }

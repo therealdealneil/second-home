@@ -1363,5 +1363,25 @@ describe("mobile safety & telemetry helpers", () => {
       attributes: { detail: "spanSecret", ok: "safe" },
     });
     expect(crossFieldSpan.attributes).toEqual({ detail: "[REDACTED]", ok: "safe" });
+
+    expect(
+      scrubUrlOrQueryString("/reset/opaqueCredential?token=opaqueCredential#opaqueCredential"),
+    ).toBe("/reset/%5BREDACTED%5D?token=%5BREDACTED%5D#%5BREDACTED%5D");
+
+    const wholeParamLogEntryEvent = scrubSentryEvent({
+      logentry: {
+        message: "Failure",
+        formatted: "Failure",
+        params: ['{"token":"secret"', "secret"],
+      },
+    });
+    expect(wholeParamLogEntryEvent.logentry?.params).toEqual(["[REDACTED]", "[REDACTED]"]);
+
+    const encodedMessageLaterTokenLog = scrubSentryLog({
+      message: "GET /map?note=opaque%2Fcredential",
+      attributes: { token: "opaque/credential", ok: "safe" },
+    });
+    expect(encodedMessageLaterTokenLog.message).toBe("GET /map?note=%5BREDACTED%5D");
+    expect(encodedMessageLaterTokenLog.attributes).toEqual({ token: "[REDACTED]", ok: "safe" });
   });
 });
