@@ -2138,5 +2138,38 @@ describe("mobile safety & telemetry helpers", () => {
       },
     });
     expect(JSON.stringify(seededDeepEvent)).not.toContain("opaqueDeepSecret");
+
+    // Depth-4 serialized JSON in sensitive scalar collection must fail closed
+    const depthFourJsonEvent = scrubSentryEvent({
+      extra: {
+        session: { a: { b: { c: { d: '{"id":"opaqueJsonAtDepth4"}' } } } },
+        copy: "opaqueJsonAtDepth4",
+      },
+    });
+    expect(JSON.stringify(depthFourJsonEvent)).not.toContain("opaqueJsonAtDepth4");
+
+    // Preliminary secret replacement must not mask Bearer or bracketed sensitive keys
+    const labelPreservingEvent = scrubSentryEvent({
+      message: "token=Bearer",
+      exception: {
+        values: [{ value: "Bearer opaqueCredential" }],
+      },
+      extra: {
+        note: "token=password password[refresh]=opaqueRefreshSecret",
+      },
+    });
+    expect(JSON.stringify(labelPreservingEvent)).not.toContain("opaqueCredential");
+    expect(JSON.stringify(labelPreservingEvent)).not.toContain("opaqueRefreshSecret");
+
+    // Reserved sentry.message.template / sentry.message.parameter.* keys must be preserved even if "sentry" is a secret
+    const reservedLogKeys = scrubSentryLog({
+      message: "Bearer sentry",
+      attributes: {
+        "sentry.message.template": "User %s",
+        "sentry.message.parameter.0": "alice",
+      },
+    });
+    expect(reservedLogKeys.attributes?.["sentry.message.template"]).toBe("User %s");
+    expect(reservedLogKeys.attributes?.["sentry.message.parameter.0"]).toBe("alice");
   });
 });

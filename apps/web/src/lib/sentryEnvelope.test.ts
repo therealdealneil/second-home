@@ -125,5 +125,37 @@ describe("Sentry web SDK envelope scrubbing", () => {
     const referrerSerialized = capturedEnvelopes.slice(beforeCount).join("\n");
     expect(referrerSerialized).not.toContain("opaqueReferrerCred");
     expect(referrerSerialized).toContain("%5BREDACTED%5D");
+
+    // Verify beforeOutgoingRequestSpan seeds correlation secrets before an early-ending request span flushes
+    Sentry.getClient()?.on("beforeOutgoingRequestSpan", (_span, hint) => {
+      const inputUrl = extractFetchUrl((hint as { input?: unknown } | undefined)?.input);
+      if (inputUrl) {
+        seedUrl(inputUrl);
+      }
+      const xhrUrl = (hint as { xhr?: { __sentry_xhr_v3__?: { url?: unknown } } } | undefined)?.xhr
+        ?.__sentry_xhr_v3__?.url;
+      if (typeof xhrUrl === "string") {
+        seedUrl(xhrUrl);
+      }
+    });
+    const beforeSpanCount = capturedEnvelopes.length;
+    Sentry.startSpan({ name: "GET /api/pending", op: "http.client" }, (span) => {
+      Sentry.getClient()?.emit("beforeOutgoingRequestSpan", span, {
+        input: [
+          "https://example.test/pending?token=opaquePendingCred&note=opaquePendingCred",
+          { method: "GET" },
+        ],
+        startTimestamp: Date.now(),
+      });
+      span.setAttribute(
+        "url.full",
+        "https://example.test/pending?token=[Filtered]&note=opaquePendingCred",
+      );
+      span.end();
+    });
+    await Sentry.flush(2000);
+    expect(capturedEnvelopes.length).toBeGreaterThan(beforeSpanCount);
+    const pendingSpanSerialized = capturedEnvelopes.slice(beforeSpanCount).join("\n");
+    expect(pendingSpanSerialized).not.toContain("opaquePendingCred");
   });
 });

@@ -171,4 +171,8 @@ Sentry.init({
   },
 });
 
+Sentry.getClient()?.on("beforeOutgoingRequestSpan", (_span, hint) => {
+  seedFromHint(hint);
+});
+
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

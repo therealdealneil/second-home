@@ -736,7 +736,8 @@ function replaceRepeatedSecrets(
       }
       if (
         skipFormattedPatterns &&
-        (/^(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\s+/i.test(s) ||
+        (/^(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)(?:\s+|$)/i.test(s) ||
+          isSensitiveTelemetryKey(s) ||
           /^-?\d{1,3}\.\d{4,}$/.test(s) ||
           /^\+?[0-9().\s-]{7,20}$/.test(s))
       ) {
@@ -1477,11 +1478,16 @@ function collectSensitiveScalars(
   if (strVal !== undefined) {
     recordRemovedSecret(tracker, strVal);
     const trimmed = strVal.trim();
-    if (depth < 4 && isJsonShapedString(trimmed)) {
-      try {
-        const parsed: unknown = JSON.parse(trimmed);
-        collectSensitiveScalars(parsed, tracker, depth + 1);
-      } catch {
+    if (isJsonShapedString(trimmed)) {
+      if (depth < 4) {
+        try {
+          const parsed: unknown = JSON.parse(trimmed);
+          collectSensitiveScalars(parsed, tracker, depth + 1);
+        } catch {
+          tracker.wholeValueRedacted = true;
+          tracker.collectionOverflowed = true;
+        }
+      } else {
         tracker.wholeValueRedacted = true;
         tracker.collectionOverflowed = true;
       }
@@ -2631,9 +2637,12 @@ function runScrubSentryLogPass<
   ) {
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
-        const nextKey = SENTRY_SCHEMA_KEYS.has(attrKey)
-          ? attrKey
-          : (redactCorrelatedValue(attrKey, tracker.removed) as string);
+        const nextKey =
+          SENTRY_SCHEMA_KEYS.has(attrKey) ||
+          attrKey === "sentry.message.template" ||
+          attrKey.startsWith("sentry.message.parameter.")
+            ? attrKey
+            : (redactCorrelatedValue(attrKey, tracker.removed) as string);
         if (attrKey.startsWith("sentry.message.parameter.")) {
           const pIdx = Number(attrKey.slice("sentry.message.parameter.".length));
           if (
