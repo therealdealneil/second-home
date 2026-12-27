@@ -1366,7 +1366,7 @@ function asStringValue(value: unknown): string | undefined {
 
 function isJsonShapedString(trimmed: string): boolean {
   if (trimmed.startsWith("{")) {
-    return /^\{(?:\s*["}]|\s*$)/.test(trimmed);
+    return /^\{(?:\s*(?:["}]|'(?:[^'\\]|\\.)*'\s*:)|\s*$)/.test(trimmed);
   }
   if (trimmed.startsWith("[")) {
     if (/^\[\d+\]\s+\S/.test(trimmed)) {
@@ -1567,9 +1567,10 @@ export function sanitizeTelemetryContext(
   }
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => {
-      const safeKey = SENTRY_SCHEMA_KEYS.has(childKey)
-        ? childKey
-        : scrubTelemetryTextWithRemoved(childKey, 0, tracker).text;
+      const safeKey =
+        childKey === "sentry.message.template" || childKey.startsWith("sentry.message.parameter.")
+          ? childKey
+          : scrubTelemetryTextWithRemoved(childKey, 0, tracker).text;
       return [safeKey, sanitizeTelemetryContext(childValue, childKey, depth + 1, tracker)];
     }),
   );
@@ -1669,7 +1670,7 @@ function redactCorrelatedValue(
   }
   return Object.fromEntries(
     Object.entries(item as Record<string, unknown>).map(([k, v]) => [
-      SENTRY_SCHEMA_KEYS.has(k)
+      k === "sentry.message.template" || k.startsWith("sentry.message.parameter.")
         ? k
         : (redactCorrelatedValue(k, removed, depth + 1, undefined, matchedOut) as string),
       redactCorrelatedValue(v, removed, depth + 1, k, matchedOut),
@@ -2464,26 +2465,67 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     extraUrls?: string[],
   ) => T;
 } {
-  const breadcrumbRings: Array<Set<string> | null> = [];
-  const seededUrlSecrets = new Map<string, Set<string>>();
+  const breadcrumbRings: Array<{ secrets: Set<string>; overflowed: boolean } | null> = [];
+  const seededUrlSecrets = new Map<string, { secrets: Set<string>; overflowed: boolean }>();
   const recordBreadcrumbSecrets = (removed: Set<string>): void => {
     const secrets = new Set<string>();
     let totalBytes = 0;
+    let overflowed = false;
     for (const secret of removed) {
       if (secret.length >= 1 && secrets.size < 512 && totalBytes + secret.length <= 65536) {
         secrets.add(secret);
         totalBytes += secret.length;
+      } else if (secret.length >= 1) {
+        overflowed = true;
       }
     }
-    breadcrumbRings.push(secrets.size > 0 ? secrets : null);
+    breadcrumbRings.push(secrets.size > 0 || overflowed ? { secrets, overflowed } : null);
     if (breadcrumbRings.length > maxTrackedBreadcrumbs) {
       breadcrumbRings.shift();
     }
   };
+  const hasRetentionOverflow = (): boolean => {
+    for (const entry of seededUrlSecrets.values()) {
+      if (entry.overflowed) {
+        return true;
+      }
+    }
+    for (const entry of breadcrumbRings) {
+      if (entry?.overflowed) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const failClosedValue = (value: unknown, depth = 0): unknown => {
+    if (value === null || value === undefined) {
+      return value;
+    }
+    if (typeof value === "string" || value instanceof String || typeof value === "number") {
+      return "[REDACTED]";
+    }
+    if (typeof value !== "object") {
+      return value;
+    }
+    if (depth >= 4) {
+      return "[REDACTED]";
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => failClosedValue(item, depth + 1));
+    }
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k === "sentry.message.template" || k.startsWith("sentry.message.parameter.")
+          ? k
+          : "[REDACTED]",
+        failClosedValue(v, depth + 1),
+      ]),
+    );
+  };
   const collectRetainedSecrets = (): Set<string> => {
     const retained = new Set<string>();
     for (const entry of seededUrlSecrets.values()) {
-      for (const secret of entry) {
+      for (const secret of entry.secrets) {
         retained.add(secret);
       }
     }
@@ -2491,7 +2533,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       if (!entry) {
         continue;
       }
-      for (const secret of entry) {
+      for (const secret of entry.secrets) {
         retained.add(secret);
       }
     }
@@ -2526,20 +2568,23 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       if (tracker.removed.size > 0) {
         const secrets = new Set<string>();
         let totalBytes = 0;
+        let overflowed = false;
         for (const secret of tracker.removed) {
           if (secret.length >= 1 && secrets.size < 512 && totalBytes + secret.length <= 65536) {
             secrets.add(secret);
             totalBytes += secret.length;
+          } else if (secret.length >= 1) {
+            overflowed = true;
           }
         }
-        if (secrets.size > 0) {
+        if (secrets.size > 0 || overflowed) {
           if (seededUrlSecrets.size >= 32) {
             const oldestKey = seededUrlSecrets.keys().next().value;
             if (oldestKey !== undefined) {
               seededUrlSecrets.delete(oldestKey);
             }
           }
-          seededUrlSecrets.set(url, secrets);
+          seededUrlSecrets.set(url, { secrets, overflowed });
         }
       }
     },
@@ -2591,15 +2636,60 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         }
       }
       recordBreadcrumbSecrets(currentTracker.removed);
+      if (hasRetentionOverflow()) {
+        return {
+          ...result,
+          ...(result.message !== undefined ? { message: "[REDACTED]" } : {}),
+          ...(result.data ? { data: failClosedValue(result.data) as Record<string, unknown> } : {}),
+        };
+      }
       return result;
     },
     scrubEvent: (event, sharedTracker) => {
       const tracker = mergeSharedTracker(sharedTracker);
-      return scrubSentryEvent(event, tracker);
+      const scrubbed = scrubSentryEvent(event, tracker);
+      if (!hasRetentionOverflow()) {
+        return scrubbed;
+      }
+      return {
+        ...scrubbed,
+        ...(scrubbed.message !== undefined ? { message: "[REDACTED]" } : {}),
+        ...(scrubbed.extra
+          ? { extra: failClosedValue(scrubbed.extra) as Record<string, unknown> }
+          : {}),
+        ...(scrubbed.contexts
+          ? { contexts: failClosedValue(scrubbed.contexts) as Record<string, unknown> }
+          : {}),
+        ...(scrubbed.user
+          ? { user: failClosedValue(scrubbed.user) as Record<string, unknown> }
+          : {}),
+        ...(scrubbed.tags
+          ? { tags: failClosedValue(scrubbed.tags) as Record<string, unknown> }
+          : {}),
+        ...(Array.isArray(scrubbed.breadcrumbs)
+          ? {
+              breadcrumbs: scrubbed.breadcrumbs.map((b) => ({
+                ...b,
+                ...(b.message !== undefined ? { message: "[REDACTED]" } : {}),
+                ...(b.data ? { data: failClosedValue(b.data) as Record<string, unknown> } : {}),
+              })),
+            }
+          : {}),
+      };
     },
     scrubLog: (log, sharedTracker) => {
       const tracker = mergeSharedTracker(sharedTracker);
-      return scrubSentryLog(log, tracker);
+      const scrubbed = scrubSentryLog(log, tracker);
+      if (!hasRetentionOverflow()) {
+        return scrubbed;
+      }
+      return {
+        ...scrubbed,
+        ...(scrubbed.message !== undefined ? { message: "[REDACTED]" } : {}),
+        ...(scrubbed.attributes
+          ? { attributes: failClosedValue(scrubbed.attributes) as Record<string, unknown> }
+          : {}),
+      };
     },
     scrubSpan: (span, sharedTracker, extraUrls) => {
       const tracker = mergeSharedTracker(sharedTracker);
@@ -2610,7 +2700,20 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
           }
         }
       }
-      return scrubSentrySpan(span, tracker);
+      const scrubbed = scrubSentrySpan(span, tracker);
+      if (!hasRetentionOverflow()) {
+        return scrubbed;
+      }
+      return {
+        ...scrubbed,
+        ...(scrubbed.description !== undefined ? { description: "[REDACTED]" } : {}),
+        ...(scrubbed.data
+          ? { data: failClosedValue(scrubbed.data) as Record<string, unknown> }
+          : {}),
+        ...(scrubbed.attributes
+          ? { attributes: failClosedValue(scrubbed.attributes) as Record<string, unknown> }
+          : {}),
+      };
     },
   };
 }

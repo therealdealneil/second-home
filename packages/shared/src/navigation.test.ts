@@ -2017,5 +2017,33 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(numericPathEvent.extra).toEqual({ lat: "[REDACTED]", timestamp: "[REDACTED]" });
     expect(numericPathEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]?.lineno).toBe(29.5215);
+
+    // Single-quoted JSON-like objects must fail closed while preserving brace diagnostics
+    const singleQuoteJsonEvent = scrubSentryEvent({
+      message: "Template {userId} failed",
+      extra: { payload: "{'token':'opaqueSingleQuoteSecret'}" },
+    });
+    expect(singleQuoteJsonEvent.message).toBe("Template {userId} failed");
+    expect(JSON.stringify(singleQuoteJsonEvent.extra)).not.toContain("opaqueSingleQuoteSecret");
+
+    // Secret retention overflow (>512 secrets) must fail closed on active breadcrumbs/events
+    const overflowScrubbers = createScopedSentryScrubbers();
+    overflowScrubbers.scrubBreadcrumb({ message: "credentialOmega" });
+    overflowScrubbers.scrubBreadcrumb({
+      data: {
+        session: Array.from({ length: 520 }, (_, idx) => `cred-${idx}`).concat("credentialOmega"),
+      },
+    });
+    const overflowEvent = overflowScrubbers.scrubEvent({
+      breadcrumbs: [{ message: "credentialOmega" }],
+    });
+    expect(overflowEvent.breadcrumbs?.[0]?.message).toBe("[REDACTED]");
+
+    // Dynamic keys in arbitrary context maps (e.g. extra.cache.transaction) must be eligible for correlation
+    const dynamicSchemaKeyEvent = scrubSentryEvent({
+      message: "Bearer transaction",
+      extra: { cache: { transaction: "safe" } },
+    });
+    expect(dynamicSchemaKeyEvent.extra).toEqual({ cache: { "[REDACTED]": "safe" } });
   });
 });
