@@ -389,7 +389,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*)/gi;
+  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048})/gi;
 
 type TelemetryRedactionTracker = {
   removed: Set<string>;
@@ -780,30 +780,63 @@ function scrubTelemetryTextWithRemoved(
       : input;
   const withScrubbedInlineJson = scrubInlineJsonObjects(effectiveInput, depth, tracker);
   const withScrubbedUrls = withScrubbedInlineJson.replace(/\S+/g, (token) => {
-    if (!token.includes("?") && !token.includes("#") && !token.includes("//")) {
+    if (
+      !token.includes("?") &&
+      !token.includes("#") &&
+      !token.includes("//") &&
+      !token.startsWith("/")
+    ) {
       return token;
     }
     return token.replace(EMBEDDED_URL_PATTERN, (match) => {
-      let urlMatch = match;
-      let trailing = "";
-      while (urlMatch.length > 0) {
-        const lastCh = urlMatch[urlMatch.length - 1]!;
-        if (lastCh === ")" || lastCh === "]" || lastCh === "}") {
-          const openCh = lastCh === ")" ? "(" : lastCh === "]" ? "[" : "{";
-          const openCount = urlMatch.split(openCh).length - 1;
-          const closeCount = urlMatch.split(lastCh).length - 1;
-          if (closeCount > openCount) {
-            urlMatch = urlMatch.slice(0, -1);
-            trailing = lastCh + trailing;
-            continue;
-          }
-        } else if (/[.,;:!?]/.test(lastCh)) {
-          urlMatch = urlMatch.slice(0, -1);
-          trailing = lastCh + trailing;
+      let openParen = 0;
+      let closeParen = 0;
+      let openBracket = 0;
+      let closeBracket = 0;
+      let openBrace = 0;
+      let closeBrace = 0;
+      for (let idx = 0; idx < match.length; idx++) {
+        const ch = match[idx];
+        if (ch === "(") openParen++;
+        else if (ch === ")") closeParen++;
+        else if (ch === "[") openBracket++;
+        else if (ch === "]") closeBracket++;
+        else if (ch === "{") openBrace++;
+        else if (ch === "}") closeBrace++;
+      }
+      let endIdx = match.length;
+      while (endIdx > 0) {
+        const lastCh = match[endIdx - 1]!;
+        if (lastCh === ")" && closeParen > openParen) {
+          closeParen--;
+          endIdx--;
+          continue;
+        }
+        if (lastCh === "]" && closeBracket > openBracket) {
+          closeBracket--;
+          endIdx--;
+          continue;
+        }
+        if (lastCh === "}" && closeBrace > openBrace) {
+          closeBrace--;
+          endIdx--;
+          continue;
+        }
+        if (
+          lastCh === "." ||
+          lastCh === "," ||
+          lastCh === ";" ||
+          lastCh === ":" ||
+          lastCh === "!" ||
+          lastCh === "?"
+        ) {
+          endIdx--;
           continue;
         }
         break;
       }
+      const urlMatch = match.slice(0, endIdx);
+      const trailing = match.slice(endIdx);
       if (depth >= 2) {
         tracker.wholeValueRedacted = true;
         return `[REDACTED]${trailing}`;
@@ -1380,10 +1413,15 @@ function scrubSerializedJsonIfApplicable(
       return "[REDACTED]";
     }
   }
-  if (jsonDepth < 3 && trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
     try {
       const unwrapped: unknown = JSON.parse(trimmed);
       if (typeof unwrapped === "string") {
+        if (jsonDepth >= 3) {
+          const activeTracker = tracker ?? createRedactionTracker();
+          activeTracker.wholeValueRedacted = true;
+          return "[REDACTED]";
+        }
         const innerScrubbed = scrubSerializedJsonIfApplicable(unwrapped, tracker, jsonDepth + 1);
         if (innerScrubbed !== null) {
           return JSON.stringify(innerScrubbed);
@@ -1513,7 +1551,6 @@ export function sanitizeTelemetryContext(
     Number.isFinite(value) &&
     tracker &&
     tracker.removed.size > 0 &&
-    !(key && SENTRY_NUMERIC_KEYS.has(key)) &&
     tracker.removed.has(String(value))
   ) {
     tracker.matched?.add(String(value));
@@ -1575,26 +1612,13 @@ const SENTRY_SCHEMA_KEYS = new Set([
   "attributes",
 ]);
 
-const SENTRY_NUMERIC_KEYS = new Set([
-  "lineno",
-  "colno",
-  "timestamp",
-  "start_timestamp",
-  "image_addr",
-  "instruction_addr",
-  "symbol_addr",
-]);
-
 function redactCorrelatedValue(
   item: unknown,
   removed: Set<string>,
   depth = 0,
-  parentKey?: string,
+  _parentKey?: string,
   matchedOut?: Set<string>,
 ): unknown {
-  if (typeof item === "number" && parentKey && SENTRY_NUMERIC_KEYS.has(parentKey)) {
-    return item;
-  }
   const strVal = asStringValue(item);
   if (strVal !== undefined) {
     if (removed.has(strVal)) {
@@ -1784,6 +1808,11 @@ type SentryStackFrameLike = {
   abs_path?: string;
   module?: string;
   function?: string;
+  raw_function?: string;
+  context_line?: string;
+  pre_context?: string[];
+  post_context?: string[];
+  source_link?: string;
   lineno?: number;
   colno?: number;
   vars?: Record<string, unknown>;
@@ -2026,6 +2055,47 @@ function runScrubSentryEventPass<
                             ? {
                                 function: scrubTelemetryTextWithRemoved(frame.function, 0, tracker)
                                   .text,
+                              }
+                            : {}),
+                          ...(typeof frame.raw_function === "string"
+                            ? {
+                                raw_function: scrubTelemetryTextWithRemoved(
+                                  frame.raw_function,
+                                  0,
+                                  tracker,
+                                ).text,
+                              }
+                            : {}),
+                          ...(typeof frame.context_line === "string"
+                            ? {
+                                context_line: scrubTelemetryTextWithRemoved(
+                                  frame.context_line,
+                                  0,
+                                  tracker,
+                                ).text,
+                              }
+                            : {}),
+                          ...(Array.isArray(frame.pre_context)
+                            ? {
+                                pre_context: frame.pre_context.map((line) =>
+                                  typeof line === "string"
+                                    ? scrubTelemetryTextWithRemoved(line, 0, tracker).text
+                                    : line,
+                                ),
+                              }
+                            : {}),
+                          ...(Array.isArray(frame.post_context)
+                            ? {
+                                post_context: frame.post_context.map((line) =>
+                                  typeof line === "string"
+                                    ? scrubTelemetryTextWithRemoved(line, 0, tracker).text
+                                    : line,
+                                ),
+                              }
+                            : {}),
+                          ...(typeof frame.source_link === "string"
+                            ? {
+                                source_link: scrubUrlOrQueryString(frame.source_link, 0, tracker),
                               }
                             : {}),
                           ...(frame.vars
@@ -2398,9 +2468,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   const seededUrlSecrets = new Map<string, Set<string>>();
   const recordBreadcrumbSecrets = (removed: Set<string>): void => {
     const secrets = new Set<string>();
+    let totalBytes = 0;
     for (const secret of removed) {
-      if (secret.length >= 1 && secrets.size < 32) {
+      if (secret.length >= 1 && secrets.size < 512 && totalBytes + secret.length <= 65536) {
         secrets.add(secret);
+        totalBytes += secret.length;
       }
     }
     breadcrumbRings.push(secrets.size > 0 ? secrets : null);
@@ -2453,9 +2525,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       scrubUrlOrQueryString(url, 0, tracker);
       if (tracker.removed.size > 0) {
         const secrets = new Set<string>();
+        let totalBytes = 0;
         for (const secret of tracker.removed) {
-          if (secret.length >= 1 && secrets.size < 32) {
+          if (secret.length >= 1 && secrets.size < 512 && totalBytes + secret.length <= 65536) {
             secrets.add(secret);
+            totalBytes += secret.length;
           }
         }
         if (secrets.size > 0) {

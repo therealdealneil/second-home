@@ -1970,5 +1970,52 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(proseParenEvent.message).toBe("Failed (https://example.test/?token=%5BREDACTED%5D)");
     expect(proseParenEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // >32 secrets in a single breadcrumb must still retain and redact the 33rd secret
+    const manySecretsScrubbers = createScopedSentryScrubbers();
+    manySecretsScrubbers.scrubBreadcrumb({ message: "credentialOmega" });
+    manySecretsScrubbers.scrubBreadcrumb({
+      data: {
+        session: Array.from({ length: 32 }, (_, idx) => `cred-${idx}`).concat("credentialOmega"),
+      },
+    });
+    const manySecretsEvent = manySecretsScrubbers.scrubEvent({
+      breadcrumbs: [{ message: "credentialOmega" }],
+    });
+    expect(manySecretsEvent.breadcrumbs?.[0]?.message).toBe("[REDACTED]");
+
+    // Serialized JSON > 3 layers deep must fail closed
+    const deepJson = JSON.stringify(
+      JSON.stringify(JSON.stringify(JSON.stringify(JSON.stringify({ token: "deepSecret" })))),
+    );
+    const deepJsonEvent = scrubSentryEvent({ extra: { payload: deepJson } });
+    expect(JSON.stringify(deepJsonEvent)).not.toContain("deepSecret");
+
+    // Encoded phone numbers in relative paths without query/fragment must be scrubbed
+    const relativePathPhoneEvent = scrubSentryEvent({
+      message: "GET /users/%31%32%31%30%35%35%35%30%31%39%39",
+    });
+    expect(relativePathPhoneEvent.message).toBe("GET /users/%5BPHONE_REDACTED%5D");
+
+    // Large trailing unmatched delimiters must trim in linear time without stalling
+    const manyTrailingParens = `https://example.test/?token=fastSecret${")".repeat(50000)}`;
+    const fastTrimmed = scrubSentryEvent({ message: manyTrailingParens }).message ?? "";
+    expect(fastTrimmed).not.toContain("fastSecret");
+
+    // Numeric correlation must apply to extra.timestamp while preserving frame lineno/colno
+    const numericPathEvent = scrubSentryEvent({
+      extra: { lat: 29.5215, timestamp: 29.5215 },
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [{ filename: "a.ts", lineno: 29.5215, colno: 10 }],
+            },
+          },
+        ],
+      },
+    });
+    expect(numericPathEvent.extra).toEqual({ lat: "[REDACTED]", timestamp: "[REDACTED]" });
+    expect(numericPathEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]?.lineno).toBe(29.5215);
   });
 });
