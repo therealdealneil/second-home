@@ -93,10 +93,7 @@ function scrubStackLinesPreservingPositions(
   return lineParts
     .map((part, idx) => {
       const candidate = scrubbedPrefixes?.[idx];
-      const safePrefix =
-        typeof candidate === "string"
-          ? candidate
-          : scrubSensitiveText(scrubTelemetryTextWithUrls(part.prefix));
+      const safePrefix = typeof candidate === "string" ? candidate : "[REDACTED]";
       return `${safePrefix}${part.suffix}`;
     })
     .join("\n");

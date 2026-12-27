@@ -183,7 +183,7 @@ Sentry.getClient()?.on("spanStart", (span) => {
   };
   if (typeof spanJson.span_id === "string" && spanJson.span_id) {
     bindSpanScrubbers(spanJson.span_id, scrubbers);
-    if (!spanJson.parent_span_id) {
+    if (Sentry.getRootSpan(span) === span) {
       bindTransactionScrubber(spanJson.span_id, scrubbers);
     }
   }
