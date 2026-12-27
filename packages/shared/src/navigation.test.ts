@@ -2902,6 +2902,40 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(truncatedContextEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
 
+    // scrubTelemetryTextWithUrls must retain non-URL key/value credential & email redaction
+    expect(scrubTelemetryTextWithUrls("email=alice@example.com token=example-secret")).toBe(
+      "email=[REDACTED] token=[REDACTED]",
+    );
+
+    // Deeply quoted credential assignment (>8 layers) must trigger overflow fail-closed redaction
+    let deeplyQuoted = "deepNineLayerSecret";
+    for (let i = 0; i < 9; i++) {
+      deeplyQuoted = JSON.stringify(deeplyQuoted);
+    }
+    const deeplyQuotedEvent = scrubSentryEvent({
+      message: `password=${deeplyQuoted}`,
+      extra: { copy: "deepNineLayerSecret" },
+    });
+    expect(deeplyQuotedEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
+
+    // Complete parameter-based Authorization values (e.g. AWS SigV4) must redact all parameters
+    const sigV4Event = scrubSentryEvent({
+      message:
+        "Authorization: AWS4-HMAC-SHA256 Credential=opaqueAccessKey, SignedHeaders=host, Signature=opaqueSignature",
+      extra: {
+        keyCopy: "opaqueAccessKey",
+        sigCopy: "opaqueSignature",
+      },
+    });
+    expect(sigV4Event.message).toBe("Authorization: [REDACTED]");
+    expect(sigV4Event.extra).toEqual({
+      keyCopy: "[REDACTED]",
+      sigCopy: "[REDACTED]",
+    });
+    expect(scrubTelemetryTextWithUrls("Authorization: Bearer tok123, failed at step 2")).toBe(
+      "Authorization: [REDACTED], failed at step 2",
+    );
+
     // Matching a retained secret during an active overflow window must renew its retention
     const renewDuringOverflow = createScopedSentryScrubbers(2);
     renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });

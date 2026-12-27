@@ -225,4 +225,12 @@ Sentry.getClient()?.on("beforeOutgoingRequestSpan", (span, hint) => {
   }
 });
 
-export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
+export const onRouterTransitionStart: typeof Sentry.captureRouterTransitionStart = (
+  url,
+  ...rest
+) => {
+  if (typeof url === "string") {
+    seedUrl(url);
+  }
+  return Sentry.captureRouterTransitionStart(url, ...rest);
+};

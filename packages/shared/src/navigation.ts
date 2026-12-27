@@ -340,7 +340,7 @@ const TELEMETRY_PHONE_PATTERN =
 const TELEMETRY_BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const TELEMETRY_COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
 const TELEMETRY_SENSITIVE_KEY_PATTERN =
-  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coord|coords|coordinate|coordinates|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|apikey|jwt|session)(?:$|_)/i;
+  /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coord|coords|coordinate|coordinates|exact_current_geog|geog|geom|phone|phone_e164|email|authorization|token|password|secret|cookie|api_key|apikey|jwt|session)(?:$|_)/i;
 
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalized = key
@@ -636,8 +636,11 @@ function recordRemovedSecret(
   isAuthSchemeValue = false,
   depth = 0,
 ): void {
+  if (depth >= 8) {
+    markTrackerOverflow(tracker);
+    return;
+  }
   if (
-    depth >= 8 ||
     !raw ||
     raw === "[REDACTED]" ||
     raw === "%5BREDACTED%5D" ||
@@ -662,11 +665,11 @@ function recordRemovedSecret(
   const schemeInner = schemePattern.exec(raw);
   if (schemeInner?.[2]) {
     recordRemovedSecret(tracker, schemeInner[2], false, depth + 1);
-    if (schemeInner[1]?.toLowerCase() === "digest") {
-      const digestParamRegex =
+    if (isAuthSchemeValue || schemeInner[1]?.toLowerCase() === "digest") {
+      const authParamRegex =
         /[A-Za-z0-9_.-]+[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"'&,;)}\]]+)/g;
       let paramMatch: RegExpExecArray | null;
-      while ((paramMatch = digestParamRegex.exec(schemeInner[2])) !== null) {
+      while ((paramMatch = authParamRegex.exec(schemeInner[2])) !== null) {
         if (paramMatch[1]) {
           recordRemovedSecret(tracker, paramMatch[1], false, depth + 1);
         }
@@ -1012,10 +1015,10 @@ function runScrubTelemetryTextBody(
       )
     : withScrubbedStructured;
   const quotedOrUnterminated = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|"[^\\n]*$|'[^\\n]*$`;
-  const digestParamValue = `(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)`;
-  const digestParamsPattern =
-    `Digest[ \\t]+[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${digestParamValue}` +
-    `(?:[ \\t]*,[ \\t]*[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${digestParamValue})*`;
+  const authParamValue = `(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)`;
+  const authParamsPattern =
+    `[A-Za-z0-9_-]+[ \\t]+[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${authParamValue}` +
+    `(?:[ \\t]*,[ \\t]*[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${authParamValue})*`;
   const unquotedValue =
     `(?:\\[REDACTED\\]|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|[^\\s"'&,;)}\\]]])+`
       .split("]]])+")
@@ -1027,7 +1030,7 @@ function runScrubTelemetryTextBody(
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
     `(?<![A-Za-z0-9_.-])(["']?)((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)\\1[ \\t]*([:=])[ \\t]*` +
-      `(\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|${digestParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|${unquotedValue})|${unquotedValue})`,
+      `(\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|${authParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|${unquotedValue})|${unquotedValue})`,
     "gi",
   );
   const keyEqualsRegex = new RegExp(
@@ -2145,6 +2148,7 @@ export const SENTRY_WEB_DATA_COLLECTION = {
       "exact_current_geog",
       "phone",
       "phone_e164",
+      "email",
       "token",
       "access_token",
       "secret",
