@@ -673,7 +673,18 @@ function recordRemovedSecret(
       }
     }
   }
-  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+  if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+    let unquoted = raw.slice(1, -1).replace(/\\(["'\\])/g, "$1");
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === "string") {
+        unquoted = parsed;
+      }
+    } catch {
+      // Fall back to basic unescaping for malformed double-quoted strings
+    }
+    recordRemovedSecret(tracker, unquoted, isAuthSchemeValue, depth + 1);
+  } else if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
     recordRemovedSecret(
       tracker,
       raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"),
@@ -2961,7 +2972,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   };
   const collectRetainedSecrets = (): Set<string> => {
     const retained = new Set<string>();
-    for (const entry of seededUrlSecrets.values()) {
+    for (const [seedUrlKey, entry] of seededUrlSecrets.entries()) {
+      if (breadcrumbSeq >= entry.expiresAtSeq) {
+        seededUrlSecrets.delete(seedUrlKey);
+        continue;
+      }
       for (const secret of entry.secrets) {
         retained.add(secret);
       }

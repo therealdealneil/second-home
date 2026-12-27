@@ -2849,11 +2849,19 @@ describe("mobile safety & telemetry helpers", () => {
     expect(postOverflowEvent.extra).toEqual({ copy: "[REDACTED]" });
 
     // >512 preloaded retained secrets must not trigger false per-operation overflow on new breadcrumbs
-    const seededTokens1 = Array.from({ length: 300 }, (_, i) => `t${i}=seedValA${i}`).join("&");
-    const seededTokens2 = Array.from({ length: 300 }, (_, i) => `u${i}=seedValB${i}`).join("&");
+    const seededTokens1 = Array.from({ length: 300 }, (_, i) => `token_a_${i}=seedValA${i}`).join(
+      "&",
+    );
+    const seededTokens2 = Array.from({ length: 300 }, (_, i) => `token_b_${i}=seedValB${i}`).join(
+      "&",
+    );
     const largeRetainedScrubbers = createScopedSentryScrubbers(5);
     largeRetainedScrubbers.seedUrl(`https://api.example.test/a?${seededTokens1}`);
     largeRetainedScrubbers.seedUrl(`https://api.example.test/b?${seededTokens2}`);
+    const seededVerifyEvent = largeRetainedScrubbers.scrubEvent({
+      extra: { a: "seedValA0", b: "seedValB0" },
+    });
+    expect(seededVerifyEvent.extra).toEqual({ a: "[REDACTED]", b: "[REDACTED]" });
     const newSecretBc = largeRetainedScrubbers.scrubBreadcrumb({
       message: "Failed Bearer newestCredential",
     });
@@ -2864,6 +2872,26 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(cleanFollowUp.message).toBe("Normal diagnostic event");
     expect(cleanFollowUp.extra).toEqual({ leaked: "[REDACTED]" });
+
+    // Double-quoted secret values with JSON escapes (\n, \uXXXX) must decode before correlation
+    const escapedSecretEvent = scrubSentryEvent({
+      message: 'password="line1\\nline2\\u0041"',
+      extra: { copy: "line1\nline2A" },
+    });
+    expect(escapedSecretEvent.message).toBe("password=[REDACTED]");
+    expect(escapedSecretEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // Expired seeded URL secrets must stop redacting after maxTrackedBreadcrumbs breadcrumbs
+    const expiredSeedSecretScrubbers = createScopedSentryScrubbers(2);
+    expiredSeedSecretScrubbers.seedUrl("/login?token=expiredSeedSecretAlpha");
+    expect(
+      expiredSeedSecretScrubbers.scrubEvent({ extra: { copy: "expiredSeedSecretAlpha" } }).extra,
+    ).toEqual({ copy: "[REDACTED]" });
+    expiredSeedSecretScrubbers.scrubBreadcrumb({ message: "step 1" });
+    expiredSeedSecretScrubbers.scrubBreadcrumb({ message: "step 2" });
+    expect(
+      expiredSeedSecretScrubbers.scrubEvent({ extra: { copy: "expiredSeedSecretAlpha" } }).extra,
+    ).toEqual({ copy: "expiredSeedSecretAlpha" });
 
     // Depth-truncated context must mark incomplete secret collection so correlated copies fail closed
     const truncatedContextEvent = scrubSentryEvent({
