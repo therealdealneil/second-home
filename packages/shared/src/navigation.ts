@@ -737,7 +737,10 @@ function replaceRepeatedSecrets(
     .sort((a, b) => b.length - a.length);
   for (const secret of candidates) {
     const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const repeatedRegex = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "g");
+    const repeatedRegex = new RegExp(
+      `(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-]${skipFormattedPatterns ? "|[ \\t]*[:=]" : ""})`,
+      "g",
+    );
     const next = result.replace(repeatedRegex, "[REDACTED]");
     if (next !== result) {
       matchedOut?.add(secret);
@@ -2402,6 +2405,25 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     }
     return retained;
   };
+  const mergeSharedTracker = (
+    sharedTracker?: TelemetryRedactionTracker,
+  ): TelemetryRedactionTracker => {
+    const retained = collectRetainedSecrets();
+    const validShared =
+      sharedTracker &&
+      typeof sharedTracker === "object" &&
+      sharedTracker.removed instanceof Set &&
+      typeof sharedTracker.wholeValueRedacted === "boolean"
+        ? sharedTracker
+        : undefined;
+    if (!validShared) {
+      return { removed: retained, wholeValueRedacted: false };
+    }
+    for (const secret of retained) {
+      validShared.removed.add(secret);
+    }
+    return validShared;
+  };
   return {
     seedUrl: (url: string) => {
       if (!url || seededUrlSecrets.has(url)) {
@@ -2429,14 +2451,26 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     },
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
       const retained = collectRetainedSecrets();
+      const validShared =
+        sharedTracker &&
+        typeof sharedTracker === "object" &&
+        sharedTracker.removed instanceof Set &&
+        typeof sharedTracker.wholeValueRedacted === "boolean"
+          ? sharedTracker
+          : undefined;
       const currentTracker = createRedactionTracker();
       let result: typeof breadcrumb;
-      if (retained.size > 0) {
+      if (retained.size > 0 || (validShared && validShared.removed.size > 0)) {
         const localMatchedRetained = new Set<string>();
         const combinedRemoved = new Set<string>(retained);
+        if (validShared) {
+          for (const secret of validShared.removed) {
+            combinedRemoved.add(secret);
+          }
+        }
         const preTracker: TelemetryRedactionTracker = {
           removed: combinedRemoved,
-          wholeValueRedacted: false,
+          wholeValueRedacted: validShared?.wholeValueRedacted ?? false,
           matched: localMatchedRetained,
         };
         result = scrubSentryBreadcrumb(breadcrumb, preTracker);
@@ -2451,39 +2485,30 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       } else {
         result = scrubSentryBreadcrumb(breadcrumb, currentTracker);
       }
-      if (sharedTracker) {
+      if (validShared) {
         for (const secret of retained) {
-          sharedTracker.removed.add(secret);
+          validShared.removed.add(secret);
         }
         for (const secret of currentTracker.removed) {
-          sharedTracker.removed.add(secret);
+          validShared.removed.add(secret);
         }
         if (currentTracker.wholeValueRedacted) {
-          sharedTracker.wholeValueRedacted = true;
+          validShared.wholeValueRedacted = true;
         }
       }
       recordBreadcrumbSecrets(currentTracker.removed);
       return result;
     },
     scrubEvent: (event, sharedTracker) => {
-      const tracker = sharedTracker ?? {
-        removed: collectRetainedSecrets(),
-        wholeValueRedacted: false,
-      };
+      const tracker = mergeSharedTracker(sharedTracker);
       return scrubSentryEvent(event, tracker);
     },
     scrubLog: (log, sharedTracker) => {
-      const tracker = sharedTracker ?? {
-        removed: collectRetainedSecrets(),
-        wholeValueRedacted: false,
-      };
+      const tracker = mergeSharedTracker(sharedTracker);
       return scrubSentryLog(log, tracker);
     },
     scrubSpan: (span, sharedTracker, extraUrls) => {
-      const tracker = sharedTracker ?? {
-        removed: collectRetainedSecrets(),
-        wholeValueRedacted: false,
-      };
+      const tracker = mergeSharedTracker(sharedTracker);
       if (extraUrls && extraUrls.length > 0) {
         for (const url of extraUrls) {
           if (url) {

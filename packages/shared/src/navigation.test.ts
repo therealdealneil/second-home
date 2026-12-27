@@ -1930,5 +1930,14 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(jsonSpecEvent.logentry?.params).toEqual(["[REDACTED]"]);
     expect(jsonSpecEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // Sensitive assignment must still be redacted even if the key name was previously recorded as a secret
+    const keyAsSecretEvent = scrubSentryEvent({
+      message: "Bearer password",
+      exception: {
+        values: [{ value: "password=opaqueCredential" }],
+      },
+    });
+    expect(keyAsSecretEvent.exception?.values?.[0]?.value).not.toContain("opaqueCredential");
   });
 });
