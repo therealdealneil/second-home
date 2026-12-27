@@ -939,12 +939,12 @@ describe("mobile safety & telemetry helpers", () => {
       scrubTelemetryTextWithUrls(
         'Request failed Authorization:Basic dXNlcjpwYXNz and Auth failed: {"token":"secret.token"',
       ),
-    ).toBe("Request failed Authorization: [REDACTED] and Auth failed: [REDACTED]");
+    ).toBe("[REDACTED]");
     expect(
       scrubTelemetryTextWithUrls(
         `Over limit: {"token":"secret.token","pad":"${"a".repeat(8200)}"}`,
       ),
-    ).toBe("Over limit: [REDACTED]");
+    ).toBe("[REDACTED]");
 
     const pass17Event = scrubSentryEvent({
       exception: {
@@ -1077,7 +1077,7 @@ describe("mobile safety & telemetry helpers", () => {
     expect(budgetExhaustedBreadcrumb.message?.endsWith("[REDACTED]")).toBe(true);
     expect(budgetExhaustedBreadcrumb.message).not.toContain("secret.value");
 
-    expect(scrubTelemetryTextWithUrls('Auth {"token":"secret.value"')).toBe("Auth [REDACTED]");
+    expect(scrubTelemetryTextWithUrls('Auth {"token":"secret.value"')).toBe("[REDACTED]");
     const wholeRedactedBreadcrumb = scrubSentryBreadcrumb({
       message: 'Auth {"token":"secret.value"',
       data: {
@@ -1521,9 +1521,7 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(postRenewalEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
 
-    expect(scrubTelemetryTextWithUrls("session=['left]secret','rightSecret']")).toBe(
-      "session=[REDACTED]",
-    );
+    expect(scrubTelemetryTextWithUrls("session=['left]secret','rightSecret']")).toBe("[REDACTED]");
     const singleQuotedArrayEvent = scrubSentryEvent({
       message: "session=['left]secret','rightSecret']",
     });
@@ -1531,7 +1529,7 @@ describe("mobile safety & telemetry helpers", () => {
 
     expect(
       scrubTelemetryTextWithUrls(`Payload {"session":'left}secret','copy':'rightSecret'}`),
-    ).toBe("Payload [REDACTED]");
+    ).toBe("[REDACTED]");
     const singleQuotedInlineJsonEvent = scrubSentryEvent({
       message: `Payload {"session":'left}secret','copy':'rightSecret'}`,
     });
@@ -2098,9 +2096,7 @@ describe("mobile safety & telemetry helpers", () => {
     expect(dynamicSchemaKeyEvent.extra).toEqual({ cache: { "[REDACTED]": "safe" } });
 
     // Inline single-quoted JSON-like objects must fail closed while preserving brace diagnostics
-    expect(scrubTelemetryTextWithUrls("Payload {'token':'opaqueInlineSingle'}")).toBe(
-      "Payload [REDACTED]",
-    );
+    expect(scrubTelemetryTextWithUrls("Payload {'token':'opaqueInlineSingle'}")).toBe("[REDACTED]");
     const inlineSingleQuoteEvent = scrubSentryEvent({
       message: "Payload {'token':'opaqueInlineSingle'}",
     });
@@ -2700,5 +2696,23 @@ describe("mobile safety & telemetry helpers", () => {
     expect(Date.now() - budgetStart).toBeLessThan(500);
     expect(budgetBreadcrumb.message).toBe("[REDACTED]");
     expect(budgetBreadcrumb.data).toEqual({ "[REDACTED]": "[REDACTED]" });
+
+    // Merged seedUrl secrets (>512 across multiple URLs) must enforce collection budget before correlation
+    const mergedSeedScrubbers = createScopedSentryScrubbers();
+    const url1Params = Array.from({ length: 300 }, (_, i) => `token_${i}=seedA_${i}`).join("&");
+    const url2Params = Array.from({ length: 300 }, (_, i) => `secret_${i}=seedB_${i}`).join("&");
+    mergedSeedScrubbers.seedUrl(`https://getsecondhome.com/a?${url1Params}`);
+    mergedSeedScrubbers.seedUrl(`https://getsecondhome.com/b?${url2Params}`);
+    const mergedStart = Date.now();
+    const mergedEvent = mergedSeedScrubbers.scrubEvent({
+      message: `Harmless ${"x".repeat(10_000)}`,
+    });
+    expect(Date.now() - mergedStart).toBeLessThan(500);
+    expect(mergedEvent.message).toBe("[REDACTED]");
+
+    // Standalone scrubTelemetryTextWithUrls must fail closed when collection overflows
+    expect(scrubTelemetryTextWithUrls('Copy opaqueSecret Auth {"token":"opaqueSecret"')).toBe(
+      "[REDACTED]",
+    );
   });
 });

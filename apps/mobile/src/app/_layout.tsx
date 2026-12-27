@@ -21,6 +21,7 @@ Sentry.init({
   enableLogs: true,
   logsOrigin: "js",
   enableNativeCrashHandling: false,
+  enableAppHangTracking: false,
   integrations: [Sentry.mobileReplayIntegration()],
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
