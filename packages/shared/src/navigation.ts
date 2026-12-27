@@ -996,7 +996,7 @@ function sanitizePathSegments(rawPath: string, tracker?: TelemetryRedactionTrack
         return segment;
       }
       const decoded = safeDecodeComponent(segment);
-      const scrubbed = scrubSensitiveText(decoded, tracker);
+      const scrubbed = scrubTelemetryTextWithRemoved(decoded, 1, tracker).text;
       return scrubbed === decoded ? segment : safeEncodeComponent(scrubbed);
     })
     .join("/");
@@ -1386,7 +1386,25 @@ const SENTRY_SCHEMA_KEYS = new Set([
   "attributes",
 ]);
 
-function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): unknown {
+const SENTRY_NUMERIC_KEYS = new Set([
+  "lineno",
+  "colno",
+  "timestamp",
+  "start_timestamp",
+  "image_addr",
+  "instruction_addr",
+  "symbol_addr",
+]);
+
+function redactCorrelatedValue(
+  item: unknown,
+  removed: Set<string>,
+  depth = 0,
+  parentKey?: string,
+): unknown {
+  if (typeof item === "number" && parentKey && SENTRY_NUMERIC_KEYS.has(parentKey)) {
+    return item;
+  }
   const strVal = asStringValue(item);
   if (strVal !== undefined) {
     if (removed.has(strVal)) {
@@ -1419,7 +1437,7 @@ function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): 
   return Object.fromEntries(
     Object.entries(item as Record<string, unknown>).map(([k, v]) => [
       SENTRY_SCHEMA_KEYS.has(k) ? k : (redactCorrelatedValue(k, removed, depth + 1) as string),
-      redactCorrelatedValue(v, removed, depth + 1),
+      redactCorrelatedValue(v, removed, depth + 1, k),
     ]),
   );
 }
@@ -1616,6 +1634,12 @@ export function scrubSentryEvent<
       }>;
     };
     breadcrumbs?: Array<{ message?: string; data?: Record<string, unknown> }>;
+    spans?: Array<{
+      description?: string;
+      data?: Record<string, unknown>;
+      name?: string;
+      attributes?: Record<string, unknown>;
+    }>;
     debug_meta?: {
       images?: Array<{ code_file?: string }>;
     };
@@ -1785,6 +1809,9 @@ export function scrubSentryEvent<
     ...(event.breadcrumbs
       ? { breadcrumbs: event.breadcrumbs.map((b) => scrubSentryBreadcrumb(b, tracker)) }
       : {}),
+    ...(Array.isArray(event.spans)
+      ? { spans: event.spans.map((span) => scrubSentrySpan(span, tracker)) }
+      : {}),
     ...(event.debug_meta?.images
       ? {
           debug_meta: {
@@ -1911,7 +1938,23 @@ export function scrubSentryEvent<
       ? { exception: redactCorrelatedValue(scrubbed.exception, tracker.removed) }
       : {}),
     ...(scrubbed.breadcrumbs
-      ? { breadcrumbs: redactCorrelatedValue(scrubbed.breadcrumbs, tracker.removed) }
+      ? {
+          breadcrumbs: (
+            scrubbed.breadcrumbs as Array<{ message?: string; data?: Record<string, unknown> }>
+          ).map((b) => scrubSentryBreadcrumb(b, tracker)),
+        }
+      : {}),
+    ...(Array.isArray(scrubbed.spans)
+      ? {
+          spans: (
+            scrubbed.spans as Array<{
+              description?: string;
+              data?: Record<string, unknown>;
+              name?: string;
+              attributes?: Record<string, unknown>;
+            }>
+          ).map((span) => scrubSentrySpan(span, tracker)),
+        }
       : {}),
     ...(scrubbed.debug_meta
       ? { debug_meta: redactCorrelatedValue(scrubbed.debug_meta, tracker.removed) }
@@ -2000,8 +2043,8 @@ export function scrubSentrySpan<
     name?: string;
     attributes?: Record<string, unknown>;
   },
->(span: T): T {
-  const tracker = createRedactionTracker();
+>(span: T, sharedTracker?: TelemetryRedactionTracker): T {
+  const tracker = sharedTracker ?? createRedactionTracker();
   const scrubbedDescription =
     typeof span.description === "string"
       ? scrubUrlOrQueryString(span.description, 0, tracker)
@@ -2085,6 +2128,7 @@ export function scrubSentryLog<
           }
           const redactedVal = redactCorrelatedValue(attrValue, tracker.removed);
           if (typeof redactedVal === "string" && redactedVal.startsWith("[REDACTED] ")) {
+            collectSensitiveScalars(log.attributes?.[attrKey], tracker);
             return [nextKey, "[REDACTED]"];
           }
           return [nextKey, redactedVal];

@@ -1501,8 +1501,43 @@ describe("mobile safety & telemetry helpers", () => {
         "sentry.message.parameter.1": "safe",
       },
     });
+    expect(multiWordParamLog.message).toBe("password=[REDACTED]");
     expect(multiWordParamLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
     expect(multiWordParamLog.attributes?.["sentry.message.parameter.1"]).toBe("safe");
+
+    const pathParamSpan = scrubSentrySpan({
+      description: "GET /map;token=opaqueCredential",
+    });
+    expect(pathParamSpan.description).toBe("GET /map%3Btoken%3D%5BREDACTED%5D");
+
+    const numericMetaEvent = scrubSentryEvent({
+      extra: { lat: 42 },
+      exception: {
+        values: [
+          {
+            value: "Boom",
+            stacktrace: {
+              frames: [{ filename: "app.js", lineno: 42, colno: 42 }],
+            },
+          },
+        ],
+      },
+    });
+    expect(numericMetaEvent.exception?.values?.[0]?.stacktrace?.frames?.[0]).toEqual({
+      filename: "app.js",
+      lineno: 42,
+      colno: 42,
+    });
+
+    const transactionSpansEvent = scrubSentryEvent({
+      request: { url: "/map?token=opaqueCredential" },
+      spans: [{ span_id: "s1", data: { copy: "opaqueCredential", ok: "safe" } }],
+    });
+    expect(transactionSpansEvent.request?.url).toBe("/map?token=%5BREDACTED%5D");
+    expect(transactionSpansEvent.spans?.[0]).toEqual({
+      span_id: "s1",
+      data: { copy: "[REDACTED]", ok: "safe" },
+    });
 
     const multiWordPasswordLog = scrubSentryLog({
       message: "password=garden rose waterfall",
