@@ -2040,6 +2040,7 @@ function runScrubSentryEventPass<
           const logEntryTracker: TelemetryRedactionTracker = {
             removed: tracker.removed,
             wholeValueRedacted: forceRedactLogParams,
+            collectionOverflowed: tracker.collectionOverflowed,
           };
           const rawLogEntryMsg =
             event.logentry.formatted ??
@@ -2091,6 +2092,9 @@ function runScrubSentryEventPass<
           }
           if (logEntryTracker.wholeValueRedacted) {
             logEntryWholeValueRedacted = true;
+          }
+          if (logEntryTracker.collectionOverflowed) {
+            tracker.collectionOverflowed = true;
           }
           return {
             logentry: {
@@ -2780,10 +2784,10 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       }
       const tracker = createRedactionTracker();
       scrubUrlOrQueryString(url, 0, tracker);
-      if (tracker.removed.size > 0) {
+      if (tracker.removed.size > 0 || tracker.collectionOverflowed) {
         const secrets = new Set<string>();
         let totalBytes = 0;
-        let overflowed = false;
+        let overflowed = Boolean(tracker.collectionOverflowed);
         for (const secret of tracker.removed) {
           if (secret.length >= 1 && secrets.size < 512 && totalBytes + secret.length <= 65536) {
             secrets.add(secret);

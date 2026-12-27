@@ -2112,5 +2112,31 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(JSON.stringify(escapedScalarEvent.extra)).not.toContain("line1");
     expect(escapedScalarEvent.extra?.safe).toBe(JSON.stringify("hello"));
+
+    // Log-entry collection overflow must propagate to the event tracker
+    const logEntryDeepEvent = scrubSentryEvent({
+      logentry: {
+        message: "token=%o",
+        params: [{ a: { b: { c: { d: { id: "opaqueDeepSecret" } } } } }],
+      },
+      extra: {
+        copy: "opaqueDeepSecret",
+      },
+    });
+    expect(JSON.stringify(logEntryDeepEvent)).not.toContain("opaqueDeepSecret");
+
+    // Seeded URL collection overflow must be preserved for scoped event scrubbing
+    const seededDeepScrubbers = createScopedSentryScrubbers();
+    seededDeepScrubbers.seedUrl(
+      `https://getsecondhome.com/auth?session=${encodeURIComponent(
+        JSON.stringify({ a: { b: { c: { d: { id: "opaqueDeepSecret" } } } } }),
+      )}`,
+    );
+    const seededDeepEvent = seededDeepScrubbers.scrubEvent({
+      extra: {
+        copy: "opaqueDeepSecret",
+      },
+    });
+    expect(JSON.stringify(seededDeepEvent)).not.toContain("opaqueDeepSecret");
   });
 });
