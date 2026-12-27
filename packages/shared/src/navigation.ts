@@ -380,13 +380,24 @@ function addTrackedSecret(
     }
     tracker.totalSecretBytes = bytes;
   }
-  const nextBytes = tracker.totalSecretBytes + secret.length;
-  if (tracker.removed.size >= maxSecrets || nextBytes > maxBytes) {
+  const preloadedCount = tracker.preloadedSecretCount ?? 0;
+  const preloadedBytes = tracker.preloadedSecretBytes ?? 0;
+  const newCount = Math.max(0, tracker.removed.size - preloadedCount);
+  const newBytes = Math.max(0, tracker.totalSecretBytes - preloadedBytes) + secret.length;
+  const nextTotalBytes = tracker.totalSecretBytes + secret.length;
+  const aggregateMaxSecrets = Math.max(maxSecrets, MAX_SCOPED_RETAINED_SECRETS);
+  const aggregateMaxBytes = Math.max(maxBytes, MAX_SCOPED_RETAINED_BYTES);
+  if (
+    newCount >= maxSecrets ||
+    newBytes > maxBytes ||
+    tracker.removed.size >= aggregateMaxSecrets ||
+    nextTotalBytes > aggregateMaxBytes
+  ) {
     markTrackerOverflow(tracker);
     return false;
   }
   tracker.removed.add(secret);
-  tracker.totalSecretBytes = nextBytes;
+  tracker.totalSecretBytes = nextTotalBytes;
   tracker.matched?.add(secret);
   return true;
 }
@@ -454,6 +465,8 @@ type TelemetryRedactionTracker = {
   wholeValueRedacted: boolean;
   collectionOverflowed?: boolean;
   totalSecretBytes?: number;
+  preloadedSecretCount?: number;
+  preloadedSecretBytes?: number;
   matched?: Set<string>;
 };
 
@@ -1816,6 +1829,24 @@ const SENTRY_SCHEMA_KEYS = new Set([
   "attributes",
 ]);
 
+function createCorrelatedTracker(
+  removed: Set<string>,
+  matchedOut?: Set<string>,
+): TelemetryRedactionTracker {
+  let bytes = 0;
+  for (const secret of removed) {
+    bytes += secret.length;
+  }
+  return {
+    removed,
+    wholeValueRedacted: false,
+    totalSecretBytes: bytes,
+    preloadedSecretCount: removed.size,
+    preloadedSecretBytes: bytes,
+    matched: matchedOut,
+  };
+}
+
 function redactCorrelatedValue(
   item: unknown,
   removed: Set<string>,
@@ -1831,29 +1862,17 @@ function redactCorrelatedValue(
     }
     const trimmed = strVal.trim();
     if (trimmed && !/\s/.test(trimmed) && isUrlLikeString(trimmed)) {
-      const urlTracker: TelemetryRedactionTracker = {
-        removed,
-        wholeValueRedacted: false,
-        matched: matchedOut,
-      };
+      const urlTracker = createCorrelatedTracker(removed, matchedOut);
       return scrubUrlOrQueryString(strVal, 0, urlTracker);
     }
     if (trimmed && isJsonShapedString(trimmed)) {
-      const jsonTracker: TelemetryRedactionTracker = {
-        removed,
-        wholeValueRedacted: false,
-        matched: matchedOut,
-      };
+      const jsonTracker = createCorrelatedTracker(removed, matchedOut);
       return scrubSerializedJsonIfApplicable(strVal, jsonTracker) ?? "[REDACTED]";
     }
     const withEmbeddedUrls =
       strVal.includes("?") || strVal.includes("#") || strVal.includes("//")
         ? strVal.replace(EMBEDDED_URL_PATTERN, (match) =>
-            scrubUrlOrQueryString(match, 0, {
-              removed,
-              wholeValueRedacted: false,
-              matched: matchedOut,
-            }),
+            scrubUrlOrQueryString(match, 0, createCorrelatedTracker(removed, matchedOut)),
           )
         : strVal;
     return replaceRepeatedSecrets(withEmbeddedUrls, removed, false, matchedOut);
@@ -2226,6 +2245,8 @@ function runScrubSentryEventPass<
             wholeValueRedacted: forceRedactLogParams,
             collectionOverflowed: tracker.collectionOverflowed,
             totalSecretBytes: tracker.totalSecretBytes,
+            preloadedSecretCount: tracker.preloadedSecretCount,
+            preloadedSecretBytes: tracker.preloadedSecretBytes,
           };
           const rawLogEntryMsg =
             event.logentry.formatted ??
@@ -2988,6 +3009,8 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
           break;
         }
       }
+      fresh.preloadedSecretCount = fresh.removed.size;
+      fresh.preloadedSecretBytes = fresh.totalSecretBytes ?? 0;
       return fresh;
     }
     initializeTrackerBytes(validShared, MAX_SCOPED_RETAINED_SECRETS, MAX_SCOPED_RETAINED_BYTES);
@@ -3003,6 +3026,8 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         break;
       }
     }
+    validShared.preloadedSecretCount = validShared.removed.size;
+    validShared.preloadedSecretBytes = validShared.totalSecretBytes ?? 0;
     return validShared;
   };
   return {
@@ -3064,12 +3089,42 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         wholeValueRedacted: validShared?.wholeValueRedacted ?? false,
         collectionOverflowed: validShared?.collectionOverflowed ?? false,
       };
-      if (currentTracker.collectionOverflowed || hasRetentionOverflow()) {
+      const recordOverflowedIncomingBreadcrumb = <
+        T extends { message?: string; data?: Record<string, unknown> },
+      >(
+        bc: T,
+        forceOverflowFlag: boolean,
+      ): T => {
+        const incomingTracker = createRedactionTracker();
+        scrubSentryBreadcrumb(bc, incomingTracker);
         recordBreadcrumbSecrets(
-          currentTracker.removed,
+          incomingTracker.removed,
+          Boolean(forceOverflowFlag || incomingTracker.collectionOverflowed),
+        );
+        if (validShared) {
+          for (const secret of incomingTracker.removed) {
+            if (
+              !addTrackedSecret(
+                validShared,
+                secret,
+                MAX_SCOPED_RETAINED_SECRETS,
+                MAX_SCOPED_RETAINED_BYTES,
+              )
+            ) {
+              break;
+            }
+          }
+          if (incomingTracker.collectionOverflowed) {
+            validShared.collectionOverflowed = true;
+          }
+        }
+        return failClosedSentryBreadcrumb(bc);
+      };
+      if (currentTracker.collectionOverflowed || hasRetentionOverflow()) {
+        return recordOverflowedIncomingBreadcrumb(
+          breadcrumb,
           Boolean(currentTracker.collectionOverflowed),
         );
-        return failClosedSentryBreadcrumb(breadcrumb);
       }
       let result: typeof breadcrumb;
       if (retained.size > 0 || (validShared && validShared.removed.size > 0)) {
@@ -3109,9 +3164,10 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         }
         localMatchedRetained.clear();
         if (preTracker.collectionOverflowed) {
-          recordBreadcrumbSecrets(currentTracker.removed, true);
-          return failClosedSentryBreadcrumb(breadcrumb);
+          return recordOverflowedIncomingBreadcrumb(breadcrumb, true);
         }
+        preTracker.preloadedSecretCount = preTracker.removed.size;
+        preTracker.preloadedSecretBytes = preTracker.totalSecretBytes ?? 0;
         result = scrubSentryBreadcrumb(breadcrumb, preTracker);
         for (const secret of preTracker.removed) {
           if (!retained.has(secret) || localMatchedRetained.has(secret)) {

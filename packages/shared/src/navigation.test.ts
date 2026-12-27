@@ -2836,6 +2836,35 @@ describe("mobile safety & telemetry helpers", () => {
     expect(overflowLogEntryEvent.message).toBe("[REDACTED]");
     expect(overflowLogEntryEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
 
+    // Incoming breadcrumb during active retention overflow must still record its secrets
+    const overflowWindowScrubbers = createScopedSentryScrubbers(2);
+    overflowWindowScrubbers.scrubBreadcrumb({ message: '{"a":1' });
+    overflowWindowScrubbers.scrubBreadcrumb({
+      data: { token: "retainedDuringOverflowToken" },
+    });
+    overflowWindowScrubbers.scrubBreadcrumb({ message: "clean step" });
+    const postOverflowEvent = overflowWindowScrubbers.scrubEvent({
+      extra: { copy: "retainedDuringOverflowToken" },
+    });
+    expect(postOverflowEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // >512 preloaded retained secrets must not trigger false per-operation overflow on new breadcrumbs
+    const seededTokens1 = Array.from({ length: 300 }, (_, i) => `t${i}=seedValA${i}`).join("&");
+    const seededTokens2 = Array.from({ length: 300 }, (_, i) => `u${i}=seedValB${i}`).join("&");
+    const largeRetainedScrubbers = createScopedSentryScrubbers(5);
+    largeRetainedScrubbers.seedUrl(`https://api.example.test/a?${seededTokens1}`);
+    largeRetainedScrubbers.seedUrl(`https://api.example.test/b?${seededTokens2}`);
+    const newSecretBc = largeRetainedScrubbers.scrubBreadcrumb({
+      message: "Failed Bearer newestCredential",
+    });
+    expect(newSecretBc.message).toBe("Failed Bearer [REDACTED]");
+    const cleanFollowUp = largeRetainedScrubbers.scrubEvent({
+      message: "Normal diagnostic event",
+      extra: { leaked: "newestCredential" },
+    });
+    expect(cleanFollowUp.message).toBe("Normal diagnostic event");
+    expect(cleanFollowUp.extra).toEqual({ leaked: "[REDACTED]" });
+
     // 100 normal map coordinate breadcrumbs must not trigger false 512-secret overflow
     const mapUsageScrubbers = createScopedSentryScrubbers(100);
     for (let i = 0; i < 100; i++) {
