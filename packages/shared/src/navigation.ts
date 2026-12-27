@@ -600,7 +600,7 @@ function recordRemovedSecret(
   }
   tracker.removed.add(raw);
   tracker.matched?.add(raw);
-  if (/^-?\d{1,3}\.\d{4,}$/.test(raw)) {
+  if (/^-?\d{1,3}\.\d+$/.test(raw)) {
     recordCoordMatch(tracker, raw);
   }
   const digits = raw.replace(/\D/g, "");
@@ -793,7 +793,7 @@ function scrubTelemetryTextWithRemoved(
     depth >= 2
       ? isJsonShapedString(input.trim())
         ? (() => {
-            tracker.wholeValueRedacted = true;
+            markTrackerOverflow(tracker);
             return "[REDACTED]";
           })()
         : null
@@ -808,10 +808,22 @@ function scrubTelemetryTextWithRemoved(
       wholeValueRedacted: tracker.wholeValueRedacted,
     };
   }
-  const effectiveInput =
-    depth === 0 && tracker.removed.size > 0
-      ? replaceRepeatedSecrets(input, tracker.removed, true, tracker.matched)
-      : input;
+  if (depth === 0 && tracker.removed.size > 0) {
+    const originalResult = runScrubTelemetryTextBody(input, depth, tracker);
+    const preReplaced = replaceRepeatedSecrets(input, tracker.removed, true, tracker.matched);
+    if (preReplaced !== input) {
+      return runScrubTelemetryTextBody(preReplaced, depth, tracker);
+    }
+    return originalResult;
+  }
+  return runScrubTelemetryTextBody(input, depth, tracker);
+}
+
+function runScrubTelemetryTextBody(
+  effectiveInput: string,
+  depth: number,
+  tracker: TelemetryRedactionTracker,
+): { text: string; removed: Set<string>; wholeValueRedacted: boolean } {
   const withScrubbedInlineJson = scrubInlineJsonObjects(effectiveInput, depth, tracker);
   const withScrubbedUrls = withScrubbedInlineJson.replace(/\S+/g, (token) => {
     if (
@@ -872,7 +884,7 @@ function scrubTelemetryTextWithRemoved(
       const urlMatch = match.slice(0, endIdx);
       const trailing = match.slice(endIdx);
       if (depth >= 2) {
-        tracker.wholeValueRedacted = true;
+        markTrackerOverflow(tracker);
         return `[REDACTED]${trailing}`;
       }
       return `${scrubUrlOrQueryString(urlMatch, depth + 1, tracker)}${trailing}`;
@@ -965,7 +977,7 @@ function scrubTelemetryTextWithRemoved(
         if (!isUrlLikeString(v) && (v.includes("=") || v.includes(":"))) {
           if (depth >= 2) {
             recordRemovedSecret(tracker, v);
-            tracker.wholeValueRedacted = true;
+            markTrackerOverflow(tracker);
             return `${k}=[REDACTED]`;
           }
           return `${k}=${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
@@ -995,7 +1007,7 @@ function scrubTelemetryTextWithRemoved(
         ) {
           if (depth >= 2) {
             recordRemovedSecret(tracker, v);
-            tracker.wholeValueRedacted = true;
+            markTrackerOverflow(tracker);
             return `${k}: [REDACTED]`;
           }
           return `${k}: ${scrubTelemetryTextWithRemoved(v, depth + 1, tracker).text}`;
@@ -1524,12 +1536,23 @@ function collectSensitiveScalars(
           const parsed: unknown = JSON.parse(trimmed);
           collectSensitiveScalars(parsed, tracker, depth + 1);
         } catch {
-          tracker.wholeValueRedacted = true;
-          tracker.collectionOverflowed = true;
+          markTrackerOverflow(tracker);
         }
       } else {
-        tracker.wholeValueRedacted = true;
-        tracker.collectionOverflowed = true;
+        markTrackerOverflow(tracker);
+      }
+    } else if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+      try {
+        const unwrapped: unknown = JSON.parse(trimmed);
+        if (typeof unwrapped === "string") {
+          if (depth < 4) {
+            collectSensitiveScalars(unwrapped, tracker, depth + 1);
+          } else {
+            markTrackerOverflow(tracker);
+          }
+        }
+      } catch {
+        // Ordinary quoted non-JSON text continues without failing closed.
       }
     }
     return;

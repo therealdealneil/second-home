@@ -1300,8 +1300,12 @@ describe("mobile safety & telemetry helpers", () => {
 
     const deepNestedAssignmentEvent = scrubSentryEvent({
       message: "Login failed body=payload=data=access_token=opaqueCredential",
+      extra: {
+        copy: "opaqueCredential",
+      },
     });
     expect(deepNestedAssignmentEvent.message).not.toContain("opaqueCredential");
+    expect(JSON.stringify(deepNestedAssignmentEvent)).not.toContain("opaqueCredential");
 
     const jsonCopyBeforeTokenLog = scrubSentryLog({
       message: '{"copy":"secret.token","token":"secret.token"}',
@@ -2486,5 +2490,40 @@ describe("mobile safety & telemetry helpers", () => {
       http_response_header_set_cookie: "[REDACTED]",
       copy: "[REDACTED]",
     });
+
+    // Lower-precision sensitive decimals must normalize numeric copies
+    const lowPrecisionDecimalEvent = scrubSentryEvent({
+      extra: {
+        lat: "29.50",
+        copy: 29.5,
+      },
+    });
+    expect(lowPrecisionDecimalEvent.extra).toEqual({
+      lat: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Quoted serialized JSON inside sensitive fields must unwrap and collect inner secrets
+    const doubleSerializedJsonEvent = scrubSentryEvent({
+      extra: {
+        session: JSON.stringify(JSON.stringify({ id: "opaqueQuotedSecret" })),
+        copy: "opaqueQuotedSecret",
+        ok: "safe",
+      },
+    });
+    expect(doubleSerializedJsonEvent.extra).toEqual({
+      session: "[REDACTED]",
+      copy: "[REDACTED]",
+      ok: "safe",
+    });
+
+    // Secret discovery must happen on original text before preliminary replacement masks labels
+    const labelMaskingEvent = scrubSentryEvent({
+      message: 'password="Authorization"',
+      exception: {
+        values: [{ value: 'Authorization: "opaqueCredential"' }],
+      },
+    });
+    expect(JSON.stringify(labelMaskingEvent)).not.toContain("opaqueCredential");
   });
 });
