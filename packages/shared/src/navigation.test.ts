@@ -2437,5 +2437,54 @@ describe("mobile safety & telemetry helpers", () => {
       copy: ["[REDACTED]", "[REDACTED]"],
       ok: "safe",
     });
+
+    // Low-precision WKT coordinates in exact_current_geog must also redact numeric copies
+    const lowPrecisionWktEvent = scrubSentryEvent({
+      extra: {
+        exact_current_geog: "POINT(-98.5 29.5)",
+        copy: [-98.5, 29.5],
+        ok: "safe",
+      },
+    });
+    expect(lowPrecisionWktEvent.extra).toEqual({
+      exact_current_geog: "[REDACTED]",
+      copy: ["[REDACTED]", "[REDACTED]"],
+      ok: "safe",
+    });
+
+    // WebSocket URLs (ws:// / wss://) must scrub userinfo credentials and query secrets
+    const wsBreadcrumb = scrubSentryBreadcrumb({
+      message: "Connecting to wss://alice:wsSecretPass@example.test/socket?token=wsTokenSecret",
+      data: {
+        url: "wss://alice:wsSecretPass@example.test/socket?token=wsTokenSecret",
+      },
+    });
+    expect(wsBreadcrumb.message).toBe(
+      "Connecting to wss://example.test/socket?token=%5BREDACTED%5D",
+    );
+    expect(wsBreadcrumb.data?.url).toBe("wss://example.test/socket?token=%5BREDACTED%5D");
+
+    // Underscore-separated Cookie / Set-Cookie keys in spans and logs must extract cookie values
+    const underscoreCookieSpan = scrubSentrySpan({
+      attributes: {
+        http_request_header_cookie: "sid=opaque-underscore-cookie; theme=dark",
+        copy: "opaque-underscore-cookie",
+      },
+    });
+    expect(underscoreCookieSpan.attributes).toEqual({
+      http_request_header_cookie: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+    const underscoreSetCookieLog = scrubSentryLog({
+      message: "Header logged",
+      attributes: {
+        http_response_header_set_cookie: "sid=opaque-underscore-setcookie; Path=/; HttpOnly",
+        copy: "opaque-underscore-setcookie",
+      },
+    });
+    expect(underscoreSetCookieLog.attributes).toEqual({
+      http_response_header_set_cookie: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
   });
 });

@@ -412,7 +412,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:https?:\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048})/gi;
+  /(?:(?:https?|wss?):\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048})/gi;
 
 type TelemetryRedactionTracker = {
   removed: Set<string>;
@@ -1059,7 +1059,9 @@ function safeEncodeComponent(value: string): string {
 
 function isUrlLikeString(value: string): boolean {
   return (
-    /^https?:\/\//i.test(value) || value.startsWith("/") || /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value)
+    /^(?:https?|wss?):\/\//i.test(value) ||
+    value.startsWith("/") ||
+    /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value)
   );
 }
 
@@ -1292,7 +1294,7 @@ export function scrubUrlOrQueryString(
     let baseScheme = "";
     let safeAuthority = "";
     let safePathPart = "";
-    if (/^https?:\/\//i.test(basePart) || basePart.startsWith("//")) {
+    if (/^(?:https?|wss?):\/\//i.test(basePart) || basePart.startsWith("//")) {
       const schemeEnd = basePart.startsWith("//") ? 2 : basePart.indexOf("://") + 3;
       baseScheme = basePart.slice(0, schemeEnd);
       const pathStart = basePart.indexOf("/", schemeEnd);
@@ -1506,6 +1508,15 @@ function collectSensitiveScalars(
   if (strVal !== undefined) {
     recordRemovedSecret(tracker, strVal);
     scrubSensitiveText(strVal, tracker);
+    if (
+      /^\s*(?:POINT|LINESTRING|POLYGON|MULTI(?:POINT|LINESTRING|POLYGON)|GEOMETRYCOLLECTION)\b/i.test(
+        strVal,
+      )
+    ) {
+      for (const coordToken of strVal.match(/-?\d+(?:\.\d+)?/g) ?? []) {
+        recordCoordMatch(tracker, coordToken);
+      }
+    }
     const trimmed = strVal.trim();
     if (isJsonShapedString(trimmed)) {
       if (depth < 4) {
@@ -1564,8 +1575,8 @@ export function sanitizeTelemetryContext(
         .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
         .toLowerCase()
         .replace(/-/g, "_");
-      if (/(?:^|\.)(?:set_)?cookies?$/.test(normalizedCookieKey)) {
-        const isSetCookie = /(?:^|\.)set_cookies?$/.test(normalizedCookieKey);
+      if (/(?:^|[._])(?:set_)?cookies?$/.test(normalizedCookieKey)) {
+        const isSetCookie = /(?:^|[._])set_cookies?$/.test(normalizedCookieKey);
         const cookieEntries = Array.isArray(value) ? value : [value];
         for (const entry of cookieEntries) {
           const entryStr = asStringValue(entry);

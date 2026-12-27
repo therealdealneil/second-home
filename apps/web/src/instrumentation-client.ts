@@ -103,8 +103,7 @@ function getPathnameKey(url: string): string | undefined {
   }
 }
 
-let cachedResourceCount = -1;
-let cachedLastResourceName = "";
+let cachedResourceEntries: Array<{ name: string; startTime: number }> = [];
 let cachedResourcePathIndex = new Map<string, string[]>();
 
 function getResourceUrlsForPath(targetPath: string): string[] {
@@ -112,14 +111,21 @@ function getResourceUrlsForPath(targetPath: string): string[] {
     return [];
   }
   const entries = performance.getEntriesByType("resource");
-  const lastEntry = entries.length > 0 ? entries[entries.length - 1] : undefined;
-  const lastName = typeof lastEntry?.name === "string" ? lastEntry.name : "";
-  if (entries.length !== cachedResourceCount || lastName !== cachedLastResourceName) {
+  const isCacheValid =
+    entries.length === cachedResourceEntries.length &&
+    entries.every(
+      (entry, idx) =>
+        entry.name === cachedResourceEntries[idx]?.name &&
+        entry.startTime === cachedResourceEntries[idx]?.startTime,
+    );
+  if (!isCacheValid) {
     const nextIndex = new Map<string, string[]>();
+    const nextCachedEntries: Array<{ name: string; startTime: number }> = [];
     for (const entry of entries) {
       if (typeof entry.name !== "string") {
         continue;
       }
+      nextCachedEntries.push({ name: entry.name, startTime: entry.startTime });
       const path = getPathnameKey(entry.name);
       if (!path) {
         continue;
@@ -131,8 +137,7 @@ function getResourceUrlsForPath(targetPath: string): string[] {
         nextIndex.set(path, [entry.name]);
       }
     }
-    cachedResourceCount = entries.length;
-    cachedLastResourceName = lastName;
+    cachedResourceEntries = nextCachedEntries;
     cachedResourcePathIndex = nextIndex;
   }
   return cachedResourcePathIndex.get(targetPath) ?? [];
