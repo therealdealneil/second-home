@@ -392,6 +392,7 @@ const EMBEDDED_URL_PATTERN =
 type TelemetryRedactionTracker = {
   removed: Set<string>;
   wholeValueRedacted: boolean;
+  matched?: Set<string>;
 };
 
 function createRedactionTracker(): TelemetryRedactionTracker {
@@ -738,7 +739,7 @@ function scrubTelemetryTextWithRemoved(
     return {
       text:
         depth === 0 && tracker.removed.size > 0
-          ? replaceRepeatedSecrets(scrubbedJson, tracker.removed)
+          ? replaceRepeatedSecrets(scrubbedJson, tracker.removed, false, tracker.matched)
           : scrubbedJson,
       removed: tracker.removed,
       wholeValueRedacted: tracker.wholeValueRedacted,
@@ -746,7 +747,7 @@ function scrubTelemetryTextWithRemoved(
   }
   const effectiveInput =
     depth === 0 && tracker.removed.size > 0
-      ? replaceRepeatedSecrets(input, tracker.removed, true)
+      ? replaceRepeatedSecrets(input, tracker.removed, true, tracker.matched)
       : input;
   const withScrubbedInlineJson = scrubInlineJsonObjects(effectiveInput, depth, tracker);
   const withScrubbedUrls = withScrubbedInlineJson.replace(/\S+/g, (token) => {
@@ -906,7 +907,7 @@ function scrubTelemetryTextWithRemoved(
     });
 
   if (depth === 0 && tracker.removed.size > 0) {
-    finalText = replaceRepeatedSecrets(finalText, tracker.removed);
+    finalText = replaceRepeatedSecrets(finalText, tracker.removed, false, tracker.matched);
   }
 
   return {
@@ -1034,7 +1035,11 @@ function sanitizePathSegments(rawPath: string, tracker?: TelemetryRedactionTrack
     .join("/");
 }
 
-function redactPathSegmentsByTracker(encodedPath: string, removed: Set<string>): string {
+function redactPathSegmentsByTracker(
+  encodedPath: string,
+  removed: Set<string>,
+  matchedOut?: Set<string>,
+): string {
   if (!encodedPath || removed.size === 0) {
     return encodedPath;
   }
@@ -1045,22 +1050,30 @@ function redactPathSegmentsByTracker(encodedPath: string, removed: Set<string>):
         return segment;
       }
       const decoded = safeDecodeComponent(segment);
-      const redacted = redactCorrelatedValue(decoded, removed) as string;
+      const redacted = redactCorrelatedValue(decoded, removed, 0, undefined, matchedOut) as string;
       return redacted === decoded ? segment : safeEncodeComponent(redacted);
     })
     .join("/");
 }
 
-function redactPlainFragmentByTracker(encodedFragment: string, removed: Set<string>): string {
+function redactPlainFragmentByTracker(
+  encodedFragment: string,
+  removed: Set<string>,
+  matchedOut?: Set<string>,
+): string {
   if (!encodedFragment || !encodedFragment.startsWith("#") || removed.size === 0) {
     return encodedFragment;
   }
   const decoded = safeDecodeComponent(encodedFragment.slice(1));
-  const redacted = redactCorrelatedValue(decoded, removed) as string;
+  const redacted = redactCorrelatedValue(decoded, removed, 0, undefined, matchedOut) as string;
   return redacted === decoded ? encodedFragment : `#${safeEncodeComponent(redacted)}`;
 }
 
-function redactQueryParametersByTracker(encodedQuery: string, removed: Set<string>): string {
+function redactQueryParametersByTracker(
+  encodedQuery: string,
+  removed: Set<string>,
+  matchedOut?: Set<string>,
+): string {
   if (!encodedQuery || removed.size === 0) {
     return encodedQuery;
   }
@@ -1070,15 +1083,33 @@ function redactQueryParametersByTracker(encodedQuery: string, removed: Set<strin
       const eqIdx = part.indexOf("=");
       if (eqIdx === -1) {
         const decoded = safeDecodeComponent(part, true);
-        const redacted = redactCorrelatedValue(decoded, removed) as string;
+        const redacted = redactCorrelatedValue(
+          decoded,
+          removed,
+          0,
+          undefined,
+          matchedOut,
+        ) as string;
         return redacted === decoded ? part : safeEncodeComponent(redacted);
       }
       const rawKey = part.slice(0, eqIdx);
       const rawVal = part.slice(eqIdx + 1);
       const decodedKey = safeDecodeComponent(rawKey, true);
       const decodedVal = safeDecodeComponent(rawVal, true);
-      const redactedKey = redactCorrelatedValue(decodedKey, removed) as string;
-      const redactedVal = redactCorrelatedValue(decodedVal, removed) as string;
+      const redactedKey = redactCorrelatedValue(
+        decodedKey,
+        removed,
+        0,
+        undefined,
+        matchedOut,
+      ) as string;
+      const redactedVal = redactCorrelatedValue(
+        decodedVal,
+        removed,
+        0,
+        undefined,
+        matchedOut,
+      ) as string;
       if (redactedKey === decodedKey && redactedVal === decodedVal) {
         return part;
       }
@@ -1118,12 +1149,13 @@ export function scrubUrlOrQueryString(
           const prefix = redactPathSegmentsByTracker(
             safeFrag.slice(0, qIdx),
             activeTracker.removed,
+            activeTracker.matched,
           );
-          return `${prefix}?${redactQueryParametersByTracker(safeFrag.slice(qIdx + 1), activeTracker.removed)}`;
+          return `${prefix}?${redactQueryParametersByTracker(safeFrag.slice(qIdx + 1), activeTracker.removed, activeTracker.matched)}`;
         }
-        return `#${redactQueryParametersByTracker(safeFrag.slice(1), activeTracker.removed)}`;
+        return `#${redactQueryParametersByTracker(safeFrag.slice(1), activeTracker.removed, activeTracker.matched)}`;
       }
-      return redactPlainFragmentByTracker(safeFrag, activeTracker.removed);
+      return redactPlainFragmentByTracker(safeFrag, activeTracker.removed, activeTracker.matched);
     }
     return safeFrag;
   }
@@ -1170,11 +1202,21 @@ export function scrubUrlOrQueryString(
     let safeHash = sanitizeFragment(rawHash, depth, activeTracker);
     if (activeTracker.removed.size > 0) {
       if (safeAuthority) {
-        safeAuthority = redactCorrelatedValue(safeAuthority, activeTracker.removed) as string;
+        safeAuthority = redactCorrelatedValue(
+          safeAuthority,
+          activeTracker.removed,
+          0,
+          undefined,
+          activeTracker.matched,
+        ) as string;
       }
-      safePathPart = redactPathSegmentsByTracker(safePathPart, activeTracker.removed);
+      safePathPart = redactPathSegmentsByTracker(
+        safePathPart,
+        activeTracker.removed,
+        activeTracker.matched,
+      );
       if (safeQuery) {
-        safeQuery = `?${redactQueryParametersByTracker(safeQuery.slice(1), activeTracker.removed)}`;
+        safeQuery = `?${redactQueryParametersByTracker(safeQuery.slice(1), activeTracker.removed, activeTracker.matched)}`;
       }
       if (safeHash.includes("=")) {
         const hqIdx = safeHash.indexOf("?");
@@ -1182,15 +1224,24 @@ export function scrubUrlOrQueryString(
           const hashPrefix = redactPathSegmentsByTracker(
             safeHash.slice(0, hqIdx),
             activeTracker.removed,
+            activeTracker.matched,
           );
-          safeHash = `${hashPrefix}?${redactQueryParametersByTracker(safeHash.slice(hqIdx + 1), activeTracker.removed)}`;
+          safeHash = `${hashPrefix}?${redactQueryParametersByTracker(safeHash.slice(hqIdx + 1), activeTracker.removed, activeTracker.matched)}`;
         } else if (!/\s/.test(safeHash.slice(1).split("=")[0] ?? "")) {
-          safeHash = `#${redactQueryParametersByTracker(safeHash.slice(1), activeTracker.removed)}`;
+          safeHash = `#${redactQueryParametersByTracker(safeHash.slice(1), activeTracker.removed, activeTracker.matched)}`;
         } else {
-          safeHash = redactPlainFragmentByTracker(safeHash, activeTracker.removed);
+          safeHash = redactPlainFragmentByTracker(
+            safeHash,
+            activeTracker.removed,
+            activeTracker.matched,
+          );
         }
       } else {
-        safeHash = redactPlainFragmentByTracker(safeHash, activeTracker.removed);
+        safeHash = redactPlainFragmentByTracker(
+          safeHash,
+          activeTracker.removed,
+          activeTracker.matched,
+        );
       }
     }
     return `${baseScheme}${safeAuthority}${safePathPart}${safeQuery}${safeHash}`;
@@ -1246,7 +1297,13 @@ function scrubSerializedJsonIfApplicable(
       const sanitized = sanitizeTelemetryContext(parsed, undefined, 0, activeTracker);
       const finalized =
         activeTracker.removed.size > 0
-          ? redactCorrelatedValue(sanitized, activeTracker.removed)
+          ? redactCorrelatedValue(
+              sanitized,
+              activeTracker.removed,
+              0,
+              undefined,
+              activeTracker.matched,
+            )
           : sanitized;
       return JSON.stringify(finalized);
     } catch {
@@ -1470,28 +1527,20 @@ function redactCorrelatedValue(
     }
     const trimmed = strVal.trim();
     if (trimmed && !/\s/.test(trimmed) && isUrlLikeString(trimmed)) {
-      const urlTracker = { removed, wholeValueRedacted: false };
-      const scrubbedUrl = scrubUrlOrQueryString(strVal, 0, urlTracker);
-      if (matchedOut && scrubbedUrl !== strVal) {
-        for (const secret of removed) {
-          if (strVal.includes(secret) && !scrubbedUrl.includes(secret)) {
-            matchedOut.add(secret);
-          }
-        }
-      }
-      return scrubbedUrl;
+      const urlTracker: TelemetryRedactionTracker = {
+        removed,
+        wholeValueRedacted: false,
+        matched: matchedOut,
+      };
+      return scrubUrlOrQueryString(strVal, 0, urlTracker);
     }
     if (trimmed && isJsonShapedString(trimmed)) {
-      const jsonTracker = { removed, wholeValueRedacted: false };
-      const scrubbedJson = scrubSerializedJsonIfApplicable(strVal, jsonTracker) ?? "[REDACTED]";
-      if (matchedOut && scrubbedJson !== strVal) {
-        for (const secret of removed) {
-          if (strVal.includes(secret) && !scrubbedJson.includes(secret)) {
-            matchedOut.add(secret);
-          }
-        }
-      }
-      return scrubbedJson;
+      const jsonTracker: TelemetryRedactionTracker = {
+        removed,
+        wholeValueRedacted: false,
+        matched: matchedOut,
+      };
+      return scrubSerializedJsonIfApplicable(strVal, jsonTracker) ?? "[REDACTED]";
     }
     return replaceRepeatedSecrets(strVal, removed, false, matchedOut);
   }
@@ -2122,6 +2171,33 @@ function runScrubSentryLogPass<
   },
 >(log: T, tracker: TelemetryRedactionTracker, forceRedactParams: boolean): T {
   const rawMessage = asStringValue(log.message);
+  const template =
+    typeof log.attributes?.["sentry.message.template"] === "string"
+      ? log.attributes["sentry.message.template"]
+      : undefined;
+  let maxParamIndex = -1;
+  if (log.attributes) {
+    for (const attrKey of Object.keys(log.attributes)) {
+      if (attrKey.startsWith("sentry.message.parameter.")) {
+        const idx = Number(attrKey.slice("sentry.message.parameter.".length));
+        if (Number.isInteger(idx) && idx > maxParamIndex) {
+          maxParamIndex = idx;
+        }
+      }
+    }
+  }
+  const sensitiveParamIndices =
+    template && maxParamIndex >= 0
+      ? collectSensitiveTemplateParamIndices(template, maxParamIndex + 1)
+      : new Set<number>();
+  if (log.attributes) {
+    for (const pIdx of sensitiveParamIndices) {
+      const paramKey = `sentry.message.parameter.${pIdx}`;
+      if (paramKey in log.attributes) {
+        collectSensitiveScalars(log.attributes[paramKey], tracker);
+      }
+    }
+  }
   const logResult =
     rawMessage !== undefined ? scrubTelemetryTextWithRemoved(rawMessage, 0, tracker) : null;
   let scrubbedMessage = logResult?.text;
@@ -2130,7 +2206,10 @@ function runScrubSentryLogPass<
     : undefined;
 
   if (
-    (tracker.removed.size > 0 || tracker.wholeValueRedacted || forceRedactParams) &&
+    (tracker.removed.size > 0 ||
+      tracker.wholeValueRedacted ||
+      forceRedactParams ||
+      sensitiveParamIndices.size > 0) &&
     scrubbedAttributes
   ) {
     scrubbedAttributes = Object.fromEntries(
@@ -2139,7 +2218,12 @@ function runScrubSentryLogPass<
           ? attrKey
           : (redactCorrelatedValue(attrKey, tracker.removed) as string);
         if (attrKey.startsWith("sentry.message.parameter.")) {
-          if (tracker.wholeValueRedacted || forceRedactParams) {
+          const pIdx = Number(attrKey.slice("sentry.message.parameter.".length));
+          if (
+            tracker.wholeValueRedacted ||
+            forceRedactParams ||
+            (Number.isInteger(pIdx) && sensitiveParamIndices.has(pIdx))
+          ) {
             return [nextKey, "[REDACTED]"];
           }
           const redactedVal = redactCorrelatedValue(attrValue, tracker.removed);
@@ -2193,6 +2277,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   scrubSpan: typeof scrubSentrySpan;
 } {
   const breadcrumbRings: Array<Set<string> | null> = [];
+  const seededUrlSecrets = new Map<string, Set<string>>();
   const recordBreadcrumbSecrets = (removed: Set<string>): void => {
     const secrets = new Set<string>();
     for (const secret of removed) {
@@ -2207,6 +2292,11 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   };
   const collectRetainedSecrets = (): Set<string> => {
     const retained = new Set<string>();
+    for (const entry of seededUrlSecrets.values()) {
+      for (const secret of entry) {
+        retained.add(secret);
+      }
+    }
     for (const entry of breadcrumbRings) {
       if (!entry) {
         continue;
@@ -2219,13 +2309,27 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   };
   return {
     seedUrl: (url: string) => {
-      if (!url) {
+      if (!url || seededUrlSecrets.has(url)) {
         return;
       }
       const tracker = createRedactionTracker();
       scrubUrlOrQueryString(url, 0, tracker);
       if (tracker.removed.size > 0) {
-        recordBreadcrumbSecrets(tracker.removed);
+        const secrets = new Set<string>();
+        for (const secret of tracker.removed) {
+          if (secret.length >= 4 && secrets.size < 32) {
+            secrets.add(secret);
+          }
+        }
+        if (secrets.size > 0) {
+          if (seededUrlSecrets.size >= 32) {
+            const oldestKey = seededUrlSecrets.keys().next().value;
+            if (oldestKey !== undefined) {
+              seededUrlSecrets.delete(oldestKey);
+            }
+          }
+          seededUrlSecrets.set(url, secrets);
+        }
       }
     },
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {

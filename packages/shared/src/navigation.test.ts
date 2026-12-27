@@ -1741,5 +1741,40 @@ describe("mobile safety & telemetry helpers", () => {
       },
     });
     expect(lateWholeRedactionEvent.breadcrumbs?.[0]?.data?.arguments).toEqual(["[REDACTED]"]);
+
+    // Repeated page seedUrl calls must not evict breadcrumb secrets from the ring
+    const ringScrubbers = createScopedSentryScrubbers(100);
+    ringScrubbers.scrubBreadcrumb({ message: "token=opaqueCredential" });
+    for (let i = 0; i < 60; i++) {
+      ringScrubbers.seedUrl("https://example.test/?token=pageCredential");
+      ringScrubbers.scrubBreadcrumb({ message: `harmless-${i}` });
+    }
+    const nonEvictedEvent = ringScrubbers.scrubEvent({
+      extra: { copy: "opaqueCredential", pageCopy: "pageCredential" },
+    });
+    expect(nonEvictedEvent.extra).toEqual({
+      copy: "[REDACTED]",
+      pageCopy: "[REDACTED]",
+    });
+
+    // Structured logs must redact complete sensitive parameters even when first word is < 4 chars
+    const shortFirstWordLog = scrubSentryLog({
+      message: "password=red blue green",
+      attributes: {
+        "sentry.message.template": "password=%s",
+        "sentry.message.parameter.0": "red blue green",
+      },
+    });
+    expect(shortFirstWordLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+
+    // Encoded URL match in breadcrumb correlation must refresh secret retention
+    const encodedRetentionScrubbers = createScopedSentryScrubbers(2);
+    encodedRetentionScrubbers.scrubBreadcrumb({ data: { token: "opaque/credential" } });
+    encodedRetentionScrubbers.scrubBreadcrumb({ data: { url: "/map?note=opaque%2Fcredential" } });
+    encodedRetentionScrubbers.scrubBreadcrumb({ message: "harmless" });
+    const encodedRetainedEvent = encodedRetentionScrubbers.scrubEvent({
+      extra: { detail: "opaque/credential" },
+    });
+    expect(encodedRetainedEvent.extra).toEqual({ detail: "[REDACTED]" });
   });
 });

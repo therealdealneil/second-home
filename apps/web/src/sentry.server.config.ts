@@ -84,6 +84,22 @@ Sentry.init({
   environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
   dataCollection: SENTRY_WEB_DATA_COLLECTION,
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
+  integrations: (defaults) => [
+    ...defaults.filter((integration) => integration.name !== "NodeFetch"),
+    Sentry.nativeNodeFetchIntegration({
+      requestHook: (span, request) => {
+        const scrubbers = getRequestScrubbers();
+        const spanId = span.spanContext().spanId;
+        if (spanId) {
+          bindSpanScrubbers(spanId, scrubbers);
+        }
+        const rawUrl = extractServerUrlCandidate(request);
+        if (rawUrl) {
+          scrubbers.seedUrl(rawUrl);
+        }
+      },
+    }),
+  ],
   beforeSend: (event) => getRequestScrubbers().scrubEvent(event),
   beforeSendTransaction: (event) => getRequestScrubbers().scrubEvent(event),
   beforeBreadcrumb: (breadcrumb, hint) => {
