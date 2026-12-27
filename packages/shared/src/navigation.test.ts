@@ -1478,5 +1478,33 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { detail: "opaqueCredential", ok: "safe" },
     });
     expect(postRenewalEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
+
+    const singleQuotedArrayEvent = scrubSentryEvent({
+      message: "session=['left]secret','rightSecret']",
+    });
+    expect(singleQuotedArrayEvent.message).toBe("session=[REDACTED]");
+
+    const singleQuotedInlineJsonEvent = scrubSentryEvent({
+      message: `Payload {"session":'left}secret','copy':'rightSecret'}`,
+    });
+    expect(singleQuotedInlineJsonEvent.message).toBe("Payload [REDACTED]");
+
+    const multiWordParamEvent = scrubSentryEvent({
+      logentry: {
+        message: "password=%s",
+        params: ["amber meadow", "safe"],
+      },
+    });
+    expect(multiWordParamEvent.logentry?.params).toEqual(["[REDACTED]", "safe"]);
+
+    const multiWordParamLog = scrubSentryLog({
+      message: "password=amber meadow",
+      attributes: {
+        "sentry.message.parameter.0": "amber meadow",
+        "sentry.message.parameter.1": "safe",
+      },
+    });
+    expect(multiWordParamLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
+    expect(multiWordParamLog.attributes?.["sentry.message.parameter.1"]).toBe("safe");
   });
 });

@@ -12,7 +12,7 @@ function getRequestScrubbers(): ReturnType<typeof createScopedSentryScrubbers> {
   const scope = Sentry.getIsolationScope();
   let scrubbers = scopeScrubbers.get(scope);
   if (!scrubbers) {
-    scrubbers = createScopedSentryScrubbers();
+    scrubbers = createScopedSentryScrubbers(1000);
     scopeScrubbers.set(scope, scrubbers);
   }
   return scrubbers;

@@ -457,25 +457,25 @@ function scrubInlineJsonObjects(
       break;
     }
     let braceDepth = 0;
-    let inString = false;
+    let quoteChar: '"' | "'" | null = null;
     let escaped = false;
     let end = -1;
     const limit = Math.min(input.length, i + 8192);
     for (let j = i; j < limit && totalScanned < maxTotalScan; j++) {
       totalScanned++;
       const ch = input[j]!;
-      if (inString) {
+      if (quoteChar !== null) {
         if (escaped) {
           escaped = false;
         } else if (ch === "\\") {
           escaped = true;
-        } else if (ch === '"') {
-          inString = false;
+        } else if (ch === quoteChar) {
+          quoteChar = null;
         }
         continue;
       }
-      if (ch === '"') {
-        inString = true;
+      if (ch === '"' || ch === "'") {
+        quoteChar = ch;
       } else if (ch === "{") {
         braceDepth++;
       } else if (ch === "}") {
@@ -538,8 +538,9 @@ function recordRemovedSecret(
   tracker: TelemetryRedactionTracker,
   raw: string,
   isAuthSchemeValue = false,
+  depth = 0,
 ): void {
-  if (!raw || raw.length < 2 || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
+  if (depth >= 8 || !raw || raw.length < 2 || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
     return;
   }
   tracker.removed.add(raw);
@@ -548,23 +549,28 @@ function recordRemovedSecret(
     : /^(Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\s+(.+)$/i;
   const schemeInner = schemePattern.exec(raw);
   if (schemeInner?.[2]) {
-    recordRemovedSecret(tracker, schemeInner[2], false);
+    recordRemovedSecret(tracker, schemeInner[2], false, depth + 1);
     if (schemeInner[1]?.toLowerCase() === "digest") {
       const digestParamRegex =
         /[A-Za-z0-9_.-]+[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s"'&,;)}\]]+)/g;
       let paramMatch: RegExpExecArray | null;
       while ((paramMatch = digestParamRegex.exec(schemeInner[2])) !== null) {
         if (paramMatch[1]) {
-          recordRemovedSecret(tracker, paramMatch[1]);
+          recordRemovedSecret(tracker, paramMatch[1], false, depth + 1);
         }
       }
     }
   }
   if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
-    recordRemovedSecret(tracker, raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"), isAuthSchemeValue);
+    recordRemovedSecret(
+      tracker,
+      raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"),
+      isAuthSchemeValue,
+      depth + 1,
+    );
   } else if (raw.startsWith('"') || raw.startsWith("'")) {
     tracker.wholeValueRedacted = true;
-    recordRemovedSecret(tracker, raw.slice(1), isAuthSchemeValue);
+    recordRemovedSecret(tracker, raw.slice(1), isAuthSchemeValue, depth + 1);
   }
 }
 
@@ -603,25 +609,25 @@ function scrubSensitiveStructuredAssignments(
       break;
     }
     let depth = 0;
-    let inString = false;
+    let quoteChar: '"' | "'" | null = null;
     let escaped = false;
     let end = -1;
     const limit = Math.min(input.length, braceStart + 8192);
     for (let j = braceStart; j < limit && totalScanned < maxTotalScan; j++) {
       totalScanned++;
       const ch = input[j]!;
-      if (inString) {
+      if (quoteChar !== null) {
         if (escaped) {
           escaped = false;
         } else if (ch === "\\") {
           escaped = true;
-        } else if (ch === '"') {
-          inString = false;
+        } else if (ch === quoteChar) {
+          quoteChar = null;
         }
         continue;
       }
-      if (ch === '"') {
-        inString = true;
+      if (ch === '"' || ch === "'") {
+        quoteChar = ch;
       } else if (ch === openCh) {
         depth++;
       } else if (ch === closeCh) {
@@ -1390,6 +1396,31 @@ function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): 
   );
 }
 
+function collectSensitiveTemplateParamIndices(template: string, paramsLength: number): Set<number> {
+  const sensitiveIndices = new Set<number>();
+  const placeholderRegex = /%[csdifoO]|\{(\d+)\}/g;
+  let seqIdx = 0;
+  let match: RegExpExecArray | null;
+  while ((match = placeholderRegex.exec(template)) !== null) {
+    const spec = match[0];
+    const targetIdx = match[1] !== undefined ? Number(match[1]) : seqIdx++;
+    if (spec === "%c" || targetIdx >= paramsLength) {
+      continue;
+    }
+    const prefix = template.slice(0, match.index);
+    const assignMatch =
+      /(?:^|[\s"'&,;({[])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*[:=][ \t]*$/.exec(prefix);
+    const schemeMatch =
+      /(?:^|[\s"'&,;({[])(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \t]+$/i.exec(
+        prefix,
+      );
+    if ((assignMatch?.[1] && isSensitiveTelemetryKey(assignMatch[1])) || schemeMatch) {
+      sensitiveIndices.add(targetIdx);
+    }
+  }
+  return sensitiveIndices;
+}
+
 /**
  * Scrubs sensitive tokens, phone numbers, and coordinates from a Sentry-like breadcrumb.
  */
@@ -1414,15 +1445,27 @@ export function scrubSentryBreadcrumb<
   ) {
     const resolvedFromArgs = formatLogEntryTemplate(rawArgs[0], rawArgs.slice(1));
     const argsResult = scrubTelemetryTextWithRemoved(resolvedFromArgs, 0, tracker);
-    if (argsResult.text !== resolvedFromArgs) {
+    const sensitiveArgIndices = collectSensitiveTemplateParamIndices(
+      rawArgs[0],
+      rawArgs.length - 1,
+    );
+    for (const argIdx of sensitiveArgIndices) {
+      const val = asStringValue(rawArgs[argIdx + 1]);
+      if (val !== undefined) {
+        recordRemovedSecret(tracker, val);
+      }
+    }
+    if (argsResult.text !== resolvedFromArgs || sensitiveArgIndices.size > 0) {
       scrubbedMessage = argsResult.text;
       if (scrubbedData && Array.isArray(scrubbedData.arguments)) {
         scrubbedData = {
           ...scrubbedData,
-          arguments: scrubbedData.arguments.map((arg) =>
-            argsResult.wholeValueRedacted
+          arguments: scrubbedData.arguments.map((arg, idx) =>
+            idx > 0 && sensitiveArgIndices.has(idx - 1)
               ? "[REDACTED]"
-              : redactCorrelatedValue(arg, tracker.removed),
+              : argsResult.wholeValueRedacted
+                ? "[REDACTED]"
+                : redactCorrelatedValue(arg, tracker.removed),
           ),
         };
       }
@@ -1585,6 +1628,21 @@ export function scrubSentryEvent<
           if (typeof rawLogEntryMsg === "string") {
             scrubTelemetryTextWithRemoved(rawLogEntryMsg, 0, logEntryTracker);
           }
+          const sensitiveParamIndices =
+            typeof event.logentry.message === "string" && Array.isArray(event.logentry.params)
+              ? collectSensitiveTemplateParamIndices(
+                  event.logentry.message,
+                  event.logentry.params.length,
+                )
+              : new Set<number>();
+          if (Array.isArray(event.logentry.params)) {
+            for (const pIdx of sensitiveParamIndices) {
+              const val = asStringValue(event.logentry.params[pIdx]);
+              if (val !== undefined) {
+                recordRemovedSecret(logEntryTracker, val);
+              }
+            }
+          }
           let scrubbedParams = Array.isArray(event.logentry.params)
             ? (sanitizeTelemetryContext(
                 event.logentry.params,
@@ -1595,10 +1653,12 @@ export function scrubSentryEvent<
             : undefined;
           if (
             scrubbedParams &&
-            (logEntryTracker.removed.size > 0 || logEntryTracker.wholeValueRedacted)
+            (logEntryTracker.removed.size > 0 ||
+              logEntryTracker.wholeValueRedacted ||
+              sensitiveParamIndices.size > 0)
           ) {
-            scrubbedParams = scrubbedParams.map((param) =>
-              logEntryTracker.wholeValueRedacted
+            scrubbedParams = scrubbedParams.map((param, idx) =>
+              logEntryTracker.wholeValueRedacted || sensitiveParamIndices.has(idx)
                 ? "[REDACTED]"
                 : redactCorrelatedValue(param, logEntryTracker.removed),
             );
@@ -1993,8 +2053,15 @@ export function scrubSentryLog<
         const nextKey = SENTRY_SCHEMA_KEYS.has(attrKey)
           ? attrKey
           : (redactCorrelatedValue(attrKey, tracker.removed) as string);
-        if (attrKey.startsWith("sentry.message.parameter.") && tracker.wholeValueRedacted) {
-          return [nextKey, "[REDACTED]"];
+        if (attrKey.startsWith("sentry.message.parameter.")) {
+          if (tracker.wholeValueRedacted) {
+            return [nextKey, "[REDACTED]"];
+          }
+          const redactedVal = redactCorrelatedValue(attrValue, tracker.removed);
+          if (typeof redactedVal === "string" && redactedVal.startsWith("[REDACTED] ")) {
+            return [nextKey, "[REDACTED]"];
+          }
+          return [nextKey, redactedVal];
         }
         return [nextKey, redactCorrelatedValue(attrValue, tracker.removed)];
       }),
