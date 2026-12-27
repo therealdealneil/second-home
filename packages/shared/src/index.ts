@@ -7,6 +7,7 @@ export * from "./h3";
 export * from "./hometownCard";
 export * from "./liveApi";
 export * from "./locations";
+export * from "./mapPins";
 export * from "./navigation";
 export * from "./notifications";
 export * from "./spatial";

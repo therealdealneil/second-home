@@ -1,10 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
 import {
   COMMUNITY_PIN_CATEGORY_META,
+  COMMUNITY_PIN_LABEL_MIN_ZOOM,
+  DISCOVERY_PIN_LABEL_MIN_ZOOM,
+  GUJARAT_PIN_LABEL_MIN_ZOOM,
+  MAP_CLUSTER_MAX_ZOOM,
+  MAP_CLUSTER_RADIUS,
+  MAP_PIN_PALETTE,
+  MAX_MATCH_RESULTS,
   SAN_ANTONIO_DEFAULT_CENTER,
   SAN_ANTONIO_DEFAULT_ZOOM,
+  buildBlurredPinsGeoJSON,
+  buildDiscoveryPinsGeoJSON,
+  buildGujaratPinsGeoJSON,
   createCirclePolygonGeoJSON,
+  extractUniqueHouseholdIdsFromFeatures,
+  getShortHouseholdLabel,
   haversineDistanceMeters,
+  shouldOpenClusterPicker,
   type CommunityPin,
   type GujaratProjectedPin,
   type HouseholdConnectionBadge,
@@ -12,7 +25,6 @@ import {
   type MapRegion,
   type MatchedHouseholdPin,
 } from "@second-home/shared";
-import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import {
   useCallback,
@@ -34,12 +46,16 @@ import {
 import { COLORS, RADII, TYPOGRAPHY } from "@/theme/tokens";
 
 type CameraRef = ComponentRef<MapboxModule["Camera"]>;
+type ShapeSourceRef = ComponentRef<MapboxModule["ShapeSource"]>;
+type ShapeSourcePressEvent = Parameters<
+  NonNullable<ComponentProps<MapboxModule["ShapeSource"]>["onPress"]>
+>[0];
 type MapIdleState = Parameters<
   NonNullable<ComponentProps<MapboxModule["MapView"]>["onMapIdle"]>
 >[0];
 
+// Keep the existing streets-v12 basemap unchanged per user request.
 const DEFAULT_STYLE_URL = "mapbox://styles/mapbox/streets-v12";
-const PIN_PALETTE = ["#973311", "#32685A", "#D9822B", "#6D3B8E", "#B84A27"] as const;
 
 const CONNECTION_BADGE_VISUALS: Record<
   Exclude<HouseholdConnectionBadge, null>,
@@ -78,6 +94,11 @@ export type MapSyncCamera = {
   animationDuration?: number;
 };
 
+export type MapClusterPressPayload = {
+  householdIds: string[];
+  region: MapRegion;
+};
+
 export type MapCanvasProps = {
   mapRegion?: MapRegion;
   cameraTarget?: MapCameraTarget;
@@ -91,6 +112,7 @@ export type MapCanvasProps = {
   connectionBadgesByHouseholdId?: Readonly<Record<string, HouseholdConnectionBadge>>;
   selectedHouseholdId?: string | null;
   onPressDiscoveryPin?: (householdId: string) => void;
+  onPressCluster?: (payload: MapClusterPressPayload) => void;
   communityPins?: readonly CommunityPin[];
   selectedCommunityPinId?: string | null;
   onPressCommunityPin?: (pinId: string) => void;
@@ -104,9 +126,30 @@ const DEFAULT_CAMERA_TARGET: MapCameraTarget = {
   key: 0,
 };
 
-function getShortHouseholdLabel(displayLabel: string): string {
-  const firstWord = displayLabel.trim().split(/\s+/)[0];
-  return firstWord && firstWord.length > 0 ? firstWord : displayLabel;
+function isClusterFeature(feature: { properties?: Record<string, unknown> | null }): boolean {
+  return feature.properties?.cluster === true;
+}
+
+function readFeatureStringProp(
+  feature: { properties?: Record<string, unknown> | null },
+  key: string,
+): string | null {
+  const value = feature.properties?.[key];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function readFeaturePointCoordinates(feature: {
+  geometry?: { type?: string; coordinates?: unknown } | null;
+}): [number, number] | null {
+  if (feature.geometry?.type !== "Point" || !Array.isArray(feature.geometry.coordinates)) {
+    return null;
+  }
+  const lng = feature.geometry.coordinates[0];
+  const lat = feature.geometry.coordinates[1];
+  if (typeof lng !== "number" || typeof lat !== "number") {
+    return null;
+  }
+  return [lng, lat];
 }
 
 export function MapCanvas({
@@ -122,6 +165,7 @@ export function MapCanvas({
   connectionBadgesByHouseholdId,
   selectedHouseholdId = null,
   onPressDiscoveryPin,
+  onPressCluster,
   communityPins = [],
   selectedCommunityPinId = null,
   onPressCommunityPin,
@@ -133,19 +177,37 @@ export function MapCanvas({
   const mapbox = useMemo(() => (token ? loadMapboxModule() : null), [token]);
   const [tokenReady, setTokenReady] = useState(false);
   const [cameraMounted, setCameraMounted] = useState(false);
+  const [currentZoom, setCurrentZoom] = useState(cameraTarget.zoomLevel);
 
   const cameraRef = useRef<CameraRef | null>(null);
+  const discoverySourceRef = useRef<ShapeSourceRef | null>(null);
+  const gujaratSourceRef = useRef<ShapeSourceRef | null>(null);
+  const blurredSourceRef = useRef<ShapeSourceRef | null>(null);
+
   const prevTargetKeyRef = useRef(0);
   const prevSyncKeyRef = useRef<string | null>(null);
   const prevSyncRegionRef = useRef<MapRegion | undefined>(syncCamera?.region);
   const lastProgrammaticCameraMsRef = useRef(0);
   const lastProgrammaticDurationRef = useRef(550);
   const userInteractedSinceProgrammaticRef = useRef(false);
-  const lastIdleZoomRef = useRef<number | null>(null);
+  const lastIdleZoomRef = useRef<number | null>(cameraTarget.zoomLevel);
+  const isMountedRef = useRef(true);
+  const pressGenRef = useRef(0);
 
   const privacyRingRef = useRef(privacyRing);
   const interactiveDragAdjustRef = useRef(interactiveDragAdjust);
   const onMapIdleCenterChangeRef = useRef(onMapIdleCenterChange);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    pressGenRef.current += 1;
+  }, [mapRegion]);
 
   useEffect(() => {
     privacyRingRef.current = privacyRing;
@@ -162,6 +224,31 @@ export function MapCanvas({
     cameraRef.current = node;
     setCameraMounted(node !== null);
   }, []);
+
+  const easeCameraTo = useCallback(
+    (
+      coordinate: [number, number],
+      zoomLevel: number,
+      duration = 450,
+      animationMode: "easeTo" | "flyTo" = "easeTo",
+    ) => {
+      if (!cameraRef.current) {
+        return;
+      }
+      lastProgrammaticCameraMsRef.current = Date.now();
+      lastProgrammaticDurationRef.current = duration;
+      userInteractedSinceProgrammaticRef.current = false;
+      lastIdleZoomRef.current = zoomLevel;
+      setCurrentZoom(zoomLevel);
+      cameraRef.current.setCamera({
+        centerCoordinate: coordinate,
+        zoomLevel,
+        animationDuration: duration,
+        animationMode,
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -234,6 +321,42 @@ export function MapCanvas({
     return createCirclePolygonGeoJSON(privacyRing.center, privacyRing.radiusMiles);
   }, [privacyRing]);
 
+  const discoveryPinsGeoJSON = useMemo(
+    () => buildDiscoveryPinsGeoJSON(discoveryPins, connectionBadgesByHouseholdId),
+    [connectionBadgesByHouseholdId, discoveryPins],
+  );
+
+  const gujaratPinsGeoJSON = useMemo(
+    () => buildGujaratPinsGeoJSON(gujaratPins, connectionBadgesByHouseholdId),
+    [connectionBadgesByHouseholdId, gujaratPins],
+  );
+
+  const blurredPinsGeoJSON = useMemo(() => buildBlurredPinsGeoJSON(blurredPins), [blurredPins]);
+
+  const selectedDiscoveryEntry = useMemo(() => {
+    if (mapRegion !== "san_antonio" || !selectedHouseholdId) {
+      return null;
+    }
+    const index = discoveryPins.findIndex((pin) => pin.householdId === selectedHouseholdId);
+    if (index === -1) {
+      return null;
+    }
+    const pin = discoveryPins[index];
+    return pin ? { pin, index } : null;
+  }, [discoveryPins, mapRegion, selectedHouseholdId]);
+
+  const selectedGujaratEntry = useMemo(() => {
+    if (mapRegion !== "gujarat" || !selectedHouseholdId) {
+      return null;
+    }
+    const index = gujaratPins.findIndex((pin) => pin.householdId === selectedHouseholdId);
+    if (index === -1) {
+      return null;
+    }
+    const pin = gujaratPins[index];
+    return pin ? { pin, index } : null;
+  }, [gujaratPins, mapRegion, selectedHouseholdId]);
+
   const originAnchorCoord = useMemo<[number, number] | null>(
     () => (originAnchor ? [originAnchor.center.lng, originAnchor.center.lat] : null),
     [originAnchor],
@@ -255,6 +378,7 @@ export function MapCanvas({
     const prevZoom = lastIdleZoomRef.current;
     if (typeof zoom === "number") {
       lastIdleZoomRef.current = zoom;
+      setCurrentZoom((prev) => (Math.abs(prev - zoom) >= 0.1 ? zoom : prev));
     }
 
     const hasUserGesture =
@@ -306,6 +430,118 @@ export function MapCanvas({
     [onPressDiscoveryPin],
   );
 
+  const handleClusteredShapePress = useCallback(
+    async (
+      event: ShapeSourcePressEvent,
+      source: ShapeSourceRef | null,
+      region: MapRegion,
+      fallbackBlurredId?: string,
+    ) => {
+      const feature = event.features[0];
+      if (!feature) {
+        return;
+      }
+
+      const gen = ++pressGenRef.current;
+
+      if (isClusterFeature(feature)) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        const coords = readFeaturePointCoordinates(feature) ?? [
+          event.coordinates.longitude,
+          event.coordinates.latitude,
+        ];
+        let expansionZoom: number | null = null;
+        if (source) {
+          try {
+            const rawZoom = await source.getClusterExpansionZoom(feature);
+            expansionZoom = typeof rawZoom === "number" ? rawZoom : null;
+          } catch {
+            expansionZoom = null;
+          }
+        }
+        if (!isMountedRef.current || gen !== pressGenRef.current) {
+          return;
+        }
+        const activeZoom = lastIdleZoomRef.current ?? currentZoom;
+        if (
+          shouldOpenClusterPicker({
+            currentZoom: activeZoom,
+            expansionZoom,
+            clusterMaxZoom: MAP_CLUSTER_MAX_ZOOM,
+          })
+        ) {
+          let householdIds: string[] = [];
+          if (source) {
+            try {
+              const leaves: unknown = await source.getClusterLeaves(feature, MAX_MATCH_RESULTS, 0);
+              householdIds = extractUniqueHouseholdIdsFromFeatures(leaves);
+            } catch {
+              householdIds = [];
+            }
+          }
+          if (!isMountedRef.current || gen !== pressGenRef.current) {
+            return;
+          }
+          if (fallbackBlurredId !== undefined) {
+            handleBlurredPinPress(householdIds[0] ?? fallbackBlurredId);
+            return;
+          }
+          if (householdIds.length > 0) {
+            onPressCluster?.({ householdIds, region });
+          } else {
+            easeCameraTo(coords, Math.min(activeZoom + 1.5, 16));
+          }
+          return;
+        }
+        easeCameraTo(coords, Math.min((expansionZoom ?? activeZoom + 1.5) + 0.5, 16));
+        return;
+      }
+
+      if (fallbackBlurredId !== undefined) {
+        const householdId = readFeatureStringProp(feature, "householdId");
+        if (householdId) {
+          handleBlurredPinPress(householdId);
+        }
+        return;
+      }
+
+      const householdIds = extractUniqueHouseholdIdsFromFeatures(event.features);
+      if (householdIds.length > 1) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        onPressCluster?.({ householdIds, region });
+      } else if (householdIds.length === 1 && householdIds[0]) {
+        handleDiscoveryPinPress(householdIds[0]);
+      }
+    },
+    [currentZoom, easeCameraTo, handleBlurredPinPress, handleDiscoveryPinPress, onPressCluster],
+  );
+
+  const handleDiscoverySourcePress = useCallback(
+    (event: ShapeSourcePressEvent) => {
+      void handleClusteredShapePress(event, discoverySourceRef.current, "san_antonio");
+    },
+    [handleClusteredShapePress],
+  );
+
+  const handleGujaratSourcePress = useCallback(
+    (event: ShapeSourcePressEvent) => {
+      void handleClusteredShapePress(event, gujaratSourceRef.current, "gujarat");
+    },
+    [handleClusteredShapePress],
+  );
+
+  const handleBlurredSourcePress = useCallback(
+    (event: ShapeSourcePressEvent) => {
+      void handleClusteredShapePress(
+        event,
+        blurredSourceRef.current,
+        "san_antonio",
+        blurredPins[0]?.householdId ?? "preview_cluster",
+      );
+    },
+    [blurredPins, handleClusteredShapePress],
+  );
+
   const displayFocus = syncCamera ?? cameraTarget;
 
   if (!mapbox || !token) {
@@ -354,7 +590,7 @@ export function MapCanvas({
                   <View
                     style={[
                       styles.fallbackPinDot,
-                      { backgroundColor: PIN_PALETTE[index % PIN_PALETTE.length] },
+                      { backgroundColor: MAP_PIN_PALETTE[index % MAP_PIN_PALETTE.length] },
                     ]}
                   />
                   <Text style={styles.fallbackPinText}>
@@ -389,7 +625,7 @@ export function MapCanvas({
                         styles.fallbackDiscoveryDot,
                         {
                           backgroundColor:
-                            badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
+                            badgeVis?.dotBg ?? MAP_PIN_PALETTE[index % MAP_PIN_PALETTE.length],
                         },
                       ]}
                     />
@@ -426,7 +662,7 @@ export function MapCanvas({
                         styles.fallbackDiscoveryDot,
                         {
                           backgroundColor:
-                            badgeVis?.dotBg ?? PIN_PALETTE[index % PIN_PALETTE.length],
+                            badgeVis?.dotBg ?? MAP_PIN_PALETTE[index % MAP_PIN_PALETTE.length],
                         },
                       ]}
                     />
@@ -472,7 +708,24 @@ export function MapCanvas({
     return <View style={styles.fallbackContainer} />;
   }
 
-  const { MapView, Camera, ShapeSource, FillLayer, LineLayer, MarkerView } = mapbox;
+  const {
+    MapView,
+    Camera,
+    ShapeSource,
+    FillLayer,
+    LineLayer,
+    CircleLayer,
+    SymbolLayer,
+    MarkerView,
+  } = mapbox;
+  const activeSelectedId = selectedHouseholdId ?? "";
+  const activeSelectedGujaratPinId = selectedGujaratEntry?.pin.pinId ?? "";
+  const discoveryUnclusteredFilter: NonNullable<
+    ComponentProps<MapboxModule["CircleLayer"]>["filter"]
+  > = ["all", ["!", ["has", "point_count"]], ["!=", ["get", "householdId"], activeSelectedId]];
+  const gujaratUnclusteredFilter: NonNullable<
+    ComponentProps<MapboxModule["CircleLayer"]>["filter"]
+  > = ["all", ["!", ["has", "point_count"]], ["!=", ["get", "pinId"], activeSelectedGujaratPinId]];
 
   return (
     <MapView
@@ -528,189 +781,346 @@ export function MapCanvas({
         </MarkerView>
       ) : null}
 
-      {blurredPins.map((pin, index) => {
-        const tintColor = PIN_PALETTE[index % PIN_PALETTE.length];
-        return (
-          <MarkerView
-            key={pin.householdId}
-            coordinate={[pin.publicLng, pin.publicLat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <Pressable
-              accessibilityLabel="Blurred nearby household pin"
-              accessibilityRole="button"
-              style={styles.blurredPinWrapper}
-              onPress={() => handleBlurredPinPress(pin.householdId)}
-            >
-              <View style={[styles.blurredAvatarBackdrop, { backgroundColor: tintColor }]}>
-                {/* Pre-auth pins only render generic icons; Android defaults BlurView to translucent veil */}
-                <Ionicons name="people" size={16} color="rgba(255,255,255,0.65)" />
-                <BlurView intensity={36} tint="light" style={styles.blurredAvatarVeil} />
-              </View>
-              {pin.members.length > 1 ? (
-                <View style={styles.stackedCountBadge}>
-                  <Text style={styles.stackedCountText}>{pin.members.length}</Text>
-                </View>
-              ) : null}
-              <View style={styles.pinLockDot}>
-                <Ionicons name="lock-closed" size={9} color={COLORS.ink} />
-              </View>
-            </Pressable>
-          </MarkerView>
-        );
-      })}
+      {blurredPins.length > 0 ? (
+        <ShapeSource
+          ref={blurredSourceRef}
+          id="blurred-pins-source"
+          shape={blurredPinsGeoJSON}
+          cluster
+          clusterRadius={MAP_CLUSTER_RADIUS}
+          clusterMaxZoomLevel={MAP_CLUSTER_MAX_ZOOM}
+          onPress={handleBlurredSourcePress}
+        >
+          <CircleLayer
+            id="blurred-clusters"
+            filter={["has", "point_count"]}
+            style={{
+              circleColor: COLORS.primary,
+              circleOpacity: 0.78,
+              circleRadius: ["step", ["get", "point_count"], 18, 10, 22, 25, 26, 50, 30],
+              circleStrokeWidth: 2,
+              circleStrokeColor: COLORS.white,
+            }}
+          />
+          <SymbolLayer
+            id="blurred-cluster-count"
+            filter={["has", "point_count"]}
+            style={{
+              textField: ["get", "point_count_abbreviated"],
+              textSize: 13,
+              textColor: COLORS.white,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+          <CircleLayer
+            id="blurred-unclustered-point"
+            filter={["!", ["has", "point_count"]]}
+            style={{
+              circleRadius: 13,
+              circleColor: ["get", "pinColor"],
+              circleOpacity: 0.65,
+              circleBlur: 0.35,
+              circleStrokeWidth: 2,
+              circleStrokeColor: COLORS.white,
+            }}
+          />
+        </ShapeSource>
+      ) : null}
 
-      {discoveryPins.map((pin, index) => {
-        const visibleAvatars = pin.members.slice(0, 2);
-        const extraCount = pin.members.length - visibleAvatars.length;
-        const isSelected = selectedHouseholdId === pin.householdId;
-        const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
-        const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+      {discoveryPins.length > 0 ? (
+        <ShapeSource
+          ref={discoverySourceRef}
+          id="discovery-pins-source"
+          shape={discoveryPinsGeoJSON}
+          cluster
+          clusterRadius={MAP_CLUSTER_RADIUS}
+          clusterMaxZoomLevel={MAP_CLUSTER_MAX_ZOOM}
+          onPress={handleDiscoverySourcePress}
+        >
+          <CircleLayer
+            id="discovery-clusters"
+            filter={["has", "point_count"]}
+            style={{
+              circleColor: COLORS.primary,
+              circleOpacity: 0.94,
+              circleRadius: ["step", ["get", "point_count"], 18, 10, 22, 25, 26, 50, 30],
+              circleStrokeWidth: 2.5,
+              circleStrokeColor: COLORS.white,
+            }}
+          />
+          <SymbolLayer
+            id="discovery-cluster-count"
+            filter={["has", "point_count"]}
+            style={{
+              textField: ["get", "point_count_abbreviated"],
+              textSize: 13,
+              textColor: COLORS.white,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+          <CircleLayer
+            id="discovery-unclustered-point"
+            filter={discoveryUnclusteredFilter}
+            style={{
+              circleRadius: 12,
+              circleColor: ["get", "pinColor"],
+              circleStrokeWidth: 2.5,
+              circleStrokeColor: COLORS.white,
+            }}
+          />
+          <SymbolLayer
+            id="discovery-unclustered-initial"
+            filter={discoveryUnclusteredFilter}
+            style={{
+              textField: ["get", "initial"],
+              textSize: 11,
+              textColor: COLORS.white,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+          <SymbolLayer
+            id="discovery-unclustered-label"
+            filter={discoveryUnclusteredFilter}
+            minZoomLevel={DISCOVERY_PIN_LABEL_MIN_ZOOM}
+            style={{
+              textField: ["get", "shortLabel"],
+              textSize: 11,
+              textOffset: [0, 1.7],
+              textAnchor: "top",
+              textColor: COLORS.ink,
+              textHaloColor: COLORS.surface,
+              textHaloWidth: 1.8,
+              textAllowOverlap: false,
+              textIgnorePlacement: false,
+            }}
+          />
+        </ShapeSource>
+      ) : null}
 
-        return (
-          <MarkerView
-            key={pin.householdId}
-            coordinate={[pin.publicLng, pin.publicLat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <Pressable
-              accessibilityLabel={`${pin.displayLabel}, ${pin.members.length} linked member${pin.members.length === 1 ? "" : "s"}${badgeVis ? `, ${badgeVis.label}` : ""}`}
-              accessibilityRole="button"
-              style={styles.discoveryPinContainer}
-              onPress={() => handleDiscoveryPinPress(pin.householdId)}
-            >
-              <View style={styles.stackedAvatarsRow}>
-                {visibleAvatars.map((member, memberIndex) => {
-                  const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
-                  return (
-                    <MemberAvatar
-                      key={member.userId}
-                      firstName={member.firstName}
-                      avatarUrl={member.avatarUrl}
-                      size={32}
-                      backgroundColor={avatarColor}
-                      style={[
-                        styles.discoveryAvatar,
-                        badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
-                        memberIndex > 0 && styles.discoveryAvatarOverlap,
-                        isSelected && styles.discoveryAvatarSelected,
-                      ]}
-                      textStyle={styles.discoveryAvatarText}
-                    />
-                  );
-                })}
-                {extraCount > 0 ? (
-                  <View style={styles.discoveryExtraBadge}>
-                    <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
-                  </View>
-                ) : null}
-                {badgeVis ? (
-                  <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
-                    <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
-                  </View>
-                ) : pin.isVerifiedLocal ? (
-                  <View style={styles.verifiedPinDot}>
-                    <Ionicons name="checkmark" size={9} color="#FFFFFF" />
-                  </View>
-                ) : null}
-              </View>
-              <View
-                style={[
-                  styles.pinLabelPill,
-                  badgeVis && { borderColor: badgeVis.ringColor },
-                  isSelected && styles.pinLabelPillSelected,
-                ]}
+      {gujaratPins.length > 0 ? (
+        <ShapeSource
+          ref={gujaratSourceRef}
+          id="gujarat-pins-source"
+          shape={gujaratPinsGeoJSON}
+          cluster
+          clusterRadius={MAP_CLUSTER_RADIUS}
+          clusterMaxZoomLevel={MAP_CLUSTER_MAX_ZOOM}
+          onPress={handleGujaratSourcePress}
+        >
+          <CircleLayer
+            id="gujarat-clusters"
+            filter={["has", "point_count"]}
+            style={{
+              circleColor: COLORS.amber,
+              circleOpacity: 0.94,
+              circleRadius: ["step", ["get", "point_count"], 18, 10, 22, 25, 26, 50, 30],
+              circleStrokeWidth: 2.5,
+              circleStrokeColor: COLORS.white,
+            }}
+          />
+          <SymbolLayer
+            id="gujarat-cluster-count"
+            filter={["has", "point_count"]}
+            style={{
+              textField: ["get", "point_count_abbreviated"],
+              textSize: 13,
+              textColor: COLORS.white,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+          <CircleLayer
+            id="gujarat-unclustered-point"
+            filter={gujaratUnclusteredFilter}
+            style={{
+              circleRadius: 12,
+              circleColor: ["get", "pinColor"],
+              circleStrokeWidth: 2.5,
+              circleStrokeColor: COLORS.white,
+            }}
+          />
+          <SymbolLayer
+            id="gujarat-unclustered-initial"
+            filter={gujaratUnclusteredFilter}
+            style={{
+              textField: ["get", "initial"],
+              textSize: 11,
+              textColor: COLORS.white,
+              textAllowOverlap: true,
+              textIgnorePlacement: true,
+            }}
+          />
+          <SymbolLayer
+            id="gujarat-unclustered-label"
+            filter={gujaratUnclusteredFilter}
+            minZoomLevel={GUJARAT_PIN_LABEL_MIN_ZOOM}
+            style={{
+              textField: ["get", "shortLabel"],
+              textSize: 11,
+              textOffset: [0, 1.7],
+              textAnchor: "top",
+              textColor: COLORS.ink,
+              textHaloColor: COLORS.surface,
+              textHaloWidth: 1.8,
+              textAllowOverlap: false,
+              textIgnorePlacement: false,
+            }}
+          />
+        </ShapeSource>
+      ) : null}
+
+      {selectedDiscoveryEntry
+        ? (() => {
+            const { pin, index } = selectedDiscoveryEntry;
+            const visibleAvatars = pin.members.slice(0, 2);
+            const extraCount = pin.members.length - visibleAvatars.length;
+            const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+            const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+            return (
+              <MarkerView
+                key={`selected-discovery-${pin.householdId}`}
+                coordinate={[pin.publicLng, pin.publicLat]}
+                anchor={{ x: 0.5, y: 0.5 }}
+                allowOverlap
               >
-                <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
-                  {getShortHouseholdLabel(pin.displayLabel)}
-                </Text>
-              </View>
-            </Pressable>
-          </MarkerView>
-        );
-      })}
+                <Pressable
+                  accessibilityLabel={`${pin.displayLabel}, ${pin.members.length} linked member${pin.members.length === 1 ? "" : "s"}${badgeVis ? `, ${badgeVis.label}` : ""}`}
+                  accessibilityRole="button"
+                  style={styles.discoveryPinContainer}
+                  onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                >
+                  <View style={styles.stackedAvatarsRow}>
+                    {visibleAvatars.map((member, memberIndex) => {
+                      const avatarColor =
+                        MAP_PIN_PALETTE[(index + memberIndex) % MAP_PIN_PALETTE.length];
+                      return (
+                        <MemberAvatar
+                          key={member.userId}
+                          firstName={member.firstName}
+                          avatarUrl={member.avatarUrl}
+                          size={34}
+                          backgroundColor={avatarColor}
+                          style={[
+                            styles.discoveryAvatar,
+                            badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
+                            memberIndex > 0 && styles.discoveryAvatarOverlap,
+                            styles.discoveryAvatarSelected,
+                          ]}
+                          textStyle={styles.discoveryAvatarText}
+                        />
+                      );
+                    })}
+                    {extraCount > 0 ? (
+                      <View style={styles.discoveryExtraBadge}>
+                        <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
+                      </View>
+                    ) : null}
+                    {badgeVis ? (
+                      <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
+                        <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
+                      </View>
+                    ) : pin.isVerifiedLocal ? (
+                      <View style={styles.verifiedPinDot}>
+                        <Ionicons name="checkmark" size={9} color="#FFFFFF" />
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={[styles.pinLabelPill, styles.pinLabelPillSelected]}>
+                    <Text style={[styles.pinLabelText, styles.pinLabelTextSelected]}>
+                      {getShortHouseholdLabel(pin.displayLabel)}
+                    </Text>
+                  </View>
+                </Pressable>
+              </MarkerView>
+            );
+          })()
+        : null}
 
-      {gujaratPins.map((pin, index) => {
-        const visibleAvatars = pin.members.slice(0, 2);
-        const extraCount = pin.members.length - visibleAvatars.length;
-        const isSelected = selectedHouseholdId === pin.householdId;
-        const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
-        const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
-
-        return (
-          <MarkerView
-            key={pin.pinId}
-            coordinate={[pin.lng, pin.lat]}
-            anchor={{ x: 0.5, y: 0.5 }}
-            allowOverlap
-          >
-            <Pressable
-              accessibilityLabel={`${pin.displayLabel} in ${pin.hometownName}${badgeVis ? `, ${badgeVis.label}` : ""}`}
-              accessibilityRole="button"
-              style={styles.discoveryPinContainer}
-              onPress={() => handleDiscoveryPinPress(pin.householdId)}
-            >
-              <View style={styles.stackedAvatarsRow}>
-                {visibleAvatars.map((member, memberIndex) => {
-                  const avatarColor = PIN_PALETTE[(index + memberIndex) % PIN_PALETTE.length];
-                  return (
-                    <MemberAvatar
-                      key={member.userId}
-                      firstName={member.firstName}
-                      avatarUrl={member.avatarUrl}
-                      size={32}
-                      backgroundColor={avatarColor}
-                      style={[
-                        styles.discoveryAvatar,
-                        badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
-                        memberIndex > 0 && styles.discoveryAvatarOverlap,
-                        isSelected && styles.discoveryAvatarSelected,
-                      ]}
-                      textStyle={styles.discoveryAvatarText}
-                    />
-                  );
-                })}
-                {extraCount > 0 ? (
-                  <View style={styles.discoveryExtraBadge}>
-                    <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
-                  </View>
-                ) : null}
-                {badgeVis ? (
-                  <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
-                    <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
-                  </View>
-                ) : pin.isMultiOriginHousehold ? (
-                  <View style={styles.multiOriginPinDot}>
-                    <Ionicons name="git-branch" size={8} color="#FFFFFF" />
-                  </View>
-                ) : pin.isVerifiedLocal ? (
-                  <View style={styles.verifiedPinDot}>
-                    <Ionicons name="checkmark" size={9} color="#FFFFFF" />
-                  </View>
-                ) : null}
-              </View>
-              <View
-                style={[
-                  styles.pinLabelPill,
-                  styles.gujaratPinLabelPill,
-                  badgeVis && { borderColor: badgeVis.ringColor },
-                  isSelected && styles.pinLabelPillSelected,
-                ]}
+      {selectedGujaratEntry
+        ? (() => {
+            const { pin, index } = selectedGujaratEntry;
+            const visibleAvatars = pin.members.slice(0, 2);
+            const extraCount = pin.members.length - visibleAvatars.length;
+            const badge = connectionBadgesByHouseholdId?.[pin.householdId] ?? null;
+            const badgeVis = badge ? CONNECTION_BADGE_VISUALS[badge] : null;
+            return (
+              <MarkerView
+                key={`selected-gujarat-${pin.pinId}`}
+                coordinate={[pin.lng, pin.lat]}
+                anchor={{ x: 0.5, y: 0.5 }}
+                allowOverlap
               >
-                <Text style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}>
-                  {getShortHouseholdLabel(pin.displayLabel)}
-                </Text>
-              </View>
-            </Pressable>
-          </MarkerView>
-        );
-      })}
+                <Pressable
+                  accessibilityLabel={`${pin.displayLabel} in ${pin.hometownName}${badgeVis ? `, ${badgeVis.label}` : ""}`}
+                  accessibilityRole="button"
+                  style={styles.discoveryPinContainer}
+                  onPress={() => handleDiscoveryPinPress(pin.householdId)}
+                >
+                  <View style={styles.stackedAvatarsRow}>
+                    {visibleAvatars.map((member, memberIndex) => {
+                      const avatarColor =
+                        MAP_PIN_PALETTE[(index + memberIndex) % MAP_PIN_PALETTE.length];
+                      return (
+                        <MemberAvatar
+                          key={member.userId}
+                          firstName={member.firstName}
+                          avatarUrl={member.avatarUrl}
+                          size={34}
+                          backgroundColor={avatarColor}
+                          style={[
+                            styles.discoveryAvatar,
+                            badgeVis && { borderColor: badgeVis.ringColor, borderWidth: 2.5 },
+                            memberIndex > 0 && styles.discoveryAvatarOverlap,
+                            styles.discoveryAvatarSelected,
+                          ]}
+                          textStyle={styles.discoveryAvatarText}
+                        />
+                      );
+                    })}
+                    {extraCount > 0 ? (
+                      <View style={styles.discoveryExtraBadge}>
+                        <Text style={styles.discoveryExtraText}>+{extraCount}</Text>
+                      </View>
+                    ) : null}
+                    {badgeVis ? (
+                      <View style={[styles.connectionPinDot, { backgroundColor: badgeVis.dotBg }]}>
+                        <Ionicons name={badgeVis.icon} size={9} color="#FFFFFF" />
+                      </View>
+                    ) : pin.isMultiOriginHousehold ? (
+                      <View style={styles.multiOriginPinDot}>
+                        <Ionicons name="git-branch" size={8} color="#FFFFFF" />
+                      </View>
+                    ) : pin.isVerifiedLocal ? (
+                      <View style={styles.verifiedPinDot}>
+                        <Ionicons name="checkmark" size={9} color="#FFFFFF" />
+                      </View>
+                    ) : null}
+                  </View>
+                  <View
+                    style={[
+                      styles.pinLabelPill,
+                      styles.gujaratPinLabelPill,
+                      styles.pinLabelPillSelected,
+                    ]}
+                  >
+                    <Text style={[styles.pinLabelText, styles.pinLabelTextSelected]}>
+                      {getShortHouseholdLabel(pin.displayLabel)}
+                    </Text>
+                  </View>
+                </Pressable>
+              </MarkerView>
+            );
+          })()
+        : null}
+
       {mapRegion === "san_antonio"
         ? communityPins.map((pin) => {
             const meta = COMMUNITY_PIN_CATEGORY_META[pin.category];
             const isSelected = selectedCommunityPinId === pin.id;
+            const showLabel = isSelected || currentZoom >= COMMUNITY_PIN_LABEL_MIN_ZOOM;
             return (
               <MarkerView
                 key={`community-pin-${pin.id}`}
@@ -736,18 +1146,20 @@ export function MapCanvas({
                   >
                     <Ionicons
                       name={meta.ionicon as ComponentProps<typeof Ionicons>["name"]}
-                      size={14}
+                      size={13}
                       color="#FFFFFF"
                     />
                   </View>
-                  <View style={[styles.pinLabelPill, isSelected && styles.pinLabelPillSelected]}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}
-                    >
-                      {pin.name.slice(0, 16)}
-                    </Text>
-                  </View>
+                  {showLabel ? (
+                    <View style={[styles.pinLabelPill, isSelected && styles.pinLabelPillSelected]}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.pinLabelText, isSelected && styles.pinLabelTextSelected]}
+                      >
+                        {pin.name.slice(0, 16)}
+                      </Text>
+                    </View>
+                  ) : null}
                 </Pressable>
               </MarkerView>
             );
@@ -807,67 +1219,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 4,
   },
-  blurredPinWrapper: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  blurredAvatarBackdrop: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 2,
-    borderColor: COLORS.white,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    shadowColor: COLORS.ink,
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
-  blurredAvatarVeil: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: "rgba(255, 248, 246, 0.44)",
-  },
-  stackedCountBadge: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
-    backgroundColor: COLORS.ink,
-    borderWidth: 1.5,
-    borderColor: COLORS.white,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 3,
-  },
-  stackedCountText: {
-    color: COLORS.white,
-    fontSize: 9,
-    fontWeight: "700",
-  },
-  pinLockDot: {
-    position: "absolute",
-    bottom: 0,
-    right: 2,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   discoveryPinContainer: {
     alignItems: "center",
     gap: 2,
@@ -877,9 +1228,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   discoveryAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     borderWidth: 2,
     borderColor: COLORS.white,
     alignItems: "center",
@@ -1082,9 +1433,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   communityPinBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 9,
     borderWidth: 2,
     borderColor: COLORS.white,
     alignItems: "center",
