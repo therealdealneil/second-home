@@ -1901,5 +1901,34 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { detail: "opaque/credential" },
     });
     expect(queryOnlyEvent.extra).toEqual({ detail: "[REDACTED]" });
+
+    // Encoded phone numbers in URL hostnames must be decoded and scrubbed while preserving port
+    const encodedPhoneHostEvent = scrubSentryEvent({
+      request: { url: "https://%31%32%31%30%35%35%35%30%31%39%39.example.test:8443/path" },
+    });
+    expect(encodedPhoneHostEvent.request?.url).toBe(
+      "https://[PHONE_REDACTED].example.test:8443/path",
+    );
+
+    // %% escape must not consume a parameter; %j must be recognized as a sensitive parameter
+    const escapedPercentEvent = scrubSentryEvent({
+      logentry: {
+        message: "%%s token=%o",
+        params: [{ value: "opaqueSecret" }],
+      },
+      extra: { copy: "opaqueSecret" },
+    });
+    expect(escapedPercentEvent.logentry?.params).toEqual(["[REDACTED]"]);
+    expect(escapedPercentEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    const jsonSpecEvent = scrubSentryEvent({
+      logentry: {
+        message: "token=%j",
+        params: [{ value: "opaqueSecret" }],
+      },
+      extra: { copy: "opaqueSecret" },
+    });
+    expect(jsonSpecEvent.logentry?.params).toEqual(["[REDACTED]"]);
+    expect(jsonSpecEvent.extra).toEqual({ copy: "[REDACTED]" });
   });
 });

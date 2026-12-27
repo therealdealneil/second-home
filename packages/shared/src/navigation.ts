@@ -1219,10 +1219,14 @@ export function scrubUrlOrQueryString(
           }
         }
       }
-      safeAuthority = scrubSensitiveText(
-        atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1),
-        activeTracker,
-      );
+      const rawHostPort = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
+      const portColonIdx = rawHostPort.lastIndexOf(":");
+      const hasPort = portColonIdx !== -1 && /^\d+$/.test(rawHostPort.slice(portColonIdx + 1));
+      const rawHost = hasPort ? rawHostPort.slice(0, portColonIdx) : rawHostPort;
+      const portSuffix = hasPort ? rawHostPort.slice(portColonIdx) : "";
+      const decodedHost = safeDecodeComponent(rawHost);
+      const scrubbedHost = scrubSensitiveText(decodedHost, activeTracker);
+      safeAuthority = `${scrubbedHost}${portSuffix}`;
       safePathPart =
         pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart), activeTracker);
     } else {
@@ -1628,11 +1632,14 @@ function redactCorrelatedValue(
 
 function collectSensitiveTemplateParamIndices(template: string, paramsLength: number): Set<number> {
   const sensitiveIndices = new Set<number>();
-  const placeholderRegex = /%[csdifoO]|\{(\d+)\}/g;
+  const placeholderRegex = /%%|%[csdifjoO]|\{(\d+)\}/g;
   let seqIdx = 0;
   let match: RegExpExecArray | null;
   while ((match = placeholderRegex.exec(template)) !== null) {
     const spec = match[0];
+    if (spec === "%%") {
+      continue;
+    }
     const targetIdx = match[1] !== undefined ? Number(match[1]) : seqIdx++;
     if (spec === "%c" || targetIdx >= paramsLength) {
       continue;
@@ -1669,7 +1676,7 @@ function runScrubSentryBreadcrumbPass<
     rawArgs &&
     rawArgs.length > 0 &&
     typeof rawArgs[0] === "string" &&
-    /%[csdifoO]/.test(rawArgs[0])
+    /%[csdifjoO]/.test(rawArgs[0])
   ) {
     const resolvedFromArgs = formatLogEntryTemplate(rawArgs[0], rawArgs.slice(1));
     const argsResult = scrubTelemetryTextWithRemoved(resolvedFromArgs, 0, tracker);
@@ -1802,7 +1809,10 @@ function safeParamString(val: unknown): string {
 
 function formatLogEntryTemplate(template: string, params: unknown[]): string {
   let idx = 0;
-  return template.replace(/%[csdifoO]|\{(\d+)\}/g, (match, indexStr) => {
+  return template.replace(/%%|%[csdifjoO]|\{(\d+)\}/g, (match, indexStr) => {
+    if (match === "%%") {
+      return "%";
+    }
     if (indexStr !== undefined) {
       const index = Number(indexStr);
       return index < params.length ? safeParamString(params[index]) : match;
@@ -1810,6 +1820,16 @@ function formatLogEntryTemplate(template: string, params: unknown[]): string {
     const val = idx < params.length ? params[idx++] : undefined;
     if (match === "%c") {
       return val !== undefined ? "" : match;
+    }
+    if (match === "%j") {
+      if (val === undefined) {
+        return match;
+      }
+      try {
+        return JSON.stringify(val) ?? safeParamString(val);
+      } catch {
+        return safeParamString(val);
+      }
     }
     return val !== undefined ? safeParamString(val) : match;
   });

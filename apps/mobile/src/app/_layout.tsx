@@ -1,4 +1,4 @@
-import { createScopedSentryScrubbers, scrubSentryLog } from "@second-home/shared";
+import { createScopedSentryScrubbers } from "@second-home/shared";
 import * as Sentry from "@sentry/react-native";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -11,7 +11,7 @@ import { warmUpDeviceAttestation } from "@/lib/attestation";
 import { subscribeToNotificationResponses } from "@/lib/notifications";
 import { AppFlowProvider } from "@/state/AppFlowContext";
 
-const { scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
+const { scrubBreadcrumb, scrubEvent, scrubLog, scrubSpan } = createScopedSentryScrubbers();
 
 Sentry.init({
   dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
@@ -30,7 +30,7 @@ Sentry.init({
       ? null
       : scrubBreadcrumb(breadcrumb),
   beforeSendSpan: (span) => scrubSpan(span),
-  beforeSendLog: (log) => scrubSentryLog(log),
+  beforeSendLog: (log) => scrubLog(log),
 });
 
 function NotificationNavigationBridge() {
