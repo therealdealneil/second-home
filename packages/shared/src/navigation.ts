@@ -540,7 +540,14 @@ function recordRemovedSecret(
   isAuthSchemeValue = false,
   depth = 0,
 ): void {
-  if (depth >= 8 || !raw || raw.length < 2 || raw === "[REDACTED]" || raw === "%5BREDACTED%5D") {
+  if (
+    depth >= 8 ||
+    !raw ||
+    raw.length < 2 ||
+    raw === "[REDACTED]" ||
+    raw === "%5BREDACTED%5D" ||
+    raw.includes("[REDACTED")
+  ) {
     return;
   }
   tracker.removed.add(raw);
@@ -673,13 +680,30 @@ function scrubSensitiveStructuredAssignments(
   return result + input.slice(lastCopy);
 }
 
-function replaceRepeatedSecrets(text: string, removed: Set<string>): string {
+function replaceRepeatedSecrets(
+  text: string,
+  removed: Set<string>,
+  skipFormattedPatterns = false,
+): string {
   if (removed.size === 0) {
     return text;
   }
   let result = text;
   const candidates = Array.from(removed)
-    .filter((s) => s.length >= 4 && result.includes(s))
+    .filter((s) => {
+      if (s.length < 4 || !result.includes(s)) {
+        return false;
+      }
+      if (
+        skipFormattedPatterns &&
+        (/^(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\s+/i.test(s) ||
+          /^-?\d{1,3}\.\d{4,}$/.test(s) ||
+          /^\+?[0-9().\s-]{7,20}$/.test(s))
+      ) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => b.length - a.length);
   for (const secret of candidates) {
     const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -694,15 +718,19 @@ function scrubTelemetryTextWithRemoved(
   depth = 0,
   tracker: TelemetryRedactionTracker = createRedactionTracker(),
 ): { text: string; removed: Set<string>; wholeValueRedacted: boolean } {
+  const effectiveInput =
+    depth === 0 && tracker.removed.size > 0
+      ? replaceRepeatedSecrets(input, tracker.removed, true)
+      : input;
   const scrubbedJson =
     depth >= 2
-      ? isJsonShapedString(input.trim())
+      ? isJsonShapedString(effectiveInput.trim())
         ? (() => {
             tracker.wholeValueRedacted = true;
             return "[REDACTED]";
           })()
         : null
-      : scrubSerializedJsonIfApplicable(input, tracker);
+      : scrubSerializedJsonIfApplicable(effectiveInput, tracker);
   if (scrubbedJson !== null) {
     return {
       text:
@@ -713,7 +741,7 @@ function scrubTelemetryTextWithRemoved(
       wholeValueRedacted: tracker.wholeValueRedacted,
     };
   }
-  const withScrubbedInlineJson = scrubInlineJsonObjects(input, depth, tracker);
+  const withScrubbedInlineJson = scrubInlineJsonObjects(effectiveInput, depth, tracker);
   const withScrubbedUrls = withScrubbedInlineJson.replace(/\S+/g, (token) => {
     if (!token.includes("?") && !token.includes("#") && !token.includes("//")) {
       return token;
@@ -743,7 +771,7 @@ function scrubTelemetryTextWithRemoved(
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
     `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)[ \\t]*([:=])[ \\t]*` +
-      `(\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|${digestParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)|[^\\s"'&,;)}\\]]+)`,
+      `(\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|${digestParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|${unquotedValue})|${unquotedValue})`,
     "gi",
   );
   const keyEqualsRegex = new RegExp(
@@ -779,7 +807,7 @@ function scrubTelemetryTextWithRemoved(
           v === "[PHONE_REDACTED]" ||
           v === "[COORD_REDACTED]"
         ) {
-          return match;
+          return isSensitiveTelemetryKey(k) ? `${k}=${v}` : match;
         }
         if (isSensitiveTelemetryKey(k)) {
           recordRemovedSecret(tracker, v);
@@ -1450,10 +1478,7 @@ export function scrubSentryBreadcrumb<
       rawArgs.length - 1,
     );
     for (const argIdx of sensitiveArgIndices) {
-      const val = asStringValue(rawArgs[argIdx + 1]);
-      if (val !== undefined) {
-        recordRemovedSecret(tracker, val);
-      }
+      collectSensitiveScalars(rawArgs[argIdx + 1], tracker);
     }
     if (argsResult.text !== resolvedFromArgs || sensitiveArgIndices.size > 0) {
       scrubbedMessage = argsResult.text;
@@ -1488,7 +1513,11 @@ export function scrubSentryBreadcrumb<
   }
 
   if (scrubbedMessage !== undefined && tracker.removed.size > 0) {
-    scrubbedMessage = scrubTelemetryTextWithRemoved(scrubbedMessage, 0, tracker).text;
+    const sourceMessage =
+      rawMessage !== undefined && scrubbedMessage === rawResult?.text
+        ? rawMessage
+        : scrubbedMessage;
+    scrubbedMessage = scrubTelemetryTextWithRemoved(sourceMessage, 0, tracker).text;
   }
 
   return {
@@ -1637,10 +1666,7 @@ export function scrubSentryEvent<
               : new Set<number>();
           if (Array.isArray(event.logentry.params)) {
             for (const pIdx of sensitiveParamIndices) {
-              const val = asStringValue(event.logentry.params[pIdx]);
-              if (val !== undefined) {
-                recordRemovedSecret(logEntryTracker, val);
-              }
+              collectSensitiveScalars(event.logentry.params[pIdx], logEntryTracker);
             }
           }
           let scrubbedParams = Array.isArray(event.logentry.params)
@@ -1828,7 +1854,7 @@ export function scrubSentryEvent<
               ? { headers: sanitizeTelemetryContext(event.request.headers, undefined, 0, tracker) }
               : {}),
             ...(event.request.cookies !== undefined
-              ? { cookies: sanitizeTelemetryContext(event.request.cookies, undefined, 0, tracker) }
+              ? { cookies: sanitizeTelemetryContext(event.request.cookies, "cookie", 0, tracker) }
               : {}),
             ...(event.request.data !== undefined
               ? { data: sanitizeTelemetryContext(event.request.data, undefined, 0, tracker) }
@@ -1872,8 +1898,8 @@ export function scrubSentryEvent<
 
   return {
     ...scrubbed,
-    ...(typeof scrubbed.message === "string"
-      ? { message: scrubTelemetryTextWithRemoved(scrubbed.message, 0, tracker).text }
+    ...(rawEventMessage !== undefined
+      ? { message: scrubTelemetryTextWithRemoved(rawEventMessage, 0, tracker).text }
       : {}),
     ...(typeof scrubbed.transaction === "string"
       ? { transaction: scrubUrlOrQueryString(scrubbed.transaction, 0, tracker) }
@@ -2068,8 +2094,8 @@ export function scrubSentryLog<
     );
   }
 
-  if (scrubbedMessage !== undefined && tracker.removed.size > 0) {
-    scrubbedMessage = scrubTelemetryTextWithRemoved(scrubbedMessage, 0, tracker).text;
+  if (rawMessage !== undefined && tracker.removed.size > 0) {
+    scrubbedMessage = scrubTelemetryTextWithRemoved(rawMessage, 0, tracker).text;
   }
 
   return {

@@ -24,6 +24,7 @@ Sentry.init({
   dataCollection: SENTRY_WEB_DATA_COLLECTION,
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
   beforeSend: (event) => getRequestScrubbers().scrubEvent(event),
+  beforeSendTransaction: (event) => getRequestScrubbers().scrubEvent(event),
   beforeBreadcrumb: (breadcrumb) => getRequestScrubbers().scrubBreadcrumb(breadcrumb),
   beforeSendSpan: (span) => scrubSentrySpan(span),
   beforeSendLog: (log) => scrubSentryLog(log),

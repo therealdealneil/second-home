@@ -579,10 +579,7 @@ describe("mobile safety & telemetry helpers", () => {
     expect(credsAndCookiesEvent.request?.url).toBe(
       "https://example.com:8443/map?payload=%7B%22token%22%3A%22%5BREDACTED%5D%22%7D&page=1",
     );
-    expect(credsAndCookiesEvent.request?.cookies).toEqual({
-      phone_e164: "[REDACTED]",
-      theme: "light",
-    });
+    expect(credsAndCookiesEvent.request?.cookies).toBe("[REDACTED]");
     expect(credsAndCookiesEvent.extra?.hostOnlyUrl).toBe("https://example.com");
 
     // Regression: protocol-relative authority credentials, fragment-only refs, depth-limited JSON
@@ -1506,5 +1503,34 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(multiWordParamLog.attributes?.["sentry.message.parameter.0"]).toBe("[REDACTED]");
     expect(multiWordParamLog.attributes?.["sentry.message.parameter.1"]).toBe("safe");
+
+    const multiWordPasswordLog = scrubSentryLog({
+      message: "password=garden rose waterfall",
+      attributes: {
+        password: "garden rose waterfall",
+        ok: "safe",
+      },
+    });
+    expect(multiWordPasswordLog.message).toBe("password=[REDACTED]");
+    expect(multiWordPasswordLog.attributes).toEqual({ password: "[REDACTED]", ok: "safe" });
+
+    const sensitiveObjectParamEvent = scrubSentryEvent({
+      logentry: {
+        message: "token=%o",
+        params: [{ value: "opaqueSecret" }],
+      },
+      extra: { copy: "opaqueSecret", ok: "safe" },
+    });
+    expect(sensitiveObjectParamEvent.logentry?.params).toEqual(["[REDACTED]"]);
+    expect(sensitiveObjectParamEvent.extra).toEqual({ copy: "[REDACTED]", ok: "safe" });
+
+    const cookieEvent = scrubSentryEvent({
+      request: {
+        cookies: { sid: "opaque-session" },
+      },
+      extra: { copy: "opaque-session" },
+    });
+    expect(cookieEvent.request?.cookies).toBe("[REDACTED]");
+    expect(cookieEvent.extra).toEqual({ copy: "[REDACTED]" });
   });
 });

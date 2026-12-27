@@ -24,6 +24,7 @@ Sentry.init({
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
   beforeSend: (event) => scrubEvent(event),
+  beforeSendTransaction: (event) => scrubEvent(event),
   beforeBreadcrumb: (breadcrumb) =>
     breadcrumb.category === "touch" || breadcrumb.category === "ui.multiClick"
       ? null
