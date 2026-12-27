@@ -373,7 +373,14 @@ function addTrackedSecret(
   if (tracker.collectionOverflowed) {
     return false;
   }
-  const nextBytes = (tracker.totalSecretBytes ?? 0) + secret.length;
+  if (tracker.totalSecretBytes === undefined) {
+    let bytes = 0;
+    for (const existing of tracker.removed) {
+      bytes += existing.length;
+    }
+    tracker.totalSecretBytes = bytes;
+  }
+  const nextBytes = tracker.totalSecretBytes + secret.length;
   if (tracker.removed.size >= maxSecrets || nextBytes > maxBytes) {
     markTrackerOverflow(tracker);
     return false;
@@ -629,7 +636,7 @@ function recordRemovedSecret(
   }
   addTrackedSecret(tracker, raw);
   const trimmedCoord = raw.trim();
-  if (/^[+-]?\d{1,3}\.\d+$/.test(trimmedCoord)) {
+  if (/^[+-]?(?:\d{1,3}\.\d+|(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+)$/.test(trimmedCoord)) {
     recordCoordMatch(tracker, trimmedCoord);
   }
   const digits = raw.replace(/\D/g, "");
@@ -2218,6 +2225,7 @@ function runScrubSentryEventPass<
             removed: tracker.removed,
             wholeValueRedacted: forceRedactLogParams,
             collectionOverflowed: tracker.collectionOverflowed,
+            totalSecretBytes: tracker.totalSecretBytes,
           };
           const rawLogEntryMsg =
             event.logentry.formatted ??
@@ -2272,6 +2280,9 @@ function runScrubSentryEventPass<
           }
           if (logEntryTracker.collectionOverflowed) {
             tracker.collectionOverflowed = true;
+          }
+          if (logEntryTracker.totalSecretBytes !== undefined) {
+            tracker.totalSecretBytes = logEntryTracker.totalSecretBytes;
           }
           return {
             logentry: {
@@ -2913,11 +2924,8 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   };
   const hasRetentionOverflow = (): boolean => {
     for (const entry of seededUrlSecrets.values()) {
-      if (entry.overflowed) {
-        if (breadcrumbSeq < entry.expiresAtSeq) {
-          return true;
-        }
-        entry.overflowed = false;
+      if (entry.overflowed && breadcrumbSeq < entry.expiresAtSeq) {
+        return true;
       }
     }
     for (const entry of breadcrumbRings) {
@@ -3005,6 +3013,8 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       const existingSeed = seededUrlSecrets.get(url);
       if (existingSeed) {
         existingSeed.expiresAtSeq = breadcrumbSeq + maxTrackedBreadcrumbs;
+        seededUrlSecrets.delete(url);
+        seededUrlSecrets.set(url, existingSeed);
         return;
       }
       const tracker = createRedactionTracker();

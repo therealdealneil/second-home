@@ -2807,6 +2807,34 @@ describe("mobile safety & telemetry helpers", () => {
     expect(seedExpiryScrubbers.scrubEvent({ message: "after window" }).message).toBe(
       "after window",
     );
+    // Reseeding an expired malformed URL must restore fail-closed overflow protection
+    seedExpiryScrubbers.seedUrl("/map?q=%7B%22a%22%3A1");
+    expect(seedExpiryScrubbers.scrubEvent({ message: "after reseed" }).message).toBe("[REDACTED]");
+
+    // Exponent-form coordinate values must normalize and redact numeric copies
+    const expCoordEvent = scrubSentryEvent({
+      extra: {
+        lat: "2.95215e1",
+        copy: 29.5215,
+      },
+    });
+    expect(expCoordEvent.extra).toEqual({
+      lat: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Shared byte accounting across event message and logentry must trigger overflow past 65,536 bytes
+    const largeTokenA = "A".repeat(40000);
+    const largeTokenB = "B".repeat(40000);
+    const overflowLogEntryEvent = scrubSentryEvent({
+      message: `token=${largeTokenA}`,
+      logentry: {
+        message: `secret=${largeTokenB}`,
+      },
+      extra: { safe: "keep-if-not-overflowed" },
+    });
+    expect(overflowLogEntryEvent.message).toBe("[REDACTED]");
+    expect(overflowLogEntryEvent.extra).toEqual({ "[REDACTED]": "[REDACTED]" });
 
     // 100 normal map coordinate breadcrumbs must not trigger false 512-secret overflow
     const mapUsageScrubbers = createScopedSentryScrubbers(100);
