@@ -1578,5 +1578,37 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(cookieHeaderEvent.message).toBe("Cookie: [REDACTED]\nHost: example.com");
     expect(cookieHeaderEvent.extra).toEqual({ copy: "[REDACTED]", ok: "safe" });
+
+    // Single-pass template formatting must not interpret {1} inside a substituted %s parameter
+    const nestedPlaceholderBreadcrumb = scrubSentryBreadcrumb({
+      message: "left=%s right=%s",
+      data: {
+        arguments: ["left=%s right=%s", "{1}", "+14155552671"],
+      },
+    });
+    expect(nestedPlaceholderBreadcrumb.message).toBe("left={1} right=[PHONE_REDACTED]");
+
+    // Sensitive keys must be checked before preserving correlation IDs
+    const sensitiveTraceIdEvent = scrubSentryEvent({
+      extra: {
+        "session_token.trace_id": "abcdefabcdefabcdefabcdefabcdefab",
+        "sentry.trace_id": "1234567890abcdef1234567890abcdef",
+        copy: "abcdefabcdefabcdefabcdefabcdefab",
+      },
+    });
+    expect(sensitiveTraceIdEvent.extra).toEqual({
+      "session_token.trace_id": "[REDACTED]",
+      "sentry.trace_id": "1234567890abcdef1234567890abcdef",
+      copy: "[REDACTED]",
+    });
+
+    // Correlation redaction must match original field values against the complete tracker
+    const partialShadowEvent = scrubSentryEvent({
+      message: "token=alpha",
+      extra: { copy: "alpha omega" },
+      request: { data: { password: "alpha omega" } },
+    });
+    expect(partialShadowEvent.extra).toEqual({ copy: "[REDACTED]" });
+    expect(partialShadowEvent.request?.data).toEqual({ password: "[REDACTED]" });
   });
 });

@@ -2,11 +2,10 @@ import {
   SENTRY_WEB_DATA_COLLECTION,
   createScopedSentryScrubbers,
   scrubSentryLog,
-  scrubSentrySpan,
 } from "@second-home/shared";
 import * as Sentry from "@sentry/nextjs";
 
-const { scrubBreadcrumb, scrubEvent } = createScopedSentryScrubbers();
+const { scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
 
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
@@ -16,7 +15,7 @@ Sentry.init({
   beforeSend: (event) => scrubEvent(event),
   beforeSendTransaction: (event) => scrubEvent(event),
   beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
-  beforeSendSpan: (span) => scrubSentrySpan(span),
+  beforeSendSpan: (span) => scrubSpan(span),
   beforeSendLog: (log) => scrubSentryLog(log),
 });
 
