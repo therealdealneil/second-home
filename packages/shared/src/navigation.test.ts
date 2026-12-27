@@ -1416,5 +1416,28 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { detail: "opaqueCredential", ok: "safe" },
     });
     expect(laterScopedEvent.extra).toEqual({ detail: "[REDACTED]", ok: "safe" });
+
+    const ringScoped = createScopedSentryScrubbers();
+    const retainedBreadcrumbs = [
+      ringScoped.scrubBreadcrumb({ message: "credentialAlpha" }),
+      ringScoped.scrubBreadcrumb({ message: "Bearer credentialAlpha" }),
+    ];
+    for (let idx = 0; idx < 65; idx++) {
+      retainedBreadcrumbs.push(
+        ringScoped.scrubBreadcrumb({ message: `Bearer distinctSecretValue${idx}` }),
+      );
+    }
+    const postEvictionEvent = ringScoped.scrubEvent({
+      breadcrumbs: retainedBreadcrumbs,
+    });
+    expect(postEvictionEvent.breadcrumbs?.[0]?.message).toBe("[REDACTED]");
+
+    const dynamicKeyEvent = scrubSentryEvent({
+      message: "Bearer opaqueCredential",
+      extra: { cache: { opaqueCredential: "safe" } },
+      breadcrumbs: [{ data: { opaqueCredential: "safe" } }],
+    });
+    expect(dynamicKeyEvent.extra).toEqual({ cache: { "[REDACTED]": "safe" } });
+    expect(dynamicKeyEvent.breadcrumbs?.[0]?.data).toEqual({ "[REDACTED]": "safe" });
   });
 });

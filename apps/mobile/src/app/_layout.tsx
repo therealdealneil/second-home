@@ -1,9 +1,4 @@
-import {
-  scrubSentryBreadcrumb,
-  scrubSentryEvent,
-  scrubSentryLog,
-  scrubSentrySpan,
-} from "@second-home/shared";
+import { createScopedSentryScrubbers, scrubSentryLog, scrubSentrySpan } from "@second-home/shared";
 import * as Sentry from "@sentry/react-native";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -16,6 +11,8 @@ import { warmUpDeviceAttestation } from "@/lib/attestation";
 import { subscribeToNotificationResponses } from "@/lib/notifications";
 import { AppFlowProvider } from "@/state/AppFlowContext";
 
+const { scrubBreadcrumb, scrubEvent } = createScopedSentryScrubbers();
+
 Sentry.init({
   dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
   environment: process.env.EXPO_PUBLIC_APP_ENV ?? (__DEV__ ? "development" : "production"),
@@ -26,8 +23,8 @@ Sentry.init({
   integrations: [Sentry.mobileReplayIntegration()],
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
-  beforeSend: (event) => scrubSentryEvent(event),
-  beforeBreadcrumb: (breadcrumb) => scrubSentryBreadcrumb(breadcrumb),
+  beforeSend: (event) => scrubEvent(event),
+  beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
   beforeSendSpan: (span) => scrubSentrySpan(span),
   beforeSendLog: (log) => scrubSentryLog(log),
 });

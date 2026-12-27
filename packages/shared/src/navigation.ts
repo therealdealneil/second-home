@@ -1313,6 +1313,43 @@ export function sanitizeTelemetryContext(
   );
 }
 
+const SENTRY_SCHEMA_KEYS = new Set([
+  "message",
+  "transaction",
+  "user",
+  "tags",
+  "logentry",
+  "formatted",
+  "params",
+  "exception",
+  "values",
+  "type",
+  "value",
+  "stacktrace",
+  "frames",
+  "filename",
+  "abs_path",
+  "module",
+  "function",
+  "vars",
+  "breadcrumbs",
+  "data",
+  "arguments",
+  "debug_meta",
+  "images",
+  "code_file",
+  "extra",
+  "contexts",
+  "request",
+  "url",
+  "query_string",
+  "headers",
+  "cookies",
+  "name",
+  "description",
+  "attributes",
+]);
+
 function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): unknown {
   const strVal = asStringValue(item);
   if (strVal !== undefined) {
@@ -1345,7 +1382,7 @@ function redactCorrelatedValue(item: unknown, removed: Set<string>, depth = 0): 
   }
   return Object.fromEntries(
     Object.entries(item as Record<string, unknown>).map(([k, v]) => [
-      k,
+      SENTRY_SCHEMA_KEYS.has(k) ? k : (redactCorrelatedValue(k, removed, depth + 1) as string),
       redactCorrelatedValue(v, removed, depth + 1),
     ]),
   );
@@ -1974,36 +2011,45 @@ export function scrubSentryLog<
  * Creates paired Sentry breadcrumb and event scrubbers that retain a bounded ring of removed
  * breadcrumb secrets so later events correlate and redact copies without storing secrets in scope.
  */
-export function createScopedSentryScrubbers(maxTrackedSecrets = 128): {
+export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   scrubBreadcrumb: typeof scrubSentryBreadcrumb;
   scrubEvent: typeof scrubSentryEvent;
 } {
-  const recentRemoved: string[] = [];
-  const recordRecent = (removed: Set<string>): void => {
+  const breadcrumbRings: Array<Set<string> | null> = [];
+  const recordBreadcrumbSecrets = (removed: Set<string>): void => {
+    const secrets = new Set<string>();
     for (const secret of removed) {
-      if (secret.length < 4) {
-        continue;
-      }
-      const existingIdx = recentRemoved.indexOf(secret);
-      if (existingIdx !== -1) {
-        recentRemoved.splice(existingIdx, 1);
-      }
-      recentRemoved.push(secret);
-      if (recentRemoved.length > maxTrackedSecrets) {
-        recentRemoved.shift();
+      if (secret.length >= 4 && secrets.size < 32) {
+        secrets.add(secret);
       }
     }
+    breadcrumbRings.push(secrets.size > 0 ? secrets : null);
+    if (breadcrumbRings.length > maxTrackedBreadcrumbs) {
+      breadcrumbRings.shift();
+    }
+  };
+  const collectRetainedSecrets = (): Set<string> => {
+    const retained = new Set<string>();
+    for (const entry of breadcrumbRings) {
+      if (!entry) {
+        continue;
+      }
+      for (const secret of entry) {
+        retained.add(secret);
+      }
+    }
+    return retained;
   };
   return {
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
       const tracker = sharedTracker ?? createRedactionTracker();
       const result = scrubSentryBreadcrumb(breadcrumb, tracker);
-      recordRecent(tracker.removed);
+      recordBreadcrumbSecrets(tracker.removed);
       return result;
     },
     scrubEvent: (event, sharedTracker) => {
       const tracker = sharedTracker ?? {
-        removed: new Set(recentRemoved),
+        removed: collectRetainedSecrets(),
         wholeValueRedacted: false,
       };
       return scrubSentryEvent(event, tracker);
