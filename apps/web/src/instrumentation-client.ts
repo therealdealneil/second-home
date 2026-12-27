@@ -61,7 +61,7 @@ function getPathnameKey(url: string): string | undefined {
   }
 }
 
-function seedOrSanitizeResourceSpan(span: object): void {
+function seedOrSanitizeResourceSpan(span: object): string[] {
   const data =
     (span as { data?: Record<string, unknown>; attributes?: Record<string, unknown> }).data ??
     (span as { attributes?: Record<string, unknown> }).attributes;
@@ -69,7 +69,7 @@ function seedOrSanitizeResourceSpan(span: object): void {
     (typeof data?.["sentry.op"] === "string" ? data["sentry.op"] : undefined) ??
     (span as { op?: unknown }).op;
   if (typeof op !== "string" || !op.startsWith("resource.")) {
-    return;
+    return [];
   }
   const candidateUrl =
     (typeof data?.["url.full"] === "string" ? data["url.full"] : undefined) ??
@@ -78,7 +78,7 @@ function seedOrSanitizeResourceSpan(span: object): void {
       ? (span as { description: string }).description
       : undefined);
   const targetPath = candidateUrl ? getPathnameKey(candidateUrl) : undefined;
-  let matchedRawResource = false;
+  const matchedUrls: string[] = [];
   if (
     targetPath &&
     typeof performance !== "undefined" &&
@@ -86,12 +86,11 @@ function seedOrSanitizeResourceSpan(span: object): void {
   ) {
     for (const entry of performance.getEntriesByType("resource")) {
       if (typeof entry.name === "string" && getPathnameKey(entry.name) === targetPath) {
-        seedUrl(entry.name);
-        matchedRawResource = true;
+        matchedUrls.push(entry.name);
       }
     }
   }
-  if (!matchedRawResource) {
+  if (matchedUrls.length === 0) {
     const desc = (span as { description?: unknown }).description;
     if (typeof desc === "string") {
       (span as { description: string }).description = stripUrlQueryAndHash(desc);
@@ -107,6 +106,7 @@ function seedOrSanitizeResourceSpan(span: object): void {
       }
     }
   }
+  return matchedUrls;
 }
 
 Sentry.init({
@@ -128,8 +128,8 @@ Sentry.init({
   },
   beforeSendSpan: (span) => {
     seedFromHint();
-    seedOrSanitizeResourceSpan(span);
-    return scrubSpan(span);
+    const resourceUrls = seedOrSanitizeResourceSpan(span);
+    return scrubSpan(span, undefined, resourceUrls);
   },
   beforeSendLog: (log) => scrubSentryLog(log),
 });

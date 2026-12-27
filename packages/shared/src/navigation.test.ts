@@ -1821,5 +1821,43 @@ describe("mobile safety & telemetry helpers", () => {
     });
     expect(rfc6750Event.message).toBe("Bearer [REDACTED]");
     expect(rfc6750Event.extra).toEqual({ copy: "[REDACTED]" });
+
+    // Serialized JSON inside sensitive keys must have contained scalars collected
+    const serializedSessionEvent = scrubSentryEvent({
+      extra: {
+        session: '{"id":"opaqueSecret"}',
+        copy: "opaqueSecret",
+      },
+    });
+    expect(serializedSessionEvent.extra).toEqual({
+      session: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Event-wide wholeValueRedacted from truncated request.data must redact logentry.params
+    const lateWholeLogEvent = scrubSentryEvent({
+      logentry: { message: "Failure", params: ["opaqueParam"] },
+      request: { data: '{"token":"opaqueParam"' },
+    });
+    expect(lateWholeLogEvent.logentry?.params).toEqual(["[REDACTED]"]);
+
+    // Log-entry wholeValueRedacted discovered in message must redact params even when formatted is safe
+    const messageTruncatedLogEvent = scrubSentryEvent({
+      logentry: {
+        formatted: "Failure",
+        message: '{"token":"opaqueParam"',
+        params: ["opaqueParam"],
+      },
+    });
+    expect(messageTruncatedLogEvent.logentry?.params).toEqual(["[REDACTED]"]);
+
+    // Retained secrets must be available during local breadcrumb scrubbing before partial redaction
+    const preRetainedScrubbers = createScopedSentryScrubbers();
+    preRetainedScrubbers.scrubBreadcrumb({ data: { password: "alpha omega" } });
+    const preRetainedSecond = preRetainedScrubbers.scrubBreadcrumb({
+      message: "token=alpha",
+      data: { copy: "alpha omega" },
+    });
+    expect(preRetainedSecond.data).toEqual({ copy: "[REDACTED]" });
   });
 });

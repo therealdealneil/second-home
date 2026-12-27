@@ -1324,6 +1324,13 @@ function scrubSerializedJsonIfApplicable(
           : sanitized;
       return JSON.stringify(finalized);
     } catch {
+      const jsonKvRegex = /"([A-Za-z0-9_.-]+)"[ \t]*:[ \t]*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?)/g;
+      let kvMatch: RegExpExecArray | null;
+      while ((kvMatch = jsonKvRegex.exec(trimmed)) !== null) {
+        if (kvMatch[1] && kvMatch[2] && isSensitiveTelemetryKey(kvMatch[1])) {
+          recordRemovedSecret(activeTracker, kvMatch[2]);
+        }
+      }
       activeTracker.wholeValueRedacted = true;
       return "[REDACTED]";
     }
@@ -1370,6 +1377,15 @@ function collectSensitiveScalars(
   const strVal = asStringValue(value);
   if (strVal !== undefined) {
     recordRemovedSecret(tracker, strVal);
+    const trimmed = strVal.trim();
+    if (depth < 4 && isJsonShapedString(trimmed)) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed);
+        collectSensitiveScalars(parsed, tracker, depth + 1);
+      } catch {
+        tracker.wholeValueRedacted = true;
+      }
+    }
     return;
   }
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -1461,9 +1477,6 @@ export function sanitizeTelemetryContext(
     return value;
   }
   if (depth >= 4) {
-    if (tracker) {
-      tracker.wholeValueRedacted = true;
-    }
     return "[TRUNCATED]";
   }
   if (Array.isArray(value)) {
@@ -1852,6 +1865,14 @@ function runScrubSentryEventPass<
           if (typeof rawLogEntryMsg === "string") {
             scrubTelemetryTextWithRemoved(rawLogEntryMsg, 0, logEntryTracker);
           }
+          const scrubbedLogMessage =
+            typeof event.logentry.message === "string"
+              ? scrubTelemetryTextWithRemoved(event.logentry.message, 0, logEntryTracker).text
+              : undefined;
+          const scrubbedLogFormatted =
+            typeof event.logentry.formatted === "string"
+              ? scrubTelemetryTextWithRemoved(event.logentry.formatted, 0, logEntryTracker).text
+              : undefined;
           const sensitiveParamIndices =
             typeof event.logentry.message === "string" && Array.isArray(event.logentry.params)
               ? collectSensitiveTemplateParamIndices(
@@ -1890,24 +1911,8 @@ function runScrubSentryEventPass<
           return {
             logentry: {
               ...event.logentry,
-              ...(typeof event.logentry.message === "string"
-                ? {
-                    message: scrubTelemetryTextWithRemoved(
-                      event.logentry.message,
-                      0,
-                      logEntryTracker,
-                    ).text,
-                  }
-                : {}),
-              ...(typeof event.logentry.formatted === "string"
-                ? {
-                    formatted: scrubTelemetryTextWithRemoved(
-                      event.logentry.formatted,
-                      0,
-                      logEntryTracker,
-                    ).text,
-                  }
-                : {}),
+              ...(scrubbedLogMessage !== undefined ? { message: scrubbedLogMessage } : {}),
+              ...(scrubbedLogFormatted !== undefined ? { formatted: scrubbedLogFormatted } : {}),
               ...(scrubbedParams ? { params: scrubbedParams } : {}),
             },
           };
@@ -2301,7 +2306,18 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   seedUrl: (url: string) => void;
   scrubBreadcrumb: typeof scrubSentryBreadcrumb;
   scrubEvent: typeof scrubSentryEvent;
-  scrubSpan: typeof scrubSentrySpan;
+  scrubSpan: <
+    T extends {
+      description?: string;
+      data?: Record<string, unknown>;
+      name?: string;
+      attributes?: Record<string, unknown>;
+    },
+  >(
+    span: T,
+    sharedTracker?: TelemetryRedactionTracker,
+    extraUrls?: string[],
+  ) => T;
 } {
   const breadcrumbRings: Array<Set<string> | null> = [];
   const seededUrlSecrets = new Map<string, Set<string>>();
@@ -2362,19 +2378,26 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     scrubBreadcrumb: (breadcrumb, sharedTracker) => {
       const retained = collectRetainedSecrets();
       const currentTracker = createRedactionTracker();
-      let result = scrubSentryBreadcrumb(breadcrumb, currentTracker);
+      let result: typeof breadcrumb;
       if (retained.size > 0) {
-        const matchedRetained = new Set<string>();
-        result = redactCorrelatedValue(
-          result,
-          retained,
-          0,
-          undefined,
-          matchedRetained,
-        ) as typeof result;
-        for (const matched of matchedRetained) {
-          currentTracker.removed.add(matched);
+        const localMatchedRetained = new Set<string>();
+        const combinedRemoved = new Set<string>(retained);
+        const preTracker: TelemetryRedactionTracker = {
+          removed: combinedRemoved,
+          wholeValueRedacted: false,
+          matched: localMatchedRetained,
+        };
+        result = scrubSentryBreadcrumb(breadcrumb, preTracker);
+        for (const secret of combinedRemoved) {
+          if (!retained.has(secret) || localMatchedRetained.has(secret)) {
+            currentTracker.removed.add(secret);
+          }
         }
+        if (preTracker.wholeValueRedacted) {
+          currentTracker.wholeValueRedacted = true;
+        }
+      } else {
+        result = scrubSentryBreadcrumb(breadcrumb, currentTracker);
       }
       if (sharedTracker) {
         for (const secret of retained) {
@@ -2397,11 +2420,18 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       };
       return scrubSentryEvent(event, tracker);
     },
-    scrubSpan: (span, sharedTracker) => {
+    scrubSpan: (span, sharedTracker, extraUrls) => {
       const tracker = sharedTracker ?? {
         removed: collectRetainedSecrets(),
         wholeValueRedacted: false,
       };
+      if (extraUrls && extraUrls.length > 0) {
+        for (const url of extraUrls) {
+          if (url) {
+            scrubUrlOrQueryString(url, 0, tracker);
+          }
+        }
+      }
       return scrubSentrySpan(span, tracker);
     },
   };

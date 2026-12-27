@@ -1,6 +1,6 @@
 import {
-  sanitizeTelemetryContext,
   scrubSensitiveText,
+  scrubSentryEvent,
   scrubTelemetryTextWithUrls,
 } from "@second-home/shared";
 import * as Sentry from "@sentry/react-native";
@@ -77,16 +77,21 @@ function scrubStackLinesPreservingPositions(stackText: string): string {
 }
 
 export function captureException(error: unknown, context?: Record<string, unknown>): void {
-  const message =
-    error instanceof Error ? scrubSensitiveText(error.message) : scrubSensitiveText(String(error));
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const correlated = scrubSentryEvent({
+    message: rawMessage,
+    ...(context ? { extra: context } : {}),
+  });
+  const message = correlated.message ?? scrubSensitiveText(rawMessage);
   const stack =
     error instanceof Error && typeof error.stack === "string"
-      ? scrubSensitiveText(error.stack).slice(0, MAX_STACK_LENGTH)
+      ? (
+          scrubSentryEvent({ message: error.stack, ...(context ? { extra: context } : {}) })
+            .message ?? scrubSensitiveText(error.stack)
+        ).slice(0, MAX_STACK_LENGTH)
       : undefined;
 
-  const safeContext = context
-    ? (sanitizeTelemetryContext(context) as Record<string, unknown>)
-    : undefined;
+  const safeContext = correlated.extra as Record<string, unknown> | undefined;
 
   if (__DEV__) {
     console.error("[telemetry:error]", message, safeContext ?? "");
