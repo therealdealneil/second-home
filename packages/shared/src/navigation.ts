@@ -412,7 +412,7 @@ const VALID_CORRELATION_ID_PATTERN =
 const URL_BEARING_KEY_PATTERN =
   /(?:^|[._-])(url|href|path|endpoint|from|to|query|referer|referrer|origin|location)(?:$|[._-])|(?:Url|Href|Path|Endpoint|Query|Referer|Referrer|Origin|Location)$/;
 const EMBEDDED_URL_PATTERN =
-  /(?:(?:https?|wss?):\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048})/gi;
+  /(?:(?:https?|wss?):\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])\/\/[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>]{0,2048})\?[^\s"'<>]+|(?<=^|[\s"'([{=])\?[^\s"'<>]+|(?<=^|[\s"'([{=])(?:\/[^\s"'<>]{0,2048}|[^\s?&=/"'<>([{][^\s?&="'<>#]{0,2048})#[^\s"'<>]+|(?<=^|[\s"'([{=])#[^\s"'<>]*=[^\s"'<>]*|(?<=^|[\s"'([{=])\/[^\s"'<>]{1,2048}|(?<=^|[\s"'([{=])(?:[^\s?&=/"'<>([{]+\/)+[^\s"'<>]*(?:%[0-9a-fA-F]{2}|;)[^\s"'<>]*)/gi;
 
 type TelemetryRedactionTracker = {
   removed: Set<string>;
@@ -862,7 +862,8 @@ function runScrubTelemetryTextBody(
       !token.includes("?") &&
       !token.includes("#") &&
       !token.includes("//") &&
-      !token.startsWith("/")
+      !token.startsWith("/") &&
+      !(token.includes("/") && (token.includes("%") || token.includes(";")))
     ) {
       return token;
     }
@@ -1106,7 +1107,8 @@ function isUrlLikeString(value: string): boolean {
   return (
     /^(?:https?|wss?):\/\//i.test(value) ||
     value.startsWith("/") ||
-    /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value)
+    /^[^\s?&=]+(?:\?\S*|#\S*)/.test(value) ||
+    /^[^\s"'<>]+(?:\/[^\s"'<>]+)+$/.test(value)
   );
 }
 
@@ -1614,6 +1616,12 @@ function collectSensitiveScalars(
   }
 }
 
+const VALID_SENTRY_MESSAGE_PARAM_KEY = /^sentry\.message\.parameter\.(?:0|[1-9]\d*)$/;
+
+function isReservedSentryMessageAttrKey(key: string): boolean {
+  return key === "sentry.message.template" || VALID_SENTRY_MESSAGE_PARAM_KEY.test(key);
+}
+
 /**
  * Recursively redacts sensitive keys and text values from telemetry context objects.
  */
@@ -1689,10 +1697,9 @@ export function sanitizeTelemetryContext(
   }
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([childKey, childValue]) => {
-      const safeKey =
-        childKey === "sentry.message.template" || childKey.startsWith("sentry.message.parameter.")
-          ? childKey
-          : scrubTelemetryTextWithRemoved(childKey, 0, tracker).text;
+      const safeKey = isReservedSentryMessageAttrKey(childKey)
+        ? childKey
+        : scrubTelemetryTextWithRemoved(childKey, 0, tracker).text;
       return [safeKey, sanitizeTelemetryContext(childValue, childKey, depth + 1, tracker)];
     }),
   );
@@ -1792,7 +1799,7 @@ function redactCorrelatedValue(
   }
   return Object.fromEntries(
     Object.entries(item as Record<string, unknown>).map(([k, v]) => [
-      k === "sentry.message.template" || k.startsWith("sentry.message.parameter.")
+      isReservedSentryMessageAttrKey(k)
         ? k
         : (redactCorrelatedValue(k, removed, depth + 1, undefined, matchedOut) as string),
       redactCorrelatedValue(v, removed, depth + 1, k, matchedOut),
@@ -1925,9 +1932,7 @@ function failClosedTelemetryValue(value: unknown, depth = 0): unknown {
   }
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([k, v]) => [
-      k === "sentry.message.template" || k.startsWith("sentry.message.parameter.")
-        ? k
-        : "[REDACTED]",
+      isReservedSentryMessageAttrKey(k) ? k : "[REDACTED]",
       failClosedTelemetryValue(v, depth + 1),
     ]),
   );
@@ -2736,9 +2741,7 @@ function runScrubSentryLogPass<
     scrubbedAttributes = Object.fromEntries(
       Object.entries(scrubbedAttributes).map(([attrKey, attrValue]) => {
         const nextKey =
-          SENTRY_SCHEMA_KEYS.has(attrKey) ||
-          attrKey === "sentry.message.template" ||
-          attrKey.startsWith("sentry.message.parameter.")
+          SENTRY_SCHEMA_KEYS.has(attrKey) || isReservedSentryMessageAttrKey(attrKey)
             ? attrKey
             : (redactCorrelatedValue(attrKey, tracker.removed) as string);
         if (attrKey.startsWith("sentry.message.parameter.")) {

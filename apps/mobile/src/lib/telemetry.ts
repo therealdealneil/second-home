@@ -88,15 +88,27 @@ export function captureException(error: unknown, context?: Record<string, unknow
   const rawMessage = error instanceof Error ? error.message : String(error);
   const correlated = scrubSentryEvent({
     message: rawMessage,
+    ...(error instanceof Error
+      ? {
+          exception: {
+            values: [
+              {
+                type: error.name,
+                ...(typeof error.stack === "string" ? { value: error.stack } : {}),
+              },
+            ],
+          },
+        }
+      : {}),
     ...(context ? { extra: context } : {}),
   });
   const message = correlated.message ?? scrubSensitiveText(rawMessage);
   const stack =
     error instanceof Error && typeof error.stack === "string"
-      ? (
-          scrubSentryEvent({ message: error.stack, ...(context ? { extra: context } : {}) })
-            .message ?? scrubSensitiveText(error.stack)
-        ).slice(0, MAX_STACK_LENGTH)
+      ? (correlated.exception?.values?.[0]?.value ?? scrubSensitiveText(error.stack)).slice(
+          0,
+          MAX_STACK_LENGTH,
+        )
       : undefined;
 
   const safeContext = correlated.extra as Record<string, unknown> | undefined;
@@ -108,7 +120,8 @@ export function captureException(error: unknown, context?: Record<string, unknow
 
   const scrubbedError = new Error(message);
   if (error instanceof Error) {
-    const safeName = scrubTelemetryTextWithUrls(error.name);
+    const safeName =
+      correlated.exception?.values?.[0]?.type ?? scrubTelemetryTextWithUrls(error.name);
     scrubbedError.name = safeName;
     if (typeof error.stack === "string") {
       const newlineIdx = error.stack.indexOf("\n");

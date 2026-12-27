@@ -2548,5 +2548,29 @@ describe("mobile safety & telemetry helpers", () => {
     expect(
       scrubTelemetryTextWithUrls('{"token":"alpha","copy":"alpha omega","password":"alpha omega"}'),
     ).toBe('{"token":"[REDACTED]","copy":"[REDACTED]","password":"[REDACTED]"}');
+
+    // Dynamic suffixes on sentry.message.parameter.* must not bypass key scrubbing
+    const spoofedParamKeyEvent = scrubSentryEvent({
+      extra: {
+        "sentry.message.parameter.+12105550199": "val",
+        "sentry.message.parameter.0": "valid-index",
+      },
+    });
+    expect(spoofedParamKeyEvent.extra).toEqual({
+      "sentry.message.parameter.[PHONE_REDACTED]": "val",
+      "sentry.message.parameter.0": "valid-index",
+    });
+
+    // Path-relative URLs without query parameters must scrub encoded phone numbers
+    const pathRelativePhoneBreadcrumb = scrubSentryBreadcrumb({
+      message: "Navigating to users/%31%32%31%30%35%35%35%30%31%39%39",
+      data: {
+        url: "users/%31%32%31%30%35%35%35%30%31%39%39",
+        to: "/users/%31%32%31%30%35%35%35%30%31%39%39",
+      },
+    });
+    expect(pathRelativePhoneBreadcrumb.message).toBe("Navigating to users/%5BPHONE_REDACTED%5D");
+    expect(pathRelativePhoneBreadcrumb.data?.url).toBe("users/%5BPHONE_REDACTED%5D");
+    expect(pathRelativePhoneBreadcrumb.data?.to).toBe("/users/%5BPHONE_REDACTED%5D");
   });
 });
