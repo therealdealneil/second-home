@@ -2996,6 +2996,53 @@ describe("mobile safety & telemetry helpers", () => {
       "after evicted window",
     );
 
+    // Free-text dotted Authorization header name must scrub full SigV4 value and extract params
+    const dottedFreeTextSigV4 = scrubSentryEvent({
+      message:
+        "http.request.header.authorization: AWS4-HMAC-SHA256 Credential=dottedAccessKey, SignedHeaders=host, Signature=dottedSig",
+      extra: {
+        keyCopy: "dottedAccessKey",
+        sigCopy: "dottedSig",
+      },
+    });
+    expect(dottedFreeTextSigV4.message).toBe("http.request.header.authorization: [REDACTED]");
+    expect(dottedFreeTextSigV4.extra).toEqual({
+      keyCopy: "[REDACTED]",
+      sigCopy: "[REDACTED]",
+    });
+
+    // Template-absent multi-word sensitive parameters must collect the complete parameter value without broadening short-secret matching
+    const templateAbsentLog = scrubSentryLog({
+      message: "password=red blue green note=abc-user",
+      attributes: {
+        "sentry.message.parameter.0": "red blue green",
+        safe: "abc-user",
+      },
+    });
+    expect(templateAbsentLog.message).toBe("password=[REDACTED] note=abc-user");
+    expect(templateAbsentLog.attributes).toEqual({
+      "sentry.message.parameter.0": "[REDACTED]",
+      safe: "abc-user",
+    });
+
+    const templateAbsentBc = scrubSentryBreadcrumb({
+      message: "password=red blue green",
+      data: {
+        arguments: ["red blue green", "abc-user"],
+      },
+    });
+    expect(templateAbsentBc.message).toBe("password=[REDACTED]");
+    expect(templateAbsentBc.data?.arguments).toEqual(["[REDACTED]", "abc-user"]);
+
+    const templateAbsentEvent = scrubSentryEvent({
+      logentry: {
+        message: "password=red blue green",
+        params: ["red blue green", "abc-user"],
+      },
+    });
+    expect(templateAbsentEvent.logentry?.message).toBe("password=[REDACTED]");
+    expect(templateAbsentEvent.logentry?.params).toEqual(["[REDACTED]", "abc-user"]);
+
     // Matching a retained secret during an active overflow window must renew its retention
     const renewDuringOverflow = createScopedSentryScrubbers(2);
     renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });

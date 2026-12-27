@@ -5,22 +5,11 @@ import {
 } from "@second-home/shared";
 import * as Sentry from "@sentry/nextjs";
 import { describe, expect, it } from "vitest";
-
-function extractFetchUrl(input: unknown): string | undefined {
-  if (typeof input === "string") {
-    return input;
-  }
-  if (input instanceof URL) {
-    return input.href;
-  }
-  if (Array.isArray(input) && input.length > 0) {
-    return extractFetchUrl(input[0]);
-  }
-  if (input && typeof input === "object" && typeof (input as { url?: unknown }).url === "string") {
-    return (input as { url: string }).url;
-  }
-  return undefined;
-}
+import {
+  extractHintUrls,
+  extractUrlCandidate,
+  seedOrSanitizeResourceSpan,
+} from "./sentryClientScrubbing";
 
 describe("Sentry web SDK envelope scrubbing", () => {
   it("redacts correlated query parameter secrets from fetch argument arrays when fetch rejects without a response", async () => {
@@ -31,17 +20,18 @@ describe("Sentry web SDK envelope scrubbing", () => {
       dsn: "https://public@example.ingest.sentry.io/1",
       environment: "test",
       dataCollection: SENTRY_WEB_DATA_COLLECTION,
+      traceLifecycle: "static",
       tracesSampleRate: 1.0,
       beforeSend: (event) => scrubEvent(event),
       beforeSendTransaction: (event) => scrubEvent(event),
       beforeBreadcrumb: (breadcrumb, hint) => {
-        const inputUrl = extractFetchUrl((hint as { input?: unknown } | undefined)?.input);
+        const inputUrl = extractUrlCandidate((hint as { input?: unknown } | undefined)?.input);
         if (inputUrl) {
           seedUrl(inputUrl);
         }
         return scrubBreadcrumb(breadcrumb);
       },
-      beforeSendSpan: (span) => scrubSpan(span),
+      beforeSendSpan: Sentry.withStaticSpan((span) => scrubSpan(span)),
       beforeSendLog: (log) => scrubSentryLog(log),
       transport: () => ({
         send: async (envelope: unknown) => {
@@ -85,7 +75,7 @@ describe("Sentry web SDK envelope scrubbing", () => {
     expect(serialized).not.toContain("opaqueCredential");
     expect(serialized).toContain("[REDACTED]");
 
-    // Also verify streamed resource span (attributes["sentry.op"]: "resource.img")
+    // Also verify resource span (attributes["sentry.op"]: "resource.img") via production helper
     const resourceSpan = {
       span_id: "1234567890abcdef",
       trace_id: "1234567890abcdef1234567890abcdef",
@@ -95,17 +85,8 @@ describe("Sentry web SDK envelope scrubbing", () => {
         "url.full": "https://example.test/avatar.png?token=[Filtered]&note=opaqueResourceCred",
       },
     };
-    // Simulate instrumentation-client fallback when raw PerformanceResourceTiming is unavailable
-    const attrs = resourceSpan.attributes as Record<string, unknown>;
-    const op = typeof attrs["sentry.op"] === "string" ? attrs["sentry.op"] : undefined;
-    expect(op).toBe("resource.img");
-    const stripQ = (u: string) => {
-      const q = u.indexOf("?");
-      return q === -1 ? u : u.slice(0, q);
-    };
-    resourceSpan.description = stripQ(resourceSpan.description);
-    attrs["url.full"] = stripQ(String(attrs["url.full"]));
-    const scrubbedResourceSpan = scrubSpan(resourceSpan);
+    const resourceUrls = seedOrSanitizeResourceSpan(resourceSpan);
+    const scrubbedResourceSpan = scrubSpan(resourceSpan, undefined, resourceUrls);
     expect(JSON.stringify(scrubbedResourceSpan)).not.toContain("opaqueResourceCred");
 
     // Also verify filtered referrer when current URL is clean
@@ -128,14 +109,8 @@ describe("Sentry web SDK envelope scrubbing", () => {
 
     // Verify beforeOutgoingRequestSpan seeds correlation secrets before an early-ending request span flushes
     Sentry.getClient()?.on("beforeOutgoingRequestSpan", (_span, hint) => {
-      const inputUrl = extractFetchUrl((hint as { input?: unknown } | undefined)?.input);
-      if (inputUrl) {
-        seedUrl(inputUrl);
-      }
-      const xhrUrl = (hint as { xhr?: { __sentry_xhr_v3__?: { url?: unknown } } } | undefined)?.xhr
-        ?.__sentry_xhr_v3__?.url;
-      if (typeof xhrUrl === "string") {
-        seedUrl(xhrUrl);
+      for (const hintUrl of extractHintUrls(hint)) {
+        seedUrl(hintUrl);
       }
     });
     const beforeSpanCount = capturedEnvelopes.length;

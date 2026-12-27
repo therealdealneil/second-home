@@ -1038,7 +1038,7 @@ function runScrubTelemetryTextBody(
     `${quotedOrUnterminated}|${unquotedValue})`;
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
-    `(?<![A-Za-z0-9_.-])(["']?)((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)\\1[ \\t]*([:=])[ \\t]*` +
+    `(?<![A-Za-z0-9_.-])(["']?)(${keyPattern})\\1[ \\t]*([:=])[ \\t]*` +
       `(\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|${authParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|${unquotedValue})|${unquotedValue})`,
     "gi",
   );
@@ -1054,6 +1054,9 @@ function runScrubTelemetryTextBody(
     ? withScrubbedCookies.replace(
         authHeaderRegex,
         (match, quote: string, k: string, sep: string, v: string) => {
+          if (!isAuthorizationHeaderKey(k)) {
+            return match;
+          }
           if (
             v !== "[REDACTED]" &&
             v !== "%5BREDACTED%5D" &&
@@ -1957,6 +1960,24 @@ function collectSensitiveTemplateParamIndices(template: string, paramsLength: nu
   return sensitiveIndices;
 }
 
+function collectMultiWordSensitiveParam(
+  rawText: string | undefined,
+  rawParam: unknown,
+  tracker: TelemetryRedactionTracker,
+): boolean {
+  const paramStr = asStringValue(rawParam);
+  if (!rawText || paramStr === undefined || !paramStr.includes(" ")) {
+    return false;
+  }
+  for (const secret of tracker.removed) {
+    if (secret.length >= 1 && paramStr.startsWith(`${secret} `) && rawText.includes(paramStr)) {
+      collectSensitiveScalars(rawParam, tracker);
+      return true;
+    }
+  }
+  return false;
+}
+
 function runScrubSentryBreadcrumbPass<
   T extends { message?: string; data?: Record<string, unknown> },
 >(breadcrumb: T, tracker: TelemetryRedactionTracker, forceRedactArgs: boolean): T {
@@ -1997,6 +2018,23 @@ function runScrubSentryBreadcrumbPass<
                 : redactCorrelatedValue(arg, tracker.removed, 0, undefined, tracker.matched),
           ),
         };
+      }
+    }
+  }
+
+  if (Array.isArray(rawArgs) && Array.isArray(scrubbedData?.arguments)) {
+    let collectedMultiWord = false;
+    const nextArgs = scrubbedData.arguments.map((arg, idx) => {
+      if (collectMultiWordSensitiveParam(rawMessage, rawArgs[idx], tracker)) {
+        collectedMultiWord = true;
+        return "[REDACTED]";
+      }
+      return arg;
+    });
+    if (collectedMultiWord) {
+      scrubbedData = { ...scrubbedData, arguments: nextArgs };
+      if (rawMessage !== undefined) {
+        scrubbedMessage = scrubTelemetryTextWithRemoved(rawMessage, 0, tracker).text;
       }
     }
   }
@@ -2284,11 +2322,11 @@ function runScrubSentryEventPass<
           if (typeof rawLogEntryMsg === "string") {
             scrubTelemetryTextWithRemoved(rawLogEntryMsg, 0, logEntryTracker);
           }
-          const scrubbedLogMessage =
+          let scrubbedLogMessage =
             typeof event.logentry.message === "string"
               ? scrubTelemetryTextWithRemoved(event.logentry.message, 0, logEntryTracker).text
               : undefined;
-          const scrubbedLogFormatted =
+          let scrubbedLogFormatted =
             typeof event.logentry.formatted === "string"
               ? scrubTelemetryTextWithRemoved(event.logentry.formatted, 0, logEntryTracker).text
               : undefined;
@@ -2304,6 +2342,36 @@ function runScrubSentryEventPass<
               collectSensitiveScalars(event.logentry.params[pIdx], logEntryTracker);
             }
           }
+          const multiWordLogParamIndices = new Set<number>();
+          if (Array.isArray(event.logentry.params)) {
+            event.logentry.params.forEach((rawParam, idx) => {
+              if (
+                collectMultiWordSensitiveParam(
+                  typeof rawLogEntryMsg === "string" ? rawLogEntryMsg : rawEventMessage,
+                  rawParam,
+                  logEntryTracker,
+                )
+              ) {
+                multiWordLogParamIndices.add(idx);
+              }
+            });
+          }
+          if (multiWordLogParamIndices.size > 0) {
+            if (typeof event.logentry.message === "string") {
+              scrubbedLogMessage = scrubTelemetryTextWithRemoved(
+                event.logentry.message,
+                0,
+                logEntryTracker,
+              ).text;
+            }
+            if (typeof event.logentry.formatted === "string") {
+              scrubbedLogFormatted = scrubTelemetryTextWithRemoved(
+                event.logentry.formatted,
+                0,
+                logEntryTracker,
+              ).text;
+            }
+          }
           let scrubbedParams = Array.isArray(event.logentry.params)
             ? (sanitizeTelemetryContext(
                 event.logentry.params,
@@ -2316,10 +2384,13 @@ function runScrubSentryEventPass<
             scrubbedParams &&
             (logEntryTracker.removed.size > 0 ||
               logEntryTracker.wholeValueRedacted ||
-              sensitiveParamIndices.size > 0)
+              sensitiveParamIndices.size > 0 ||
+              multiWordLogParamIndices.size > 0)
           ) {
             scrubbedParams = scrubbedParams.map((param, idx) =>
-              logEntryTracker.wholeValueRedacted || sensitiveParamIndices.has(idx)
+              logEntryTracker.wholeValueRedacted ||
+              sensitiveParamIndices.has(idx) ||
+              multiWordLogParamIndices.has(idx)
                 ? "[REDACTED]"
                 : redactCorrelatedValue(param, logEntryTracker.removed),
             );
@@ -2882,7 +2953,10 @@ function runScrubSentryLogPass<
             return [nextKey, "[REDACTED]"];
           }
           const redactedVal = redactCorrelatedValue(attrValue, tracker.removed);
-          if (typeof redactedVal === "string" && redactedVal.startsWith("[REDACTED] ")) {
+          if (
+            (typeof redactedVal === "string" && redactedVal.startsWith("[REDACTED] ")) ||
+            collectMultiWordSensitiveParam(rawMessage, log.attributes?.[attrKey], tracker)
+          ) {
             collectSensitiveScalars(log.attributes?.[attrKey], tracker);
             return [nextKey, "[REDACTED]"];
           }

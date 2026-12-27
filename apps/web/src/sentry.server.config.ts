@@ -115,6 +115,7 @@ Sentry.init({
   dsn: process.env.SENTRY_DSN?.trim() || process.env.NEXT_PUBLIC_SENTRY_DSN?.trim(),
   environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
   dataCollection: SENTRY_WEB_DATA_COLLECTION,
+  traceLifecycle: "static",
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
   integrations: (defaults) => [
     ...defaults.filter(
@@ -129,12 +130,20 @@ Sentry.init({
     }),
   ],
   beforeSend: (event) => getRequestScrubbers().scrubEvent(event),
-  beforeSendTransaction: (event) => getRequestScrubbers().scrubEvent(event),
+  beforeSendTransaction: (event) => {
+    const traceSpanId = (event.contexts?.trace as { span_id?: unknown } | undefined)?.span_id;
+    const pending = typeof traceSpanId === "string" ? spanIdScrubbers.get(traceSpanId) : undefined;
+    if (typeof traceSpanId === "string") {
+      spanIdScrubbers.delete(traceSpanId);
+    }
+    const scrubbers = pending?.scrubbers ?? getRequestScrubbers();
+    return scrubbers.scrubEvent(event);
+  },
   beforeBreadcrumb: (breadcrumb, hint) => {
     seedFromServerHint(hint);
     return getRequestScrubbers().scrubBreadcrumb(breadcrumb);
   },
-  beforeSendSpan: (span) => {
+  beforeSendSpan: Sentry.withStaticSpan((span) => {
     const spanId = (span as { span_id?: string }).span_id;
     const pending = spanId ? spanIdScrubbers.get(spanId) : undefined;
     if (spanId) {
@@ -142,16 +151,20 @@ Sentry.init({
     }
     const scrubbers = pending?.scrubbers ?? getRequestScrubbers();
     return scrubbers.scrubSpan(span, undefined, pending?.extraUrls);
-  },
+  }),
   beforeSendLog: (log) => getRequestScrubbers().scrubLog(log),
 });
 
 Sentry.getClient()?.on("spanStart", (span) => {
   const scrubbers = getRequestScrubbers();
   const spanJson = Sentry.spanToJSON(span) as {
+    span_id?: string;
     data?: Record<string, unknown>;
     attributes?: Record<string, unknown>;
   };
+  if (typeof spanJson.span_id === "string" && spanJson.span_id) {
+    bindSpanScrubbers(spanJson.span_id, scrubbers);
+  }
   const data = spanJson.data ?? spanJson.attributes;
   let firstSeededUrl: string | undefined;
   if (data) {
