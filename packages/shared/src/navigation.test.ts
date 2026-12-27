@@ -3043,6 +3043,13 @@ describe("mobile safety & telemetry helpers", () => {
     expect(templateAbsentEvent.logentry?.message).toBe("password=[REDACTED]");
     expect(templateAbsentEvent.logentry?.params).toEqual(["[REDACTED]", "abc-user"]);
 
+    // Dotted phone numbers must collect normalized digits before coordinate replacement runs
+    const dottedPhoneEvent = scrubSentryEvent({
+      message: "Call +1.210.555.0199",
+      extra: { copy: 12105550199 },
+    });
+    expect(dottedPhoneEvent.extra).toEqual({ copy: "[REDACTED]" });
+
     // Matching a retained secret during an active overflow window must renew its retention
     const renewDuringOverflow = createScopedSentryScrubbers(2);
     renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });

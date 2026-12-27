@@ -421,10 +421,30 @@ function markTrackerOverflow(tracker: TelemetryRedactionTracker): void {
   tracker.collectionOverflowed = true;
 }
 
+function collectPhoneSecrets(input: string, tracker: TelemetryRedactionTracker | undefined): void {
+  if (!tracker) {
+    return;
+  }
+  const phoneMatches = input.match(TELEMETRY_PHONE_PATTERN);
+  if (!phoneMatches) {
+    return;
+  }
+  for (const match of phoneMatches) {
+    const digits = match.replace(/\D/g, "");
+    if (digits.length >= 7 && digits.length <= 15) {
+      addTrackedSecret(tracker, match);
+      if (digits !== match) {
+        addTrackedSecret(tracker, digits);
+      }
+    }
+  }
+}
+
 /**
  * Scrubs Bearer JWTs, phone numbers, and high-precision GPS coordinates from telemetry strings.
  */
 export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTracker): string {
+  collectPhoneSecrets(input, tracker);
   return input
     .replace(TELEMETRY_BEARER_PATTERN, (match) => {
       if (tracker) {
@@ -1138,6 +1158,7 @@ function runScrubTelemetryTextBody(
       })
     : withScrubbedEquals;
 
+  collectPhoneSecrets(withScrubbedKeyValues, tracker);
   let finalText = withScrubbedKeyValues
     .replace(TELEMETRY_BEARER_PATTERN, (match) => {
       recordRemovedSecret(tracker, match);
