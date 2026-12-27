@@ -1879,5 +1879,27 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { copy: "opaqueRepeatedSecret" },
     });
     expect(repeatedRetainedEvent.extra).toEqual({ copy: "[REDACTED]" });
+
+    // Phone numbers in URL authorities must be scrubbed while preserving hostnames and ports
+    const phoneAuthorityEvent = scrubSentryEvent({
+      request: { url: "https://12105550199.example.test:8443/path" },
+      spans: [{ description: "https://12105550199.example.test:8443/api" }],
+    });
+    expect(phoneAuthorityEvent.request?.url).toBe(
+      "https://[PHONE_REDACTED].example.test:8443/path",
+    );
+    expect(phoneAuthorityEvent.spans?.[0]?.description).toBe(
+      "https://[PHONE_REDACTED].example.test:8443/api",
+    );
+
+    // Query-only encoded breadcrumb must renew retention in the ring
+    const queryOnlyRetention = createScopedSentryScrubbers(2);
+    queryOnlyRetention.scrubBreadcrumb({ data: { token: "opaque/credential" } });
+    queryOnlyRetention.scrubBreadcrumb({ message: "?note=opaque%2Fcredential" });
+    queryOnlyRetention.scrubBreadcrumb({ message: "harmless" });
+    const queryOnlyEvent = queryOnlyRetention.scrubEvent({
+      extra: { detail: "opaque/credential" },
+    });
+    expect(queryOnlyEvent.extra).toEqual({ detail: "[REDACTED]" });
   });
 });

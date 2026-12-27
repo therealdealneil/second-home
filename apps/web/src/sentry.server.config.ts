@@ -1,8 +1,4 @@
-import {
-  SENTRY_WEB_DATA_COLLECTION,
-  createScopedSentryScrubbers,
-  scrubSentryLog,
-} from "@second-home/shared";
+import { SENTRY_WEB_DATA_COLLECTION, createScopedSentryScrubbers } from "@second-home/shared";
 import * as Sentry from "@sentry/nextjs";
 
 type PendingSpanScrubber = {
@@ -126,7 +122,7 @@ Sentry.init({
     const scrubbers = pending?.scrubbers ?? getRequestScrubbers();
     return scrubbers.scrubSpan(span, undefined, pending?.extraUrls);
   },
-  beforeSendLog: (log) => scrubSentryLog(log),
+  beforeSendLog: (log) => getRequestScrubbers().scrubLog(log),
 });
 
 Sentry.getClient()?.on("spanStart", (span) => {

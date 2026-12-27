@@ -368,6 +368,7 @@ export function scrubSensitiveText(input: string, tracker?: TelemetryRedactionTr
       if (digitCount >= 7 && digitCount <= 15) {
         if (tracker) {
           tracker.removed.add(match);
+          tracker.matched?.add(match);
         }
         return "[PHONE_REDACTED]";
       }
@@ -541,7 +542,13 @@ function scrubInlineJsonObjects(
       if (part.jsonValue !== undefined) {
         const finalized =
           activeTracker.removed.size > 0
-            ? redactCorrelatedValue(part.jsonValue, activeTracker.removed)
+            ? redactCorrelatedValue(
+                part.jsonValue,
+                activeTracker.removed,
+                0,
+                undefined,
+                activeTracker.matched,
+              )
             : part.jsonValue;
         return JSON.stringify(finalized);
       }
@@ -1212,7 +1219,10 @@ export function scrubUrlOrQueryString(
           }
         }
       }
-      safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
+      safeAuthority = scrubSensitiveText(
+        atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1),
+        activeTracker,
+      );
       safePathPart =
         pathStart === -1 ? "" : sanitizePathSegments(basePart.slice(pathStart), activeTracker);
     } else {
@@ -1272,7 +1282,11 @@ export function scrubUrlOrQueryString(
     const rawQuery = trimmed.startsWith("?") ? trimmed.slice(1) : trimmed;
     let serialized = sanitizeQuerySegment(rawQuery, depth, activeTracker);
     if (activeTracker.removed.size > 0) {
-      serialized = redactQueryParametersByTracker(serialized, activeTracker.removed);
+      serialized = redactQueryParametersByTracker(
+        serialized,
+        activeTracker.removed,
+        activeTracker.matched,
+      );
     }
     return trimmed.startsWith("?") ? `?${serialized}` : serialized;
   }
@@ -1676,7 +1690,7 @@ function runScrubSentryBreadcrumbPass<
               ? "[REDACTED]"
               : argsResult.wholeValueRedacted || forceRedactArgs
                 ? "[REDACTED]"
-                : redactCorrelatedValue(arg, tracker.removed),
+                : redactCorrelatedValue(arg, tracker.removed, 0, undefined, tracker.matched),
           ),
         };
       }
@@ -1691,10 +1705,13 @@ function runScrubSentryBreadcrumbPass<
       };
     }
     if (tracker.removed.size > 0) {
-      scrubbedData = redactCorrelatedValue(scrubbedData, tracker.removed) as Record<
-        string,
-        unknown
-      >;
+      scrubbedData = redactCorrelatedValue(
+        scrubbedData,
+        tracker.removed,
+        0,
+        undefined,
+        tracker.matched,
+      ) as Record<string, unknown>;
     }
   }
 
@@ -2298,10 +2315,15 @@ export function scrubSentryLog<
     message?: string | { valueOf(): string };
     attributes?: Record<string, unknown>;
   },
->(log: T): T {
-  const tracker = createRedactionTracker();
-  const firstPass = runScrubSentryLogPass(log, tracker, false);
-  if (tracker.removed.size === 0 && !tracker.wholeValueRedacted) {
+>(log: T, sharedTracker?: TelemetryRedactionTracker): T {
+  const tracker = resolveSharedTracker(sharedTracker);
+  const initialRemovedSize = tracker.removed.size;
+  const initialWholeRedacted = tracker.wholeValueRedacted;
+  const firstPass = runScrubSentryLogPass(log, tracker, initialWholeRedacted);
+  if (
+    tracker.removed.size === initialRemovedSize &&
+    tracker.wholeValueRedacted === initialWholeRedacted
+  ) {
     return firstPass;
   }
   return runScrubSentryLogPass(log, tracker, tracker.wholeValueRedacted);
@@ -2315,6 +2337,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   seedUrl: (url: string) => void;
   scrubBreadcrumb: typeof scrubSentryBreadcrumb;
   scrubEvent: typeof scrubSentryEvent;
+  scrubLog: typeof scrubSentryLog;
   scrubSpan: <
     T extends {
       description?: string;
@@ -2428,6 +2451,13 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
         wholeValueRedacted: false,
       };
       return scrubSentryEvent(event, tracker);
+    },
+    scrubLog: (log, sharedTracker) => {
+      const tracker = sharedTracker ?? {
+        removed: collectRetainedSecrets(),
+        wholeValueRedacted: false,
+      };
+      return scrubSentryLog(log, tracker);
     },
     scrubSpan: (span, sharedTracker, extraUrls) => {
       const tracker = sharedTracker ?? {

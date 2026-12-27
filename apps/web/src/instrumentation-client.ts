@@ -1,14 +1,13 @@
-import {
-  SENTRY_WEB_DATA_COLLECTION,
-  createScopedSentryScrubbers,
-  scrubSentryLog,
-} from "@second-home/shared";
+import { SENTRY_WEB_DATA_COLLECTION, createScopedSentryScrubbers } from "@second-home/shared";
 import * as Sentry from "@sentry/nextjs";
 
-const { seedUrl, scrubBreadcrumb, scrubEvent, scrubSpan } = createScopedSentryScrubbers();
+const { seedUrl, scrubBreadcrumb, scrubEvent, scrubLog, scrubSpan } = createScopedSentryScrubbers();
 
 if (typeof window !== "undefined" && typeof window.location?.href === "string") {
   seedUrl(window.location.href);
+}
+if (typeof document !== "undefined" && typeof document.referrer === "string" && document.referrer) {
+  seedUrl(document.referrer);
 }
 
 function extractUrlCandidate(value: unknown): string | undefined {
@@ -30,6 +29,13 @@ function extractUrlCandidate(value: unknown): string | undefined {
 function seedFromHint(hint?: Sentry.BreadcrumbHint): void {
   if (typeof window !== "undefined" && typeof window.location?.href === "string") {
     seedUrl(window.location.href);
+  }
+  if (
+    typeof document !== "undefined" &&
+    typeof document.referrer === "string" &&
+    document.referrer
+  ) {
+    seedUrl(document.referrer);
   }
   if (!hint || typeof hint !== "object") {
     return;
@@ -135,7 +141,10 @@ Sentry.init({
     const resourceUrls = seedOrSanitizeResourceSpan(span);
     return scrubSpan(span, undefined, resourceUrls);
   },
-  beforeSendLog: (log) => scrubSentryLog(log),
+  beforeSendLog: (log) => {
+    seedFromHint();
+    return scrubLog(log);
+  },
 });
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

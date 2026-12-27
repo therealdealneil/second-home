@@ -107,5 +107,23 @@ describe("Sentry web SDK envelope scrubbing", () => {
     attrs["url.full"] = stripQ(String(attrs["url.full"]));
     const scrubbedResourceSpan = scrubSpan(resourceSpan);
     expect(JSON.stringify(scrubbedResourceSpan)).not.toContain("opaqueResourceCred");
+
+    // Also verify filtered referrer when current URL is clean
+    seedUrl("https://referrer.example.test/?token=opaqueReferrerCred&note=opaqueReferrerCred");
+    const beforeCount = capturedEnvelopes.length;
+    Sentry.captureEvent({
+      message: "Error after navigation from credential referrer",
+      request: {
+        url: "https://example.test/safe",
+        headers: {
+          Referer: "https://referrer.example.test/?token=[Filtered]&note=opaqueReferrerCred",
+        },
+      },
+    });
+    await Sentry.flush(2000);
+    expect(capturedEnvelopes.length).toBeGreaterThan(beforeCount);
+    const referrerSerialized = capturedEnvelopes.slice(beforeCount).join("\n");
+    expect(referrerSerialized).not.toContain("opaqueReferrerCred");
+    expect(referrerSerialized).toContain("%5BREDACTED%5D");
   });
 });

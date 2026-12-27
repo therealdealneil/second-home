@@ -305,7 +305,7 @@ export function MapCanvas({
 
   if (!mapbox || !token) {
     return (
-      <Sentry.Mask style={styles.map}>
+      <Sentry.Mask collapsable={false} style={styles.map}>
         <View style={styles.fallbackContainer}>
           <View style={styles.fallbackGrid} />
           <View style={styles.fallbackCard}>
@@ -474,7 +474,7 @@ export function MapCanvas({
   const { MapView, Camera, ShapeSource, FillLayer, LineLayer, MarkerView } = mapbox;
 
   return (
-    <Sentry.Mask style={styles.map}>
+    <Sentry.Mask collapsable={false} style={styles.map}>
       <MapView
         style={styles.map}
         styleURL={DEFAULT_STYLE_URL}
