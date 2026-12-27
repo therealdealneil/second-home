@@ -1140,5 +1140,34 @@ describe("mobile safety & telemetry helpers", () => {
       "color:red",
       "[REDACTED]",
     ]);
+
+    const userinfoBreadcrumb = scrubSentryBreadcrumb({
+      message: "https://alice:secret.pass@example.com",
+      data: {
+        arguments: ["https://alice:secret.pass@example.com", "secret.pass"],
+      },
+    });
+    expect(userinfoBreadcrumb.message).toBe("https://example.com");
+    expect(userinfoBreadcrumb.data?.arguments).toEqual(["https://example.com", "[REDACTED]"]);
+
+    const digestAuthEvent = scrubSentryEvent({
+      message:
+        'Authorization: Digest username="Mufasa", realm="testrealm@host.com", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="/dir/index.html", response="6629fae49393a05397450978507c4ef1"',
+    });
+    expect(digestAuthEvent.message).toBe("Authorization: [REDACTED]");
+
+    const structuredAssignmentEvent = scrubSentryEvent({
+      message: 'session={"id":"abc123"} session=["xyz789"] payload={"id":"safe"}',
+    });
+    expect(structuredAssignmentEvent.message).toBe(
+      'session=[REDACTED] session=[REDACTED] payload={"id":"safe"}',
+    );
+
+    const spacedSeparatorsEvent = scrubSentryEvent({
+      message: "token = secret.token token\t=\tsecret.tab Authorization : Basic dXNlcjpwYXNz",
+    });
+    expect(spacedSeparatorsEvent.message).toBe(
+      "token=[REDACTED] token=[REDACTED] Authorization: [REDACTED]",
+    );
   });
 });

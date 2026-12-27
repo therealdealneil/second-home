@@ -541,6 +541,92 @@ function recordRemovedSecret(
   }
 }
 
+function scrubSensitiveStructuredAssignments(
+  input: string,
+  tracker: TelemetryRedactionTracker,
+): string {
+  if (
+    (!input.includes("=") && !input.includes(":")) ||
+    (!input.includes("{") && !input.includes("["))
+  ) {
+    return input;
+  }
+  const assignStartRegex =
+    /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+(?:\[[^\][\s]{0,64}\])*)[ \t]*([:=])[ \t]*([{[])/g;
+  let result = "";
+  let lastCopy = 0;
+  let totalScanned = 0;
+  const maxTotalScan = 32768;
+  let match: RegExpExecArray | null;
+  while ((match = assignStartRegex.exec(input)) !== null) {
+    const key = match[1]!;
+    const sep = match[2]!;
+    const openCh = match[3]!;
+    if (!isSensitiveTelemetryKey(key)) {
+      continue;
+    }
+    const braceStart = match.index + match[0].length - 1;
+    const closeCh = openCh === "{" ? "}" : "]";
+    if (totalScanned >= maxTotalScan) {
+      tracker.wholeValueRedacted = true;
+      result +=
+        input.slice(lastCopy, match.index) +
+        (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
+      lastCopy = input.length;
+      break;
+    }
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    const limit = Math.min(input.length, braceStart + 8192);
+    for (let j = braceStart; j < limit && totalScanned < maxTotalScan; j++) {
+      totalScanned++;
+      const ch = input[j]!;
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === openCh) {
+        depth++;
+      } else if (ch === closeCh) {
+        depth--;
+        if (depth === 0) {
+          end = j;
+          break;
+        }
+      }
+    }
+    result +=
+      input.slice(lastCopy, match.index) +
+      (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
+    if (end !== -1) {
+      const structured = input.slice(braceStart, end + 1);
+      try {
+        const parsed: unknown = JSON.parse(structured);
+        collectSensitiveScalars(parsed, tracker);
+      } catch {
+        tracker.wholeValueRedacted = true;
+      }
+      lastCopy = end + 1;
+      assignStartRegex.lastIndex = end + 1;
+    } else {
+      tracker.wholeValueRedacted = true;
+      lastCopy = input.length;
+      break;
+    }
+  }
+  return result + input.slice(lastCopy);
+}
+
 function scrubTelemetryTextWithRemoved(
   input: string,
   depth = 0,
@@ -575,35 +661,46 @@ function scrubTelemetryTextWithRemoved(
       return scrubUrlOrQueryString(match, depth + 1, tracker);
     });
   });
+  const withScrubbedStructured = scrubSensitiveStructuredAssignments(withScrubbedUrls, tracker);
+  const digestParamValue = `(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
+  const digestParamsPattern =
+    `Digest[ \\t]+[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${digestParamValue}` +
+    `(?:[ \\t]*,[ \\t]*[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${digestParamValue})*`;
   const valuePattern =
     `(?:\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|` +
-    `(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
+    `(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \\t]+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
     `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
-    `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)([:=])\\s*` +
-      `("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[A-Za-z0-9_-]+\\s+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|[^\\s"'&,;)}\\]]+)`,
+    `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)[ \\t]*([:=])[ \\t]*` +
+      `(${digestParamsPattern}|"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[A-Za-z0-9_-]+[ \\t]+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|[^\\s"'&,;)}\\]]+)`,
     "gi",
   );
-  const keyEqualsRegex = new RegExp(`(?<![A-Za-z0-9_.-])(${keyPattern})=(${valuePattern})`, "gi");
+  const keyEqualsRegex = new RegExp(
+    `(?<![A-Za-z0-9_.-])(${keyPattern})[ \\t]*=[ \\t]*(${valuePattern})`,
+    "gi",
+  );
   const keyColonRegex = new RegExp(
-    `(?<![A-Za-z0-9_.-])(${keyPattern}):\\s*(?!${keyPattern}:(?:\\s|$))(${valuePattern})`,
+    `(?<![A-Za-z0-9_.-])(${keyPattern})[ \\t]*:[ \\t]*(?!${keyPattern}[ \\t]*:(?:\\s|$))(${valuePattern})`,
     "gi",
   );
-  const withScrubbedAuth = /authorization/i.test(withScrubbedUrls)
-    ? withScrubbedUrls.replace(authHeaderRegex, (match, k: string, sep: string, v: string) => {
-        if (
-          v !== "[REDACTED]" &&
-          v !== "%5BREDACTED%5D" &&
-          v !== "[PHONE_REDACTED]" &&
-          v !== "[COORD_REDACTED]"
-        ) {
-          recordRemovedSecret(tracker, v, true);
-          return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
-        }
-        return match;
-      })
-    : withScrubbedUrls;
+  const withScrubbedAuth = /authorization/i.test(withScrubbedStructured)
+    ? withScrubbedStructured.replace(
+        authHeaderRegex,
+        (match, k: string, sep: string, v: string) => {
+          if (
+            v !== "[REDACTED]" &&
+            v !== "%5BREDACTED%5D" &&
+            v !== "[PHONE_REDACTED]" &&
+            v !== "[COORD_REDACTED]"
+          ) {
+            recordRemovedSecret(tracker, v, true);
+            return sep === "=" ? `${k}=[REDACTED]` : `${k}: [REDACTED]`;
+          }
+          return match;
+        },
+      )
+    : withScrubbedStructured;
   const withScrubbedEquals = withScrubbedAuth.includes("=")
     ? withScrubbedAuth.replace(keyEqualsRegex, (match, k: string, v: string) => {
         if (
@@ -810,7 +907,17 @@ export function scrubUrlOrQueryString(
         pathStart === -1 ? basePart.slice(schemeEnd) : basePart.slice(schemeEnd, pathStart);
       const atIdx = rawAuthority.lastIndexOf("@");
       if (atIdx !== -1 && tracker) {
-        recordRemovedSecret(tracker, rawAuthority.slice(0, atIdx));
+        const userInfo = rawAuthority.slice(0, atIdx);
+        recordRemovedSecret(tracker, userInfo);
+        const colonIdx = userInfo.indexOf(":");
+        if (colonIdx !== -1) {
+          const rawPassword = userInfo.slice(colonIdx + 1);
+          recordRemovedSecret(tracker, rawPassword);
+          const decodedPassword = safeDecodeComponent(rawPassword);
+          if (decodedPassword !== rawPassword) {
+            recordRemovedSecret(tracker, decodedPassword);
+          }
+        }
       }
       const safeAuthority = atIdx === -1 ? rawAuthority : rawAuthority.slice(atIdx + 1);
       const safePath =
