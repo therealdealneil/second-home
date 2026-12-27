@@ -538,6 +538,9 @@ function recordRemovedSecret(
   }
   if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
     recordRemovedSecret(tracker, raw.slice(1, -1).replace(/\\(["'\\])/g, "$1"), isAuthSchemeValue);
+  } else if (raw.startsWith('"') || raw.startsWith("'")) {
+    tracker.wholeValueRedacted = true;
+    recordRemovedSecret(tracker, raw.slice(1), isAuthSchemeValue);
   }
 }
 
@@ -605,11 +608,21 @@ function scrubSensitiveStructuredAssignments(
         }
       }
     }
-    result +=
-      input.slice(lastCopy, match.index) +
-      (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
     if (end !== -1) {
       const structured = input.slice(braceStart, end + 1);
+      if (
+        structured === "[REDACTED]" ||
+        structured === "[PHONE_REDACTED]" ||
+        structured === "[COORD_REDACTED]"
+      ) {
+        result += input.slice(lastCopy, end + 1);
+        lastCopy = end + 1;
+        assignStartRegex.lastIndex = end + 1;
+        continue;
+      }
+      result +=
+        input.slice(lastCopy, match.index) +
+        (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
       try {
         const parsed: unknown = JSON.parse(structured);
         collectSensitiveScalars(parsed, tracker);
@@ -619,6 +632,9 @@ function scrubSensitiveStructuredAssignments(
       lastCopy = end + 1;
       assignStartRegex.lastIndex = end + 1;
     } else {
+      result +=
+        input.slice(lastCopy, match.index) +
+        (sep === "=" ? `${key}=[REDACTED]` : `${key}: [REDACTED]`);
       tracker.wholeValueRedacted = true;
       lastCopy = input.length;
       break;
@@ -662,18 +678,19 @@ function scrubTelemetryTextWithRemoved(
     });
   });
   const withScrubbedStructured = scrubSensitiveStructuredAssignments(withScrubbedUrls, tracker);
-  const digestParamValue = `(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
+  const quotedOrUnterminated = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|"[^\\n]*$|'[^\\n]*$`;
+  const digestParamValue = `(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)`;
   const digestParamsPattern =
     `Digest[ \\t]+[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${digestParamValue}` +
     `(?:[ \\t]*,[ \\t]*[A-Za-z0-9_.-]+[ \\t]*=[ \\t]*${digestParamValue})*`;
   const valuePattern =
     `(?:\\[REDACTED\\]|%5BREDACTED%5D|\\[PHONE_REDACTED\\]|\\[COORD_REDACTED\\]|` +
-    `(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \\t]+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|` +
-    `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)`;
+    `(?:Basic|Bearer|Digest|Token|ApiKey|Negotiate|DPoP|HOBA|Mutual)[ \\t]+(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)|` +
+    `${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)`;
   const keyPattern = `[A-Za-z0-9_.-]+(?:\\[[^\\]\\[\\s]{0,64}\\])*`;
   const authHeaderRegex = new RegExp(
     `(?<![A-Za-z0-9_.-])((?:proxy[._-]?)?authorization(?:\\[[^\\]\\[\\s]{0,64}\\])*)[ \\t]*([:=])[ \\t]*` +
-      `(${digestParamsPattern}|"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[A-Za-z0-9_-]+[ \\t]+(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"'&,;)}\\]]+)|[^\\s"'&,;)}\\]]+)`,
+      `(${digestParamsPattern}|${quotedOrUnterminated}|[A-Za-z0-9_-]+[ \\t]+(?:${quotedOrUnterminated}|[^\\s"'&,;)}\\]]+)|[^\\s"'&,;)}\\]]+)`,
     "gi",
   );
   const keyEqualsRegex = new RegExp(
@@ -813,6 +830,14 @@ function sanitizeQuerySegment(
         if (tracker) {
           recordRemovedSecret(tracker, decodedVal);
           recordRemovedSecret(tracker, rawVal);
+          if (looksLikeJson) {
+            try {
+              const parsed: unknown = JSON.parse(trimmedVal);
+              collectSensitiveScalars(parsed, tracker);
+            } catch {
+              tracker.wholeValueRedacted = true;
+            }
+          }
         }
         safeVal = "[REDACTED]";
       } else if (looksLikeJson) {

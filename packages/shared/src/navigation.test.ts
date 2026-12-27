@@ -1169,5 +1169,40 @@ describe("mobile safety & telemetry helpers", () => {
     expect(spacedSeparatorsEvent.message).toBe(
       "token=[REDACTED] token=[REDACTED] Authorization: [REDACTED]",
     );
+
+    const queryNestedJsonBreadcrumb = scrubSentryBreadcrumb({
+      message: "GET /map?session=%7B%22id%22%3A%22abc123%22%7D abc123",
+      data: {
+        arguments: ["GET /map?session=%7B%22id%22%3A%22abc123%22%7D", "abc123", "safe"],
+      },
+    });
+    expect(queryNestedJsonBreadcrumb.message).toBe("GET /map?session=%5BREDACTED%5D abc123");
+    expect(queryNestedJsonBreadcrumb.data?.arguments).toEqual([
+      "GET /map?session=%5BREDACTED%5D",
+      "[REDACTED]",
+      "safe",
+    ]);
+
+    const firstBreadcrumbPass = scrubSentryBreadcrumb({
+      message: "token=abc123 safe",
+      data: { arguments: ["token=abc123", "safe"] },
+    });
+    const secondBreadcrumbPass = scrubSentryBreadcrumb(firstBreadcrumbPass);
+    expect(secondBreadcrumbPass).toEqual(firstBreadcrumbPass);
+    expect(secondBreadcrumbPass).toEqual({
+      message: "token=[REDACTED] safe",
+      data: { arguments: ["token=%5BREDACTED%5D", "safe"] },
+    });
+
+    const unterminatedEvent = scrubSentryEvent({
+      message: 'Request failed token="secret.token',
+      logentry: {
+        message: 'Authorization: "Basic dXNlcjpwYXNz',
+        params: ["other-param"],
+      },
+    });
+    expect(unterminatedEvent.message).toBe("Request failed token=[REDACTED]");
+    expect(unterminatedEvent.logentry?.message).toBe("Authorization: [REDACTED]");
+    expect(unterminatedEvent.logentry?.params).toEqual(["[REDACTED]"]);
   });
 });
