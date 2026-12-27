@@ -652,7 +652,7 @@ function recordRemovedSecret(
   }
   addTrackedSecret(tracker, raw);
   const trimmedCoord = raw.trim();
-  if (/^[+-]?(?:\d{1,3}\.\d+|(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+)$/.test(trimmedCoord)) {
+  if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmedCoord)) {
     recordCoordMatch(tracker, trimmedCoord);
   }
   const digits = raw.replace(/\D/g, "");
@@ -844,6 +844,15 @@ function replaceRepeatedSecrets(
     }
   }
   return result;
+}
+
+function isAuthorizationHeaderKey(key: string): boolean {
+  const baseKey = key.trim().replace(/\[[^\][\s]{0,64}\]$/g, "");
+  const normalized = baseKey
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/-/g, "_");
+  return /(?:^|[._])(?:proxy_)?authorization$/.test(normalized);
 }
 
 function normalizeCookieHeaderKind(key: string): "cookie" | "set-cookie" | null {
@@ -1638,13 +1647,14 @@ function collectSensitiveScalars(
   value: unknown,
   tracker: TelemetryRedactionTracker,
   depth = 0,
+  isAuthSchemeValue = false,
 ): void {
   if (tracker.collectionOverflowed) {
     return;
   }
   const strVal = asStringValue(value);
   if (strVal !== undefined) {
-    recordRemovedSecret(tracker, strVal);
+    recordRemovedSecret(tracker, strVal, isAuthSchemeValue);
     scrubSensitiveText(strVal, tracker);
     if (
       /^\s*(?:POINT|LINESTRING|POLYGON|MULTI(?:POINT|LINESTRING|POLYGON)|GEOMETRYCOLLECTION)\b/i.test(
@@ -1660,7 +1670,7 @@ function collectSensitiveScalars(
       if (depth < 4) {
         try {
           const parsed: unknown = JSON.parse(trimmed);
-          collectSensitiveScalars(parsed, tracker, depth + 1);
+          collectSensitiveScalars(parsed, tracker, depth + 1, isAuthSchemeValue);
         } catch {
           markTrackerOverflow(tracker);
         }
@@ -1672,7 +1682,7 @@ function collectSensitiveScalars(
         const unwrapped: unknown = JSON.parse(trimmed);
         if (typeof unwrapped === "string") {
           if (depth < 4) {
-            collectSensitiveScalars(unwrapped, tracker, depth + 1);
+            collectSensitiveScalars(unwrapped, tracker, depth + 1, isAuthSchemeValue);
           } else {
             markTrackerOverflow(tracker);
           }
@@ -1700,7 +1710,7 @@ function collectSensitiveScalars(
       if (tracker.collectionOverflowed) {
         return;
       }
-      collectSensitiveScalars(item, tracker, depth + 1);
+      collectSensitiveScalars(item, tracker, depth + 1, isAuthSchemeValue);
     }
     return;
   }
@@ -1733,7 +1743,7 @@ export function sanitizeTelemetryContext(
 ): unknown {
   if (key && isSensitiveTelemetryKey(key)) {
     if (tracker) {
-      collectSensitiveScalars(value, tracker);
+      collectSensitiveScalars(value, tracker, 0, isAuthorizationHeaderKey(key));
       const cookieKind = normalizeCookieHeaderKind(key);
       if (cookieKind) {
         const isSetCookie = cookieKind === "set-cookie";
@@ -2943,6 +2953,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     { secrets: Set<string>; overflowed: boolean; expiresAtSeq: number }
   >();
   let breadcrumbSeq = 0;
+  let evictedSeedOverflowUntilSeq = 0;
   const recordBreadcrumbSecrets = (removed: Set<string>, initialOverflowed = false): void => {
     breadcrumbSeq++;
     const secrets = new Set<string>();
@@ -2962,6 +2973,9 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
     }
   };
   const hasRetentionOverflow = (): boolean => {
+    if (breadcrumbSeq < evictedSeedOverflowUntilSeq) {
+      return true;
+    }
     for (const entry of seededUrlSecrets.values()) {
       if (entry.overflowed && breadcrumbSeq < entry.expiresAtSeq) {
         return true;
@@ -3082,6 +3096,13 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
           if (seededUrlSecrets.size >= 32) {
             const oldestKey = seededUrlSecrets.keys().next().value;
             if (oldestKey !== undefined) {
+              const oldestEntry = seededUrlSecrets.get(oldestKey);
+              if (oldestEntry && breadcrumbSeq < oldestEntry.expiresAtSeq) {
+                evictedSeedOverflowUntilSeq = Math.max(
+                  evictedSeedOverflowUntilSeq,
+                  oldestEntry.expiresAtSeq,
+                );
+              }
               seededUrlSecrets.delete(oldestKey);
             }
           }

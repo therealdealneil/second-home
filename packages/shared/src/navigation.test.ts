@@ -2936,6 +2936,66 @@ describe("mobile safety & telemetry helpers", () => {
       "Authorization: [REDACTED], failed at step 2",
     );
 
+    // Structured Authorization / Proxy-Authorization headers (including array & dotted attrs) must collect SigV4 params
+    const structuredSigV4Event = scrubSentryEvent({
+      request: {
+        headers: {
+          Authorization:
+            "AWS4-HMAC-SHA256 Credential=structuredAccessKey, SignedHeaders=host, Signature=structuredSig",
+          "Proxy-Authorization": [
+            "AWS4-HMAC-SHA256 Credential=proxyAccessKey, SignedHeaders=host, Signature=proxySig",
+          ],
+        },
+      },
+      extra: {
+        keyCopy: "structuredAccessKey",
+        sigCopy: "structuredSig",
+        proxyKeyCopy: "proxyAccessKey",
+        proxySigCopy: "proxySig",
+        "http.request.header.authorization":
+          "AWS4-HMAC-SHA256 Credential=attrAccessKey, SignedHeaders=host, Signature=attrSig",
+        attrSigCopy: "attrSig",
+      },
+    });
+    expect(structuredSigV4Event.request?.headers).toEqual({
+      Authorization: "[REDACTED]",
+      "Proxy-Authorization": "[REDACTED]",
+    });
+    expect(structuredSigV4Event.extra).toEqual({
+      keyCopy: "[REDACTED]",
+      sigCopy: "[REDACTED]",
+      proxyKeyCopy: "[REDACTED]",
+      proxySigCopy: "[REDACTED]",
+      "http.request.header.authorization": "[REDACTED]",
+      attrSigCopy: "[REDACTED]",
+    });
+
+    // Signed and padded integer coordinates must normalize for numeric correlation
+    expect(scrubSentryEvent({ extra: { lat: " 29 ", copy: 29 } }).extra).toEqual({
+      lat: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+    expect(scrubSentryEvent({ extra: { lat: "+29", copy: 29 } }).extra).toEqual({
+      lat: "[REDACTED]",
+      copy: "[REDACTED]",
+    });
+
+    // Evicting an unexpired URL seed (>32 seeds) must preserve fail-closed protection until expiry
+    const evictionScrubbers = createScopedSentryScrubbers(2);
+    evictionScrubbers.scrubBreadcrumb({ message: "credentialAlpha" });
+    evictionScrubbers.seedUrl("/login?token=credentialAlpha");
+    for (let i = 0; i < 32; i++) {
+      evictionScrubbers.seedUrl(`/login?token=evictSeed${i}`);
+    }
+    expect(evictionScrubbers.scrubEvent({ message: "during evicted window" }).message).toBe(
+      "[REDACTED]",
+    );
+    evictionScrubbers.scrubBreadcrumb({ message: "clean 1" });
+    evictionScrubbers.scrubBreadcrumb({ message: "clean 2" });
+    expect(evictionScrubbers.scrubEvent({ message: "after evicted window" }).message).toBe(
+      "after evicted window",
+    );
+
     // Matching a retained secret during an active overflow window must renew its retention
     const renewDuringOverflow = createScopedSentryScrubbers(2);
     renewDuringOverflow.scrubBreadcrumb({ data: { token: "secretAlpha" } });
