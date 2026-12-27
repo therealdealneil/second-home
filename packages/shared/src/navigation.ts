@@ -337,7 +337,7 @@ export function extractOwnedAvatarStoragePath(
 
 const TELEMETRY_PHONE_PATTERN =
   /(?:\+?[1-9]\d{0,2}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b|(?:\+?91[\s.-]?)?[6-9]\d{4}[\s.-]?\d{5}\b|\+[1-9]\d{0,2}(?:[\s.-]+\d{2,6}){2,4}\b|\+?[1-9]\d{6,14}/g;
-const TELEMETRY_BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-_.]+/gi;
+const TELEMETRY_BEARER_PATTERN = /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const TELEMETRY_COORD_PATTERN = /-?\d{1,3}\.\d{4,}/g;
 const TELEMETRY_SENSITIVE_KEY_PATTERN =
   /(?:^|_)(?:lat|lng|latlng|latitude|longitude|coord|coords|coordinate|coordinates|exact_current_geog|geog|geom|phone|phone_e164|authorization|token|password|secret|cookie|api_key|jwt|session)(?:$|_)/i;
@@ -397,6 +397,20 @@ type TelemetryRedactionTracker = {
 
 function createRedactionTracker(): TelemetryRedactionTracker {
   return { removed: new Set<string>(), wholeValueRedacted: false };
+}
+
+function resolveSharedTracker(
+  sharedTracker?: TelemetryRedactionTracker,
+): TelemetryRedactionTracker {
+  if (
+    sharedTracker &&
+    typeof sharedTracker === "object" &&
+    sharedTracker.removed instanceof Set &&
+    typeof sharedTracker.wholeValueRedacted === "boolean"
+  ) {
+    return sharedTracker;
+  }
+  return createRedactionTracker();
 }
 
 function safeDecodeComponent(value: string, plusAsSpace = false): string {
@@ -544,7 +558,6 @@ function recordRemovedSecret(
   if (
     depth >= 8 ||
     !raw ||
-    raw.length < 2 ||
     raw === "[REDACTED]" ||
     raw === "%5BREDACTED%5D" ||
     raw === "[PHONE_REDACTED]" ||
@@ -1688,7 +1701,7 @@ function runScrubSentryBreadcrumbPass<
 export function scrubSentryBreadcrumb<
   T extends { message?: string; data?: Record<string, unknown> },
 >(breadcrumb: T, sharedTracker?: TelemetryRedactionTracker): T {
-  const tracker = sharedTracker ?? createRedactionTracker();
+  const tracker = resolveSharedTracker(sharedTracker);
   const initialRemovedSize = tracker.removed.size;
   const initialWholeRedacted = tracker.wholeValueRedacted;
   const firstPass = runScrubSentryBreadcrumbPass(breadcrumb, tracker, initialWholeRedacted);
@@ -2094,7 +2107,7 @@ export function scrubSentryEvent<
     };
   },
 >(event: T, sharedTracker?: TelemetryRedactionTracker): T {
-  const tracker = sharedTracker ?? createRedactionTracker();
+  const tracker = resolveSharedTracker(sharedTracker);
   const initialRemovedSize = tracker.removed.size;
   const initialWholeRedacted = tracker.wholeValueRedacted;
   const firstPass = runScrubSentryEventPass(event, tracker, initialWholeRedacted);
@@ -2169,7 +2182,7 @@ export function scrubSentrySpan<
     attributes?: Record<string, unknown>;
   },
 >(span: T, sharedTracker?: TelemetryRedactionTracker): T {
-  const tracker = sharedTracker ?? createRedactionTracker();
+  const tracker = resolveSharedTracker(sharedTracker);
   const initialRemovedSize = tracker.removed.size;
   const firstPass = runScrubSentrySpanPass(span, tracker);
   if (tracker.removed.size === initialRemovedSize) {
@@ -2295,7 +2308,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
   const recordBreadcrumbSecrets = (removed: Set<string>): void => {
     const secrets = new Set<string>();
     for (const secret of removed) {
-      if (secret.length >= 4 && secrets.size < 32) {
+      if (secret.length >= 1 && secrets.size < 32) {
         secrets.add(secret);
       }
     }
@@ -2331,7 +2344,7 @@ export function createScopedSentryScrubbers(maxTrackedBreadcrumbs = 100): {
       if (tracker.removed.size > 0) {
         const secrets = new Set<string>();
         for (const secret of tracker.removed) {
-          if (secret.length >= 4 && secrets.size < 32) {
+          if (secret.length >= 1 && secrets.size < 32) {
             secrets.add(secret);
           }
         }

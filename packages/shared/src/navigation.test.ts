@@ -1800,5 +1800,26 @@ describe("mobile safety & telemetry helpers", () => {
       extra: { detail: "opaque/credential" },
     });
     expect(encodedMsgEvent.extra).toEqual({ detail: "[REDACTED]" });
+
+    // Short secrets (1-3 chars) seeded via seedUrl must be retained for exact-value matching
+    const shortSeedScrubbers = createScopedSentryScrubbers();
+    shortSeedScrubbers.seedUrl("/login?token=abc");
+    shortSeedScrubbers.seedUrl("/login?secret=x");
+    const shortSeedEvent = shortSeedScrubbers.scrubEvent({
+      extra: { copy: "abc", single: "x", unrelated: "abc-user" },
+    });
+    expect(shortSeedEvent.extra).toEqual({
+      copy: "[REDACTED]",
+      single: "[REDACTED]",
+      unrelated: "abc-user",
+    });
+
+    // RFC 6750 Bearer alphabet (~, +, /, =) must be redacted completely with correlated copies
+    const rfc6750Event = scrubSentryEvent({
+      message: "Bearer ~opaque+token/part==",
+      extra: { copy: "~opaque+token/part==" },
+    });
+    expect(rfc6750Event.message).toBe("Bearer [REDACTED]");
+    expect(rfc6750Event.extra).toEqual({ copy: "[REDACTED]" });
   });
 });

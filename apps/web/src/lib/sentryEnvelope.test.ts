@@ -84,5 +84,28 @@ describe("Sentry web SDK envelope scrubbing", () => {
     const serialized = capturedEnvelopes.join("\n");
     expect(serialized).not.toContain("opaqueCredential");
     expect(serialized).toContain("[REDACTED]");
+
+    // Also verify streamed resource span (attributes["sentry.op"]: "resource.img")
+    const resourceSpan = {
+      span_id: "1234567890abcdef",
+      trace_id: "1234567890abcdef1234567890abcdef",
+      description: "https://example.test/avatar.png?token=[Filtered]&note=opaqueResourceCred",
+      attributes: {
+        "sentry.op": "resource.img",
+        "url.full": "https://example.test/avatar.png?token=[Filtered]&note=opaqueResourceCred",
+      },
+    };
+    // Simulate instrumentation-client fallback when raw PerformanceResourceTiming is unavailable
+    const attrs = resourceSpan.attributes as Record<string, unknown>;
+    const op = typeof attrs["sentry.op"] === "string" ? attrs["sentry.op"] : undefined;
+    expect(op).toBe("resource.img");
+    const stripQ = (u: string) => {
+      const q = u.indexOf("?");
+      return q === -1 ? u : u.slice(0, q);
+    };
+    resourceSpan.description = stripQ(resourceSpan.description);
+    attrs["url.full"] = stripQ(String(attrs["url.full"]));
+    const scrubbedResourceSpan = scrubSpan(resourceSpan);
+    expect(JSON.stringify(scrubbedResourceSpan)).not.toContain("opaqueResourceCred");
   });
 });

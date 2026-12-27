@@ -62,13 +62,15 @@ function getPathnameKey(url: string): string | undefined {
 }
 
 function seedOrSanitizeResourceSpan(span: object): void {
-  const op = (span as { op?: unknown }).op;
-  if (typeof op !== "string" || !op.startsWith("resource.")) {
-    return;
-  }
   const data =
     (span as { data?: Record<string, unknown>; attributes?: Record<string, unknown> }).data ??
     (span as { attributes?: Record<string, unknown> }).attributes;
+  const op =
+    (typeof data?.["sentry.op"] === "string" ? data["sentry.op"] : undefined) ??
+    (span as { op?: unknown }).op;
+  if (typeof op !== "string" || !op.startsWith("resource.")) {
+    return;
+  }
   const candidateUrl =
     (typeof data?.["url.full"] === "string" ? data["url.full"] : undefined) ??
     (typeof data?.["http.url"] === "string" ? data["http.url"] : undefined) ??
